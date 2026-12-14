@@ -314,21 +314,38 @@ func mirror_kit() -> void:
 
 # --- settings ------------------------------------------------------------
 
+## Returns the value a setting would store (clamped/coerced), or null if invalid.
+static func coerce_setting(path: String, value: Variant) -> Variant:
+	if not _SETTINGS.has(path):
+		return null
+	var rule: Dictionary = _SETTINGS[path]
+	match rule["type"]:
+		TYPE_FLOAT:
+			if typeof(value) != TYPE_FLOAT and typeof(value) != TYPE_INT:
+				return null
+			return clampf(float(value), rule["min"], rule["max"])
+		TYPE_BOOL:
+			return value if typeof(value) == TYPE_BOOL else null
+		TYPE_STRING:
+			if typeof(value) != TYPE_STRING:
+				return null
+			if rule.has("options") and not rule["options"].has(value):
+				return null
+			return value
+	return null
+
+
+static func setting_paths() -> Array:
+	return _SETTINGS.keys()
+
+
 func set_setting(path: String, value: Variant) -> void:
 	if not _SETTINGS.has(path):
 		push_error("Unknown kit setting '%s'" % path)
 		return
-	var rule: Dictionary = _SETTINGS[path]
-	var v: Variant = value
-	match rule["type"]:
-		TYPE_FLOAT:
-			v = clampf(float(value), rule["min"], rule["max"])
-		TYPE_BOOL:
-			v = bool(value)
-		TYPE_STRING:
-			v = str(value)
-			if rule.has("options") and not rule["options"].has(v):
-				return
+	var v: Variant = coerce_setting(path, value)
+	if v == null:
+		return
 	var keys := path.split(".")
 	var target: Dictionary = doc
 	for i in keys.size() - 1:
