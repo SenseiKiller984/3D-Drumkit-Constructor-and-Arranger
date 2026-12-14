@@ -5,6 +5,7 @@ class_name Catalog
 static func _types() -> Array[PartType]:
 	return [
 		KickDrum.new(), SnareDrum.new(), RackTom.new(), FloorTom.new(),
+		Cymbal.new(), HihatCymbals.new(), CymbalStack.new(),
 	]
 
 
