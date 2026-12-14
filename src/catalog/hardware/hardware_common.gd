@@ -52,9 +52,9 @@ static func put_along(root: Node3D, node: Node3D, origin: Vector3, axis: Vector3
 
 
 ## Tripod legs plus the telescoping main tube up to height_m. Returns the collar height in m.
-static func base_and_tubes(root: Node3D, p: Dictionary, base_cm: float, height_m: float, sections: int = 3, leg_rotation_deg: float = 0.0) -> float:
+static func base_and_tubes(root: Node3D, p: Dictionary, base_cm: float, height_m: float, sections: int = 3, leg_rotation_deg: float = 0.0, flat: bool = false) -> float:
 	var finish: String = p.get("hardware", "chrome")
-	var tri := StandKit.tripod(float(p.get("leg_spread", 55.0)), base_cm, finish, p.get("braced", "double"))
+	var tri := StandKit.tripod(float(p.get("leg_spread", 55.0)), base_cm, finish, p.get("braced", "double"), flat)
 	tri.rotation = Vector3(0, deg_to_rad(leg_rotation_deg), 0)
 	root.add_child(tri)
 	var base_m := Units.to_m(base_cm, "cm")

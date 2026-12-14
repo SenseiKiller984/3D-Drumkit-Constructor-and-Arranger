@@ -55,6 +55,9 @@ func _on_changed(_reason: String) -> void:
 	sync()
 
 
+var _cables: Node3D
+
+
 func sync() -> void:
 	var doc := _store.doc
 	_world = KitWorld.compute(doc)
@@ -78,6 +81,52 @@ func sync() -> void:
 			_dispose(_nodes[id])
 			_nodes.erase(id)
 			_hashes.erase(id)
+	_sync_cables(doc)
+
+
+## Number of cables drawn.
+func cable_count() -> int:
+	return _cables.get_child_count() if _cables != null else 0
+
+
+## One sagging cable per `ref` parameter that names an existing piece, between
+## the two pieces' cable anchors. Its length is a `cable_length` parameter on
+## either piece, or what the run needs.
+func _sync_cables(doc: Dictionary) -> void:
+	if _cables == null:
+		_cables = Node3D.new()
+		_cables.name = "Cables"
+		add_child(_cables)
+	for c in _cables.get_children():
+		_cables.remove_child(c)
+		c.free()
+	var xforms: Dictionary = _world["xforms"]
+	for it in doc["items"]:
+		var t := PartRegistry.get_type(it["type"])
+		if t == null or not xforms.has(it["id"]):
+			continue
+		for d in t.params:
+			if d.kind != "ref":
+				continue
+			var other_id: String = it["params"].get(d.key, "")
+			var other := KitDoc.find_item(doc, other_id) if other_id != "" else {}
+			if other.is_empty() or not xforms.has(other_id):
+				continue
+			var ot := PartRegistry.get_type(other["type"])
+			var a_local: Variant = t.cable_anchor(it["params"])
+			var b_local: Variant = ot.cable_anchor(other["params"]) if ot != null else null
+			if a_local == null or b_local == null:
+				continue
+			var a: Vector3 = (xforms[it["id"]] as Transform3D) * (a_local as Vector3)
+			var b: Vector3 = (xforms[other_id] as Transform3D) * (b_local as Vector3)
+			var length := Cables.required_length(a, b)
+			for src in [other["params"], it["params"]]:
+				if src.has("cable_length"):
+					length = Units.to_m(float(src["cable_length"]), "cm")
+					break
+			var low := a if a.y < b.y else b
+			var floor_y := KitWorld.surface_height(doc["environment"], low.x, low.z) + 0.01
+			_cables.add_child(Cables.build(Cables.curve(a, b, length, floor_y)))
 
 
 func _rebuild(id: String, it: Dictionary) -> void:
