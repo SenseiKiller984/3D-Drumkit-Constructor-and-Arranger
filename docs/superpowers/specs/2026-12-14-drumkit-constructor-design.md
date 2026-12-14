@@ -1,7 +1,8 @@
 # 3D Drumkit Constructor & Arranger — Design
 
 Date: 2026-12-14
-Status: draft, awaiting approval
+Status: approved 2026-12-14; platform revised to a Godot desktop app (user
+request: "No HTML, it needs to be a fully running Windows and Linux app")
 
 ## 1. Intent
 
@@ -43,8 +44,9 @@ fit, and can I reach it?"
    parts-list export.
 9. Arranging aids: select several pieces (Shift-click or box-select) and move
    or rotate them together; mirror the whole kit for a left-handed setup.
-10. Easy to open: the finished build is a single HTML file that opens by
-    double-click, with no server or install.
+10. A real desktop application for Windows and Linux: a Windows `.exe` and a
+    Linux executable that run on their own, with no browser and no web
+    technology inside.
 
 ## 3. Non-goals
 
@@ -57,8 +59,8 @@ fit, and can I reach it?"
 - Pitched/mallet percussion (glockenspiel, marimba, tubular bells). Drums of
   any kind are in scope; tuned bar instruments are not, for now.
 - Multi-user or cloud sharing (files can be shared by hand).
-- Phone-first layout. Desktop and laptop browsers are the target; a tablet
-  should work but is not tuned for.
+- macOS, phone, tablet or web builds. Windows and Linux desktops are the
+  target.
 
 ## 4. Anti-goals (would make it a failure even if it "works")
 
@@ -68,12 +70,13 @@ fit, and can I reach it?"
   bent through itself) without the user deliberately unlocking it.
 - A cluttered interface that buries the 3D view.
 - Pieces that silently pass through each other with no indication.
-- Losing work: a refresh or crash must not throw away the kit.
+- Losing work: closing the app or a crash must not throw away the kit.
 
 ## 5. Constraints
 
 - Starts from an empty repository (README only).
-- Must run in a current desktop browser with no install.
+- Must run as a native desktop application on Windows 10/11 (64-bit) and on
+  64-bit Linux desktops. No HTML or web technology (user requirement).
 - All geometry is generated from parameters (no third-party model assets), so
   every size is exact and there are no asset licences to manage.
 - Real-world dimension ranges come from typical market hardware; exact values
@@ -83,23 +86,31 @@ fit, and can I reach it?"
 
 | Approach | Trade-off | Verdict |
 |---|---|---|
-| **Browser app, Three.js, parametric geometry** | Runs anywhere with no install; every size exact; clean modelled look rather than photographic | **Chosen** (Claude's call; user left the "how" to Claude) |
-| Browser app with ready-made 3D models | More realistic, but scaling one model to every size distorts it, and hundreds of licensed models would be needed | Rejected |
-| Game engine desktop app (Unity/Godot) | Better lighting and editor tooling, but needs an install and adds little for a planning tool | Rejected |
+| **Godot 4 desktop app, parametric geometry** | Native Windows/Linux app, no web tech; best lighting of the options (real-time global illumination, screen-space reflections, ambient occlusion, soft shadows); native file dialogs | **Chosen.** User rule: "if the 3D is better in Godot do it in Godot" |
+| Electron app wrapping a Three.js page | Installable app, but HTML inside; lighting can only approximate Godot's with extra work; large download | Rejected (user said "No HTML"; 3D not as good) |
+| Browser app, Three.js | Originally chosen; no install | Rejected after the user asked for a Windows/Linux app |
+| Ready-made 3D models instead of parametric geometry | Scaling one model to every size distorts it; hundreds of licensed models needed | Rejected |
 
 ## 7. Decided "how" (Claude's calls, stated to the user)
 
-- **Stack:** TypeScript, Vite, Three.js. Plain DOM for the interface (no UI
-  framework); panels are generated from each part type's parameter list.
-  Vitest for logic tests; Playwright (pre-installed Chromium) for a browser
-  smoke test.
+- **Stack:** Godot 4.8 (stable), GDScript only (no C#/.NET, so exports need
+  no extra runtime). Interface built from Godot's own controls; panels are
+  generated from each part type's parameter list. Forward+ renderer, falling
+  back automatically to the Compatibility renderer on GPUs without Vulkan /
+  Direct3D 12 support.
+- **Tests:** a small GDScript test runner run headless
+  (`godot --headless -s tests/run_tests.gd`), plus screenshot checks under a
+  virtual display.
 - **Units:** the scene works in metres (1 unit = 1 m). Each parameter
   declares its unit; drum/cymbal sizes are stored in inches, hardware lengths
   in centimetres, angles in degrees. Display toggles inches/cm globally.
 - **Data model is the source of truth.** The kit is plain serialisable data;
   the 3D scene is rebuilt from it. Undo/redo works by snapshotting that data.
-- **Delivery:** `npm run dev` for development; `npm run build` produces one
-  self-contained `index.html` (all code inlined) that opens from disk.
+- **Delivery:** export presets for Windows (x86_64 `.exe`, data embedded in
+  the executable) and Linux (x86_64 executable). A GitHub Actions workflow
+  runs the tests and exports both on every push, publishing the builds as
+  downloadable artifacts. Builds are unsigned (Windows may show a SmartScreen
+  prompt on first run).
 
 ## 8. How it works
 
@@ -269,17 +280,18 @@ block an action.
   in the status bar and drawn in top-down view with dimension lines.
 - **Measure tool:** click two points in the scene, see the distance.
 - **Parts list:** grouped by category with sizes and counts ("Rack tom
-  10 × 8 in ×1", "Boom cymbal stand ×3", "Multi-clamp ×2"); copy as text,
-  download as CSV, print.
+  10 × 8 in ×1", "Boom cymbal stand ×3", "Multi-clamp ×2"); copy to the
+  clipboard, save as CSV or plain text (printing is done from those files).
 
 ### 8.8 Saving and files
 
-- Automatic save to the browser's local storage after every change; restored
-  on reload.
+- Automatic save to the app's user-data folder shortly after every change and
+  on exit; restored on the next launch.
 - Save to / open from a `.drumkit.json` file. The file has a format version
   so older files can be upgraded.
 - Starter kits are just built-in files.
-- PNG screenshot of the current view at 2× resolution.
+- PNG screenshot of the current view at 2× the window resolution, saved
+  through a native save dialog.
 
 ### 8.9 Finishes and look
 
@@ -287,7 +299,7 @@ block an action.
   satin/fade; hoops chrome or black; lugs follow hardware finish.
 - Hardware finish: chrome, black, brushed.
 - Cymbal finishes per §8.4.
-- Textures generated in code (canvas), no image assets.
+- Textures generated in code (noise and gradients), no image assets.
 - Lighting tuned so the kit reads well in both environments; soft shadows on
   the floor.
 
@@ -313,13 +325,14 @@ parts out of range are then marked.
 
 ## 10. Testing approach
 
-- Unit tests (Vitest): every part type's parameter list (defaults within
-  range, ranges sensible), socket transforms for representative parameters,
-  mount rules, unit conversion, serialisation round-trip and file upgrades,
-  parts-list output, footprint maths, overlap and reach checks.
-- Browser smoke test (Playwright): app loads with no console errors, a part
-  can be added, selected, edited, mounted, undone, saved and reloaded; each
-  starter kit loads.
+- Unit tests (GDScript, headless): every part type's parameter list (defaults
+  within range, ranges sensible), socket transforms for representative
+  parameters, mount rules, unit conversion, serialisation round-trip and file
+  upgrades, parts-list output, footprint maths, overlap and reach checks.
+- App smoke test (real app under a virtual display): starts with no script
+  errors, a part can be added, selected, edited, mounted, undone, saved and
+  reloaded; each starter kit loads; a screenshot is produced.
+- Export check: the Windows and Linux exports build; the Linux build starts.
 - Visual checks by screenshot during development for proportions (a known
   kit against a reference figure).
 
@@ -352,8 +365,11 @@ The first usable version should come early; later steps extend it.
 
 ## 13. Calls Claude made that the user should check
 
-- Browser app, Three.js, parametric geometry (§6, §7).
-- Delivered as one HTML file that opens by double-click (§7).
+- Godot 4.8 with GDScript, parametric geometry (§6, §7) — chosen under the
+  user's rule "if the 3D is better in Godot do it in Godot".
+- Builds made by GitHub Actions for every push; unsigned (§7).
+- First launch opens the rock 5-piece starter kit so there is something to
+  look at; later launches restore the last kit.
 - Sound/playability left out of the first release (§3).
 - No brand names or logos; generic part names (§3).
 - Timpani and concert bass drum included; mallet instruments excluded (§3,
