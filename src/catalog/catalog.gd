@@ -1,5 +1,14 @@
 class_name Catalog
-## Registers every part type with PartRegistry. Filled in from Task 7 on.
+## Registers every part type with PartRegistry. Safe to call more than once.
+
+
+static func _types() -> Array[PartType]:
+	return [
+		KickDrum.new(), SnareDrum.new(), RackTom.new(), FloorTom.new(),
+	]
+
 
 static func register_all() -> void:
-	pass
+	for t in _types():
+		if PartRegistry.get_type(t.id) == null:
+			PartRegistry.register(t)
