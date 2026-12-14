@@ -1,0 +1,146 @@
+extends TestCase
+## Checks every registered part type against the catalog rules.
+
+
+func _param_sets(t: PartType) -> Array:
+	var lo := {}
+	var hi := {}
+	for d in t.params:
+		match d.kind:
+			"number":
+				lo[d.key] = d.min_value
+				hi[d.key] = d.max_value
+			"enum":
+				lo[d.key] = d.options[0][0]
+				hi[d.key] = d.options[-1][0]
+			"bool":
+				lo[d.key] = false
+				hi[d.key] = true
+			_:
+				lo[d.key] = d.default_value
+				hi[d.key] = d.default_value
+	return [["defaults", t.defaults()], ["min", lo], ["max", hi]]
+
+
+func _finite(v: Vector3) -> bool:
+	return is_finite(v.x) and is_finite(v.y) and is_finite(v.z)
+
+
+func test_defaults_in_range() -> void:
+	for t in PartRegistry.all():
+		for d in t.params:
+			if d.kind == "number":
+				assert_true(d.min_value < d.max_value, "%s.%s range" % [t.id, d.key])
+				assert_true(d.in_range(d.default_value), "%s.%s default" % [t.id, d.key])
+			elif d.kind == "enum":
+				assert_true(d.option_values().has(d.default_value), "%s.%s default option" % [t.id, d.key])
+			if d.mirror.begins_with("pair:"):
+				assert_true(t.param(d.mirror.substr(5)) != null, "%s.%s pair partner" % [t.id, d.key])
+
+
+func test_builds_are_finite_and_sane() -> void:
+	for t in PartRegistry.all():
+		for set in _param_sets(t):
+			var n := t.build(set[1])
+			var b := MeshKit.aabb_of(n)
+			var label := "%s (%s)" % [t.id, set[0]]
+			assert_true(b.size.length() > 0.001, label + " is empty")
+			assert_true(b.size.x < 5.0 and b.size.y < 5.0 and b.size.z < 5.0, label + " is over 5 m: %s" % b.size)
+			assert_true(_finite(b.position) and _finite(b.size), label + " not finite")
+			n.free()
+
+
+func test_sockets_strikes_and_shapes_are_finite() -> void:
+	for t in PartRegistry.all():
+		for set in _param_sets(t):
+			var p: Dictionary = set[1]
+			var label := "%s (%s)" % [t.id, set[0]]
+			var ids := {}
+			for s in t.sockets(p):
+				ids[s.id] = true
+				assert_true(Socket.KINDS.has(s.kind), label + " socket kind " + s.kind)
+				for along in [0.0, 0.5, 1.0]:
+					var pose := s.pose(along)
+					assert_true(_finite(pose.origin) and _finite(pose.basis.y), label + " socket " + s.id)
+			for s in t.sockets(p):
+				if s.mirror_id != "":
+					assert_true(ids.has(s.mirror_id), label + " mirror of " + s.id)
+			for sp in t.strike_points(p):
+				assert_true(_finite(sp["pos"]) and ["hand", "foot"].has(sp["limb"]), label + " strike " + str(sp.get("id")))
+			for c in t.collision_shapes(p):
+				assert_true(["cylinder", "capsule"].has(c["type"]), label + " shape")
+
+
+func test_sockets_lie_on_the_centre_plane_or_have_a_mirror() -> void:
+	for t in PartRegistry.all():
+		var p := t.defaults()
+		for s in t.sockets(p):
+			if s.mirror_id != "":
+				continue
+			var on_plane := true
+			if s.is_tube():
+				for pt in s.points():
+					on_plane = on_plane and absf(pt.x) < 1e-5
+			else:
+				on_plane = absf(s.pose(0).origin.x) < 1e-5 and absf(s.pose(0).basis.y.x) < 1e-5
+			assert_true(on_plane, "%s socket %s is off the centre plane without a mirror pair" % [t.id, s.id])
+
+
+func test_labels_kinds_and_holders() -> void:
+	for t in PartRegistry.all():
+		assert_true(t.name != "" and t.parts_label(t.defaults(), "in") != "" and t.parts_label(t.defaults(), "cm") != "", t.id + " label")
+		assert_true(PartRegistry.CATEGORY_ORDER.has(t.category), t.id + " category")
+		assert_true(t.mounts_on.size() > 0, t.id + " mounts_on")
+		for k in t.mounts_on:
+			assert_true(k == "floor" or Socket.KINDS.has(k), t.id + " mounts_on " + k)
+		if t.default_holder != "":
+			var h := PartRegistry.get_type(t.default_holder)
+			assert_true(h != null, t.id + " holder exists")
+			if h != null:
+				assert_true(h.sockets(h.defaults()).any(func(s): return t.mounts_on.has(s.kind)), t.id + " fits its holder")
+
+
+func _placed_doc(t: PartType) -> Dictionary:
+	var d := KitDoc.new_doc()
+	d["items"].append({"id": "seat", "type": "throne", "params": {}, "placement": KitDoc.floor_placement(0, 0.6), "locked": false})
+	if t.is_floor():
+		d["items"].append({"id": "x", "type": t.id, "params": t.defaults(), "placement": KitDoc.floor_placement(0.4, 0.2, 30), "locked": false})
+		return d
+	var h := PartRegistry.get_type(t.default_holder)
+	if h == null:
+		return {}
+	for s in h.sockets(h.defaults()):
+		if t.mounts_on.has(s.kind):
+			d["items"].append({"id": "h", "type": h.id, "params": h.defaults(), "placement": KitDoc.floor_placement(0.4, 0.2, 30), "locked": false})
+			d["items"].append({"id": "x", "type": t.id, "params": t.defaults(), "placement": KitDoc.mount_placement("h", s.id, 0.5, 20), "locked": false})
+			return d
+	return {}
+
+
+func _world_points(doc: Dictionary, id: String) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	var it := KitDoc.find_item(doc, id)
+	var t := PartRegistry.get_type(it["type"])
+	var xf: Transform3D = KitWorld.compute(doc)["xforms"][id]
+	for s in t.sockets(it["params"]):
+		for along in ([0.0, 0.5, 1.0] if s.is_tube() else [0.0]):
+			out.append((xf * s.pose(along)).origin)
+	for sp in t.strike_points(it["params"]):
+		out.append(xf * (sp["pos"] as Vector3))
+	return out
+
+
+func test_mirror_reflects_every_socket_and_strike_point() -> void:
+	for t in PartRegistry.all():
+		var d := _placed_doc(t)
+		if d.is_empty():
+			continue
+		var before := _world_points(d, "x")
+		var after := _world_points(KitMirror.mirrored(d), "x")
+		assert_eq(before.size(), after.size(), t.id)
+		for p in before:
+			var want := Vector3(-p.x, p.y, p.z)
+			var best := INF
+			for q in after:
+				best = minf(best, q.distance_to(want))
+			assert_true(best < 0.001, "%s: point %s has no mirror image (off by %s m)" % [t.id, p, best])

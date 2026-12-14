@@ -1,0 +1,193 @@
+class_name MeshKit
+## Small procedural mesh helpers. All sizes in metres.
+
+
+## Surface of revolution around +Y. `profile` points are (radius, y), ordered so
+## the surface's outside is on the left of travel (e.g. a top surface runs from
+## the axis outward). uv_mode "radial": v = r / r_max; "length": v = distance along profile.
+static func lathe(profile: PackedVector2Array, segments: int = 48, uv_mode: String = "radial") -> ArrayMesh:
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var idx := PackedInt32Array()
+	var n := profile.size()
+	if n < 2:
+		return ArrayMesh.new()
+	var r_max := 0.0
+	var total := 0.0
+	for i in n:
+		r_max = maxf(r_max, profile[i].x)
+		if i > 0:
+			total += profile[i - 1].distance_to(profile[i])
+	r_max = maxf(r_max, 1e-6)
+	total = maxf(total, 1e-6)
+	var seg_n: Array[Vector2] = []
+	for i in n - 1:
+		var d := profile[i + 1] - profile[i]
+		seg_n.append(Vector2(-d.y, d.x).normalized() if d.length() > 1e-9 else Vector2.UP)
+	var smooth := cos(deg_to_rad(40.0))
+	var walked := 0.0
+	for i in n - 1:
+		var a := profile[i]
+		var b := profile[i + 1]
+		var na := seg_n[i]
+		var nb := seg_n[i]
+		if i > 0 and seg_n[i - 1].dot(seg_n[i]) > smooth:
+			na = (seg_n[i - 1] + seg_n[i]).normalized()
+		if i < n - 2 and seg_n[i + 1].dot(seg_n[i]) > smooth:
+			nb = (seg_n[i + 1] + seg_n[i]).normalized()
+		var va := a.x / r_max if uv_mode == "radial" else walked / total
+		walked += a.distance_to(b)
+		var vb := b.x / r_max if uv_mode == "radial" else walked / total
+		var base := verts.size()
+		for s in segments + 1:
+			var ang := TAU * float(s) / float(segments)
+			var c := cos(ang)
+			var sn := sin(ang)
+			var u := float(s) / float(segments)
+			verts.append(Vector3(a.x * c, a.y, a.x * sn))
+			norms.append(Vector3(na.x * c, na.y, na.x * sn).normalized())
+			uvs.append(Vector2(u, va))
+			verts.append(Vector3(b.x * c, b.y, b.x * sn))
+			norms.append(Vector3(nb.x * c, nb.y, nb.x * sn).normalized())
+			uvs.append(Vector2(u, vb))
+		for s in segments:
+			var i0 := base + s * 2
+			idx.append_array([i0, i0 + 1, i0 + 2, i0 + 1, i0 + 3, i0 + 2])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+static func lathe_instance(profile: PackedVector2Array, mat: Material, segments: int = 48, uv_mode: String = "radial") -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = lathe(profile, segments, uv_mode)
+	mi.material_override = mat
+	return mi
+
+
+## A solid rod from a to b.
+static func tube(a: Vector3, b: Vector3, radius: float, mat: Material, segments: int = 12) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	var length := a.distance_to(b)
+	cm.top_radius = radius
+	cm.bottom_radius = radius
+	cm.height = maxf(length, 1e-4)
+	cm.radial_segments = segments
+	cm.rings = 1
+	mi.mesh = cm
+	mi.material_override = mat
+	var dir := (b - a).normalized() if length > 1e-6 else Vector3.UP
+	mi.transform = Transform3D(Socket.frame(Vector3.ZERO, dir).basis, (a + b) * 0.5)
+	return mi
+
+
+static func cylinder(radius: float, height: float, mat: Material, segments: int = 32) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = radius
+	cm.bottom_radius = radius
+	cm.height = height
+	cm.radial_segments = segments
+	cm.rings = 1
+	mi.mesh = cm
+	mi.material_override = mat
+	return mi
+
+
+## A torus lying in the XZ plane.
+static func ring(radius: float, tube_radius: float, mat: Material, segments: int = 48) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = radius - tube_radius
+	tm.outer_radius = radius + tube_radius
+	tm.rings = segments
+	tm.ring_segments = 8
+	mi.mesh = tm
+	mi.material_override = mat
+	return mi
+
+
+static func box(size: Vector3, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.material_override = mat
+	return mi
+
+
+static func sphere(radius: float, mat: Material, segments: int = 16) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = radius
+	sm.height = radius * 2.0
+	sm.radial_segments = segments
+	sm.rings = maxi(4, segments / 2)
+	mi.mesh = sm
+	mi.material_override = mat
+	return mi
+
+
+static func capsule(radius: float, height: float, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var cm := CapsuleMesh.new()
+	cm.radius = radius
+	cm.height = maxf(height, radius * 2.0)
+	cm.radial_segments = 12
+	cm.rings = 4
+	mi.mesh = cm
+	mi.material_override = mat
+	return mi
+
+
+## Adds `child` to `parent` at `xf` and returns the child.
+static func put(parent: Node3D, child: Node3D, xf: Transform3D = Transform3D.IDENTITY) -> Node3D:
+	child.transform = xf * child.transform
+	parent.add_child(child)
+	return child
+
+
+static func at(pos: Vector3) -> Transform3D:
+	return Transform3D(Basis.IDENTITY, pos)
+
+
+## Union of the mesh bounds under `root`, in `root`'s own space (headless-safe).
+static func aabb_of(root: Node3D) -> AABB:
+	var acc := {"box": AABB(), "has": false}
+	for c in root.get_children():
+		if c is Node3D:
+			_walk(c, (c as Node3D).transform, acc)
+	_add_mesh(root, Transform3D.IDENTITY, acc)
+	return acc["box"]
+
+
+## Like aabb_of, but includes the node's own transform.
+static func aabb_of_node(n: Node3D) -> AABB:
+	var acc := {"box": AABB(), "has": false}
+	_walk(n, n.transform, acc)
+	return acc["box"]
+
+
+static func _walk(n: Node3D, xf: Transform3D, acc: Dictionary) -> void:
+	_add_mesh(n, xf, acc)
+	for c in n.get_children():
+		if c is Node3D:
+			_walk(c, xf * (c as Node3D).transform, acc)
+
+
+static func _add_mesh(n: Node, xf: Transform3D, acc: Dictionary) -> void:
+	if n is MeshInstance3D and (n as MeshInstance3D).mesh != null and (n as MeshInstance3D).visible:
+		var b: AABB = xf * (n as MeshInstance3D).mesh.get_aabb()
+		if acc["has"]:
+			acc["box"] = (acc["box"] as AABB).merge(b)
+		else:
+			acc["box"] = b
+			acc["has"] = true

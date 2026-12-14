@@ -20,7 +20,7 @@ class FxPost:
 		]
 
 	func build(_p: Dictionary) -> Node3D:
-		return Node3D.new()
+		return FixtureTypes.box()
 
 
 class FxDisc:
@@ -34,7 +34,7 @@ class FxDisc:
 		default_holder = "fx_post"
 
 	func build(_p: Dictionary) -> Node3D:
-		return Node3D.new()
+		return FixtureTypes.box()
 
 
 class FxClamp:
@@ -50,7 +50,7 @@ class FxClamp:
 		return [Socket.at("out", Socket.CLAMP_OUT, "Clamp jaw", Vector3(0, 0, 0.06), Vector3.UP)]
 
 	func build(_p: Dictionary) -> Node3D:
-		return Node3D.new()
+		return FixtureTypes.box()
 
 
 class FxArm:
@@ -66,7 +66,7 @@ class FxArm:
 		return [Socket.at("top", Socket.CYMBAL_POST, "Arm top", Vector3(0, 0.3, 0), Vector3.UP)]
 
 	func build(_p: Dictionary) -> Node3D:
-		return Node3D.new()
+		return FixtureTypes.box()
 
 
 class FxRack:
@@ -88,7 +88,13 @@ class FxRack:
 		]
 
 	func build(_p: Dictionary) -> Node3D:
-		return Node3D.new()
+		return FixtureTypes.box()
+
+
+static func box() -> Node3D:
+	var n := Node3D.new()
+	n.add_child(MeshKit.box(Vector3(0.05, 0.05, 0.05), null))
+	return n
 
 
 static func register() -> void:
