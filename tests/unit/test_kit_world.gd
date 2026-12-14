@@ -1,0 +1,93 @@
+extends TestCase
+
+
+func test_new_doc_shape() -> void:
+	var d := KitDoc.new_doc("My kit")
+	assert_eq(d["format"], "drumkit")
+	assert_eq(d["version"], 1)
+	assert_eq(d["name"], "My kit")
+	assert_eq(d["units"], "in")
+	assert_eq(d["free_mode"], false)
+	assert_eq(d["environment"]["mode"], "floor")
+	assert_eq(d["environment"]["stage"], {"width": 8.0, "depth": 6.0, "height": 0.6})
+	assert_eq(d["drummer"], {"visible": false, "height_cm": 175.0, "show_reach": false})
+	assert_eq(d["items"], [])
+
+
+func test_new_ids_are_unique() -> void:
+	var seen := {}
+	for i in 200:
+		var id := KitDoc.new_id()
+		assert_false(seen.has(id))
+		assert_eq(id.length(), 11)
+		seen[id] = true
+
+
+func test_surface_heights_floor_stage_riser() -> void:
+	var env: Dictionary = KitDoc.new_doc()["environment"]
+	assert_eq(KitWorld.surface_height(env, 0, 0), 0.0)
+	env["mode"] = "stage"
+	assert_near(KitWorld.surface_height(env, 0, 0), 0.6)
+	assert_near(KitWorld.surface_height(env, 4.0, 0), 0.6)
+	assert_eq(KitWorld.surface_height(env, 4.01, 0), 0.0)
+	env["riser"]["enabled"] = true
+	assert_near(KitWorld.surface_height(env, 1.0, 1.0), 1.0)
+	env["mode"] = "floor"
+	assert_near(KitWorld.surface_height(env, 1.0, 1.0), 0.4)
+	assert_eq(KitWorld.surface_height(env, 1.3, 0), 0.0)
+
+
+func test_riser_off_the_stage_stands_on_the_hall_floor() -> void:
+	var env: Dictionary = KitDoc.new_doc()["environment"]
+	env["mode"] = "stage"
+	env["riser"]["enabled"] = true
+	env["riser"]["x"] = 6.0
+	assert_near(KitWorld.surface_height(env, 6.0, 0.0), 0.4)
+
+
+func test_floor_item_sits_on_surface_and_rotates() -> void:
+	var doc := FixtureTypes.doc_with([{"id": "a", "type": "fx_post", "params": {"height": 100.0}, "placement": KitDoc.floor_placement(1, 2, 90)}])
+	doc["environment"]["mode"] = "stage"
+	var w: Transform3D = KitWorld.compute(doc)["xforms"]["a"]
+	assert_vec_near(w.origin, Vector3(1, 0.6, 2))
+	assert_vec_near(w.basis.z, Vector3(1, 0, 0))
+
+
+func test_mount_chain_post_clamp_arm_disc() -> void:
+	var w: Dictionary = KitWorld.compute(FixtureTypes.chain_doc())["xforms"]
+	assert_vec_near((w["clamp"] as Transform3D).origin, Vector3(0, 0.5, 0))
+	assert_vec_near((w["arm"] as Transform3D).origin, Vector3(0.06, 0.5, 0))
+	assert_vec_near((w["disc"] as Transform3D).origin, Vector3(0.06, 0.8, 0))
+
+
+func test_socket_world() -> void:
+	var doc := FixtureTypes.chain_doc()
+	var world := KitWorld.compute(doc)
+	assert_vec_near(KitWorld.socket_world(doc, world, "post", "tube", 0.25).origin, Vector3(0, 0.25, 0))
+	assert_vec_near(KitWorld.socket_world(doc, world, "arm", "top", 0).origin, Vector3(0.06, 0.8, 0))
+
+
+func test_orphans_and_cycles_do_not_crash() -> void:
+	var doc := FixtureTypes.doc_with([
+		{"id": "x", "type": "fx_disc", "params": {}, "placement": KitDoc.mount_placement("ghost", "top")},
+		{"id": "p", "type": "fx_clamp", "params": {}, "placement": KitDoc.mount_placement("q", "out")},
+		{"id": "q", "type": "fx_clamp", "params": {}, "placement": KitDoc.mount_placement("p", "out")},
+		{"id": "ok", "type": "fx_post", "params": {"height": 100.0}, "placement": KitDoc.floor_placement(0, 0)},
+		{"id": "bad_socket", "type": "fx_disc", "params": {}, "placement": KitDoc.mount_placement("ok", "nope")},
+	])
+	var r := KitWorld.compute(doc)
+	var orphans := Array(r["orphans"])
+	orphans.sort()
+	assert_eq(orphans, ["bad_socket", "p", "q", "x"])
+	assert_vec_near((r["xforms"]["x"] as Transform3D).origin, Vector3.ZERO)
+
+
+func test_doc_tree_helpers() -> void:
+	var doc := FixtureTypes.chain_doc()
+	assert_eq(Array(KitDoc.children_of(doc, "post")), ["clamp"])
+	var d := Array(KitDoc.descendants_of(doc, "post"))
+	d.sort()
+	assert_eq(d, ["arm", "clamp", "disc"])
+	assert_eq(KitDoc.find_item(doc, "arm")["type"], "fx_arm")
+	assert_eq(KitDoc.find_item(doc, "zzz"), {})
+	assert_eq(KitDoc.first_throne(doc), {})
