@@ -1,0 +1,226 @@
+class_name StageView
+extends Node3D
+## Lighting and surroundings. Floor mode: a neutral studio with a 10 cm / 1 m
+## grid and a 1 m scale marker. Stage mode: a stage box (front edge toward -Z),
+## an optional riser, a dark hall and three spotlights.
+
+const GRID_SHADER := """
+shader_type spatial;
+uniform vec3 base_color : source_color = vec3(0.37, 0.36, 0.35);
+uniform vec3 minor_color : source_color = vec3(0.30, 0.295, 0.29);
+uniform vec3 major_color : source_color = vec3(0.20, 0.20, 0.20);
+uniform float fade_distance = 14.0;
+uniform bool show_grid = true;
+varying vec3 world_pos;
+void vertex() {
+	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+float line(vec2 p, float spacing, float width) {
+	vec2 q = p / spacing;
+	vec2 w = fwidth(q);
+	vec2 g = abs(fract(q - 0.5) - 0.5) / max(w, vec2(1e-5));
+	return 1.0 - clamp(min(g.x, g.y) / width, 0.0, 1.0);
+}
+void fragment() {
+	vec2 p = world_pos.xz;
+	vec3 c = base_color;
+	if (show_grid) {
+		float fade = clamp(1.0 - length(p) / fade_distance, 0.0, 1.0);
+		float minor_fade = clamp(1.0 - length(fwidth(p)) / 0.025, 0.0, 1.0);
+		c = mix(c, minor_color, line(p, 0.1, 1.0) * minor_fade * fade);
+		c = mix(c, major_color, line(p, 1.0, 1.4) * fade);
+	}
+	ALBEDO = c;
+	ROUGHNESS = 0.88;
+}
+"""
+
+var _env_node: WorldEnvironment
+var _env: Environment
+var _sun: DirectionalLight3D
+var _fill: DirectionalLight3D
+var _floor: MeshInstance3D
+var _floor_mat: ShaderMaterial
+var _marker: Node3D
+var _stage_root: Node3D
+var _spots: Array[SpotLight3D] = []
+var _high := true
+var _mode := "floor"
+
+
+func _init() -> void:
+	name = "StageView"
+	_env_node = WorldEnvironment.new()
+	_env = Environment.new()
+	_env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var sm := ProceduralSkyMaterial.new()
+	sm.sky_top_color = Color(0.36, 0.39, 0.45)
+	sm.sky_horizon_color = Color(0.66, 0.66, 0.68)
+	sm.ground_horizon_color = Color(0.6, 0.59, 0.58)
+	sm.ground_bottom_color = Color(0.42, 0.41, 0.4)
+	sm.sun_angle_max = 30.0
+	sky.sky_material = sm
+	_env.sky = sky
+	_env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	_env.fog_light_color = Color(0.6, 0.6, 0.62)
+	_env.fog_density = 0.012
+	_env.fog_sky_affect = 0.0
+	_env.glow_hdr_threshold = 1.6
+	_env_node.environment = _env
+	add_child(_env_node)
+	_sun = DirectionalLight3D.new()
+	_sun.name = "Key"
+	_sun.rotation_degrees = Vector3(-52, 32, 0)
+	_sun.light_energy = 1.35
+	_sun.shadow_enabled = true
+	_sun.directional_shadow_max_distance = 12.0
+	add_child(_sun)
+	_fill = DirectionalLight3D.new()
+	_fill.name = "Fill"
+	_fill.rotation_degrees = Vector3(-30, -140, 0)
+	_fill.light_energy = 0.35
+	add_child(_fill)
+	_floor = MeshInstance3D.new()
+	_floor.name = "Floor"
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(200, 200)
+	_floor.mesh = pm
+	_floor_mat = ShaderMaterial.new()
+	var sh := Shader.new()
+	sh.code = GRID_SHADER
+	_floor_mat.shader = sh
+	_floor.material_override = _floor_mat
+	add_child(_floor)
+	_marker = _scale_marker()
+	add_child(_marker)
+	_stage_root = Node3D.new()
+	_stage_root.name = "Stage"
+	add_child(_stage_root)
+	for i in 3:
+		var s := SpotLight3D.new()
+		s.name = "Spot%d" % i
+		s.shadow_enabled = true
+		s.spot_range = 16.0
+		s.spot_angle = 30.0
+		s.spot_angle_attenuation = 0.6
+		s.light_energy = 6.0
+		s.visible = false
+		add_child(s)
+		_spots.append(s)
+	set_quality(true)
+
+
+func mode() -> String:
+	return _mode
+
+
+func apply(env: Dictionary) -> void:
+	_mode = str(env.get("mode", "floor"))
+	for c in _stage_root.get_children():
+		c.free()
+	var stage_on := _mode == "stage"
+	_floor_mat.set_shader_parameter("show_grid", not stage_on)
+	_marker.visible = not stage_on
+	_sun.visible = not stage_on
+	_fill.light_energy = 0.12 if stage_on else 0.35
+	if stage_on:
+		_env.background_mode = Environment.BG_COLOR
+		_env.background_color = Color(0.015, 0.015, 0.02)
+		_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		_env.ambient_light_color = Color(0.32, 0.34, 0.4)
+		_env.ambient_light_energy = 0.22
+		# The hall stays dark, but metal still picks up soft reflections.
+		_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+		_floor_mat.set_shader_parameter("base_color", Color(0.06, 0.06, 0.065))
+		_env.fog_enabled = false
+		_build_stage(env)
+	else:
+		_env.background_mode = Environment.BG_SKY
+		_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		_env.ambient_light_energy = 1.0
+		_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+		_floor_mat.set_shader_parameter("base_color", Color(0.37, 0.36, 0.35))
+		_env.fog_enabled = true
+	for s in _spots:
+		s.visible = stage_on
+
+
+func set_quality(high: bool) -> void:
+	_high = high
+	_env.sdfgi_enabled = false
+	_env.ssil_enabled = high
+	_env.ssao_enabled = high
+	_env.ssr_enabled = high
+	_env.glow_enabled = high
+	_env.glow_intensity = 0.25
+	_env.glow_bloom = 0.0
+	_sun.light_angular_distance = 0.6 if high else 0.0
+	_sun.shadow_blur = 1.5 if high else 1.0
+	for s in _spots:
+		s.light_size = 0.25 if high else 0.0
+
+
+func _build_stage(env: Dictionary) -> void:
+	var st: Dictionary = env.get("stage", {})
+	var w := float(st.get("width", 8.0))
+	var d := float(st.get("depth", 6.0))
+	var h := float(st.get("height", 0.6))
+	var deck := Materials.drum("wood_dark", Color(0.3, 0.2, 0.12))
+	deck.albedo_color = Color(0.32, 0.25, 0.2)
+	deck.roughness = 0.55
+	deck.uv1_scale = Vector3(w * 3.0, d * 0.4, 1)
+	var cloth := Materials.plastic(Color(0.02, 0.02, 0.022), 0.95)
+	var top := MeshKit.box(Vector3(w, 0.04, d), deck)
+	top.position = Vector3(0, h - 0.02, 0)
+	_stage_root.add_child(top)
+	var body := MeshKit.box(Vector3(w - 0.02, h - 0.04, d - 0.02), cloth)
+	body.position = Vector3(0, (h - 0.04) * 0.5, 0)
+	_stage_root.add_child(body)
+	# Front edge marker toward the audience (-Z).
+	var edge := MeshKit.box(Vector3(w, 0.012, 0.03), Materials.plastic(Color(0.85, 0.75, 0.3), 0.6))
+	edge.position = Vector3(0, h + 0.002, -d * 0.5 + 0.02)
+	_stage_root.add_child(edge)
+	var r: Dictionary = env.get("riser", {})
+	if r.get("enabled", false):
+		var rw := float(r.get("width", 2.4))
+		var rd := float(r.get("depth", 2.4))
+		var rh := float(r.get("height", 0.4))
+		var riser := MeshKit.box(Vector3(rw, rh, rd), Materials.plastic(Color(0.12, 0.12, 0.13), 0.9))
+		riser.position = Vector3(float(r.get("x", 0.0)), h + rh * 0.5, float(r.get("z", 0.0)))
+		_stage_root.add_child(riser)
+	var target := Vector3(0, h + 0.8, 0)
+	var spots := [Vector3(-3.2, h + 4.5, -4.0), Vector3(3.2, h + 4.5, -4.0), Vector3(0.6, h + 5.0, 3.5)]
+	var colours := [Color(1.0, 0.92, 0.82), Color(0.86, 0.9, 1.0), Color(1.0, 0.78, 0.6)]
+	for i in 3:
+		_spots[i].light_color = colours[i]
+		_place_spot(_spots[i], spots[i], target)
+
+
+func _place_spot(s: SpotLight3D, from: Vector3, target: Vector3) -> void:
+	s.transform = Transform3D(Basis.looking_at(target - from, Vector3.UP), from)
+
+
+func _scale_marker() -> Node3D:
+	var root := Node3D.new()
+	root.name = "ScaleMarker"
+	var mat := Materials.plastic(Color(0.92, 0.9, 0.85), 0.6)
+	var bar := MeshKit.box(Vector3(1.0, 0.004, 0.018), mat)
+	bar.position = Vector3(0.5, 0.002, 0)
+	root.add_child(bar)
+	for x in [0.0, 1.0]:
+		var tick := MeshKit.box(Vector3(0.008, 0.004, 0.08), mat)
+		tick.position = Vector3(x, 0.002, 0)
+		root.add_child(tick)
+	var label := Label3D.new()
+	label.text = "1 m"
+	label.font_size = 64
+	label.pixel_size = 0.002
+	label.modulate = Color(0.95, 0.93, 0.88)
+	label.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+	label.position = Vector3(0.5, 0.06, 0)
+	root.add_child(label)
+	root.position = Vector3(1.3, 0, 1.2)
+	return root

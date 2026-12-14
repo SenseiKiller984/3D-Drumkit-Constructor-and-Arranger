@@ -79,7 +79,7 @@ static func hardware(finish: String) -> StandardMaterial3D:
 static func cymbal(finish: String) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_texture = _texture("lathe")
-	m.metallic = 1.0
+	m.metallic = 0.8
 	m.albedo_color = BRONZE
 	m.roughness = 0.3
 	match finish:

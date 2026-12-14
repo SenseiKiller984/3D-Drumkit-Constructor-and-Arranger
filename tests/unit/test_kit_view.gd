@@ -1,0 +1,107 @@
+extends TestCase
+## KitView keeps one node per item, rebuilds only what changed, and maps
+## picking colliders back to item ids.
+
+
+func _first_of_type(doc: Dictionary, type: String) -> String:
+	for it in doc["items"]:
+		if it["type"] == type:
+			return it["id"]
+	return ""
+
+
+func test_only_changed_items_rebuild() -> void:
+	var s := KitStore.new(StarterKits.build("Rock 5-piece"))
+	var v := KitView.new()
+	v.bind(s)
+	var before := v.rebuild_count
+	var snare_id := _first_of_type(s.doc, "snare_drum")
+	s.update_params(snare_id, {"depth": 6.5})
+	assert_eq(v.rebuild_count - before, 1)
+	s.move_floor(PackedStringArray([_first_of_type(s.doc, "floor_tom")]), 0.1, 0)
+	assert_eq(v.rebuild_count - before, 1)
+	v.free()
+
+
+func test_every_item_gets_a_node_at_its_world_transform() -> void:
+	var s := KitStore.new(StarterKits.build("Rock 5-piece"))
+	var v := KitView.new()
+	v.bind(s)
+	var xf: Dictionary = v.latest_world()["xforms"]
+	for it in s.doc["items"]:
+		var n := v.node_for(it["id"])
+		assert_true(n != null, it["type"])
+		assert_vec_near(n.transform.origin, (xf[it["id"]] as Transform3D).origin, 1e-6, it["type"])
+	assert_eq(v.rebuild_count, s.doc["items"].size())
+	v.free()
+
+
+func test_moving_a_stand_moves_what_is_on_it() -> void:
+	var s := KitStore.new(StarterKits.build("Rock 5-piece"))
+	var v := KitView.new()
+	v.bind(s)
+	var stand := _first_of_type(s.doc, "snare_stand")
+	var snare := _first_of_type(s.doc, "snare_drum")
+	var before := v.node_for(snare).transform.origin
+	s.move_floor(PackedStringArray([stand]), 0.2, 0.0)
+	assert_vec_near(v.node_for(snare).transform.origin, before + Vector3(0.2, 0, 0), 1e-6)
+	v.free()
+
+
+func test_removed_items_lose_their_nodes_and_undo_brings_them_back() -> void:
+	var s := KitStore.new(StarterKits.build("Rock 5-piece"))
+	var v := KitView.new()
+	v.bind(s)
+	var stand := _first_of_type(s.doc, "snare_stand")
+	var snare := _first_of_type(s.doc, "snare_drum")
+	s.remove(PackedStringArray([stand]))
+	assert_eq(v.node_for(stand), null)
+	assert_eq(v.node_for(snare), null)
+	s.undo()
+	assert_true(v.node_for(snare) != null)
+	v.free()
+
+
+func test_picking_bodies_map_back_to_items() -> void:
+	var s := KitStore.new(StarterKits.build("Rock 5-piece"))
+	var v := KitView.new()
+	v.bind(s)
+	var kick := _first_of_type(s.doc, "kick_drum")
+	var body: StaticBody3D = null
+	for c in v.node_for(kick).get_children():
+		if c is StaticBody3D:
+			body = c
+	assert_true(body != null)
+	assert_eq(body.collision_layer, 2)
+	assert_true(body.get_child_count() > 0, "has shapes")
+	assert_eq(v.item_id_from(body), kick)
+	assert_eq(v.item_id_from(null), "")
+	v.free()
+
+
+func test_highlights_set_and_clear_overlays() -> void:
+	var s := KitStore.new(StarterKits.build("Rock 5-piece"))
+	var v := KitView.new()
+	v.bind(s)
+	var kick := _first_of_type(s.doc, "kick_drum")
+	v.set_highlight(PackedStringArray([kick]), "selected")
+	assert_true(_any_overlay(v.node_for(kick)))
+	v.set_highlight(PackedStringArray(), "selected")
+	assert_false(_any_overlay(v.node_for(kick)))
+	v.set_highlight(PackedStringArray([kick]), "warning")
+	assert_true(_any_overlay(v.node_for(kick)))
+	# A rebuilt node keeps its highlight.
+	s.update_params(kick, {"depth": 20.0})
+	assert_true(_any_overlay(v.node_for(kick)))
+	v.set_highlight(PackedStringArray(), "")
+	assert_false(_any_overlay(v.node_for(kick)))
+	v.free()
+
+
+func _any_overlay(n: Node) -> bool:
+	if n is MeshInstance3D and (n as MeshInstance3D).material_overlay != null:
+		return true
+	for c in n.get_children():
+		if _any_overlay(c):
+			return true
+	return false

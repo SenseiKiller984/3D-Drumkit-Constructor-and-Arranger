@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Start the real app under Xvfb, drive it through SmokeRunner, expect "SMOKE OK".
+set -uo pipefail
+cd "$(dirname "$0")/.."
+GODOT="${GODOT:-godot}"
+"$GODOT" --headless --path . --import >/dev/null 2>&1 || true
+log="$(mktemp)"
+timeout 300 xvfb-run -a -s "-screen 0 1600x900x24" "$GODOT" --path . --audio-driver Dummy --resolution 1600x900 -- --smoke >"$log" 2>&1
+status=$?
+grep -vE "ALSA|^$" "$log" | grep -E "SMOKE|ERROR|SCRIPT" || true
+if [ $status -ne 0 ] || ! grep -q "SMOKE OK" "$log"; then
+  echo "smoke failed (exit $status)"; tail -20 "$log"; rm -f "$log"; exit 1
+fi
+rm -f "$log"
