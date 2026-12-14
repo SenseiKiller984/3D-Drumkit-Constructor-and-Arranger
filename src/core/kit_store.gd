@@ -81,6 +81,13 @@ func load_doc(d: Dictionary) -> void:
 	changed.emit("load")
 
 
+## Swaps in a whole new kit (a starter, a new empty kit) as one undo step.
+func replace_doc(d: Dictionary) -> void:
+	_snapshot()
+	doc = d.duplicate(true)
+	changed.emit("load")
+
+
 ## Call before mutating `doc`. Inside a gesture only the first call snapshots.
 func _snapshot() -> void:
 	if _gesture_depth > 0 and _gesture_snapshot_taken:

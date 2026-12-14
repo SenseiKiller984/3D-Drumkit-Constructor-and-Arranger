@@ -1,0 +1,172 @@
+class_name Toolbar
+extends PanelContainer
+## Top bar: File menu, kit name, Floor/Stage, in/cm, Undo/Redo, View menu,
+## Drummer and Reach, Measure, Mirror, Screenshot. Kit settings go straight to
+## the store; app-level actions are signals.
+
+signal file_action(action: String)  # "new" | "open" | "save" | "save_as" | "export_parts"
+signal view_requested(preset: String)
+signal quality_changed(high: bool)
+signal measure_toggled(on: bool)
+signal screenshot_requested
+
+const VIEWS := [["drummer", "1  Drummer"], ["front", "2  Front"], ["side", "3  Side"], ["top", "4  Top"]]
+const _FILE_ITEMS := [["new", "New kit"], ["open", "Open…"], ["save", "Save"], ["save_as", "Save As…"], [], ["export_parts", "Export parts list…"]]
+const QUALITY_ID := 100
+
+var store: KitStore
+var file_menu: MenuButton
+var name_edit: LineEdit
+var floor_btn: Button
+var stage_btn: Button
+var in_btn: Button
+var cm_btn: Button
+var undo_btn: Button
+var redo_btn: Button
+var view_menu: MenuButton
+var drummer_btn: Button
+var reach_btn: Button
+var measure_btn: Button
+var mirror_btn: Button
+var screenshot_btn: Button
+var _row: HBoxContainer
+
+
+func _ready() -> void:
+	name = "Toolbar"
+	theme_type_variation = "ToolbarPanel"
+	_row = HBoxContainer.new()
+	_row.add_theme_constant_override("separation", 6)
+	add_child(_row)
+	file_menu = _menu("File", _FILE_ITEMS, func(id: int) -> void: file_action.emit(_FILE_ITEMS[id][0]))
+	_sep()
+	name_edit = LineEdit.new()
+	name_edit.custom_minimum_size.x = 170
+	name_edit.placeholder_text = "Kit name"
+	name_edit.tooltip_text = "Kit name"
+	name_edit.text_submitted.connect(func(t: String) -> void:
+		_commit_name(t)
+		name_edit.release_focus())
+	name_edit.focus_exited.connect(func() -> void: _commit_name(name_edit.text))
+	_row.add_child(name_edit)
+	_sep()
+	var env := ButtonGroup.new()
+	floor_btn = _toggle("Floor", "Kit on a plain floor", env, func() -> void: _setting("environment.mode", "floor"))
+	stage_btn = _toggle("Stage", "Kit on a stage", env, func() -> void: _setting("environment.mode", "stage"))
+	_sep()
+	var units := ButtonGroup.new()
+	in_btn = _toggle("in", "Show sizes in inches", units, func() -> void: _setting("units", "in"))
+	cm_btn = _toggle("cm", "Show sizes in centimetres", units, func() -> void: _setting("units", "cm"))
+	_sep()
+	undo_btn = _button("Undo", "Undo the last change (Ctrl+Z)", func() -> void: store.undo())
+	redo_btn = _button("Redo", "Redo (Ctrl+Shift+Z)", func() -> void: store.redo())
+	_sep()
+	var view_items: Array = VIEWS.duplicate()
+	view_menu = _menu("View", view_items, func(id: int) -> void:
+		if id == QUALITY_ID:
+			var pm := view_menu.get_popup()
+			var idx := pm.get_item_index(QUALITY_ID)
+			pm.set_item_checked(idx, not pm.is_item_checked(idx))
+			quality_changed.emit(pm.is_item_checked(idx))
+		else:
+			view_requested.emit(VIEWS[id][0]))
+	var pm := view_menu.get_popup()
+	pm.add_separator()
+	pm.add_check_item("High quality lighting", QUALITY_ID)
+	pm.set_item_checked(pm.get_item_index(QUALITY_ID), true)
+	drummer_btn = _toggle("Drummer", "Show a seated drummer at the throne", null, func() -> void: _setting("drummer.visible", drummer_btn.button_pressed))
+	reach_btn = _toggle("Reach", "Show the drummer's comfortable reach", null, func() -> void: _setting("drummer.show_reach", reach_btn.button_pressed))
+	_sep()
+	measure_btn = _toggle("Measure", "Measure between two points", null, func() -> void: measure_toggled.emit(measure_btn.button_pressed))
+	mirror_btn = _button("Mirror", "Mirror the whole kit left to right (right- to left-handed)", func() -> void: store.mirror_kit())
+	screenshot_btn = _button("Screenshot", "Save a PNG of the 3D view", func() -> void: screenshot_requested.emit())
+
+
+func bind(p_store: KitStore) -> void:
+	store = p_store
+	refresh()
+
+
+## Shows the store's current state.
+func refresh() -> void:
+	if store == null:
+		return
+	var doc := store.doc
+	if not name_edit.has_focus():
+		name_edit.text = doc["name"]
+	(stage_btn if doc["environment"]["mode"] == "stage" else floor_btn).set_pressed_no_signal(true)
+	(cm_btn if doc["units"] == "cm" else in_btn).set_pressed_no_signal(true)
+	undo_btn.disabled = not store.can_undo()
+	redo_btn.disabled = not store.can_redo()
+	drummer_btn.set_pressed_no_signal(doc["drummer"]["visible"])
+	reach_btn.set_pressed_no_signal(doc["drummer"]["show_reach"])
+
+
+func set_quality_checked(high: bool) -> void:
+	var pm := view_menu.get_popup()
+	pm.set_item_checked(pm.get_item_index(QUALITY_ID), high)
+
+
+## Turns a feature's control on or off: "measure", "screenshot", "export_parts".
+func set_feature_enabled(feature: String, on: bool) -> void:
+	match feature:
+		"measure":
+			measure_btn.disabled = not on
+		"screenshot":
+			screenshot_btn.disabled = not on
+		"export_parts":
+			var pm := file_menu.get_popup()
+			for i in _FILE_ITEMS.size():
+				if not _FILE_ITEMS[i].is_empty() and _FILE_ITEMS[i][0] == "export_parts":
+					pm.set_item_disabled(pm.get_item_index(i), not on)
+
+
+func _commit_name(t: String) -> void:
+	var n := t.strip_edges()
+	if store != null and n != "" and n != store.doc["name"]:
+		store.set_setting("name", n)
+	elif store != null:
+		name_edit.text = store.doc["name"]
+
+
+func _setting(path: String, v: Variant) -> void:
+	if store != null:
+		store.set_setting(path, v)
+
+
+func _sep() -> void:
+	_row.add_child(VSeparator.new())
+
+
+func _button(text: String, tip: String, on_press: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.tooltip_text = tip
+	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(on_press)
+	_row.add_child(b)
+	return b
+
+
+func _toggle(text: String, tip: String, group: ButtonGroup, on_press: Callable) -> Button:
+	var b := _button(text, tip, on_press)
+	b.toggle_mode = true
+	if group != null:
+		b.button_group = group
+	return b
+
+
+func _menu(text: String, items: Array, on_id: Callable) -> MenuButton:
+	var m := MenuButton.new()
+	m.text = text
+	m.flat = false
+	m.focus_mode = Control.FOCUS_NONE
+	var pm := m.get_popup()
+	for i in items.size():
+		if items[i].is_empty():
+			pm.add_separator()
+		else:
+			pm.add_item(items[i][1], i)
+	pm.id_pressed.connect(on_id)
+	_row.add_child(m)
+	return m

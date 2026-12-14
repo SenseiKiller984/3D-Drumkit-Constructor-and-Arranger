@@ -1,8 +1,15 @@
 extends Control
-## App shell: the 3D view in a SubViewport (its own World3D) holding the
-## StageView, KitView and CameraRig, driven by one KitStore.
+## App shell. Toolbar on top, catalog left, the 3D view (a SubViewport with
+## its own World3D holding StageView, KitView and CameraRig) in the centre,
+## properties right, status bar below, all driven by one KitStore.
 ## Command line (after `--`): --screenshot=<png> --kit=<starter> --view=<preset>
-## --stage --quality=low --smoke
+## --stage --quality=low --select=<part type> --smoke
+
+signal selection_changed(ids: PackedStringArray)
+
+const APP_NAME := "Drumkit Constructor & Arranger"
+const MIN_WINDOW := Vector2i(1280, 720)
+const TOAST_SECONDS := 3.5
 
 var store: KitStore
 var view_container: SubViewportContainer
@@ -10,26 +17,58 @@ var viewport: SubViewport
 var stage_view: StageView
 var kit_view: KitView
 var camera_rig: CameraRig
+var toolbar: Toolbar
+var catalog: CatalogPanel
+var properties: PropertiesPanel
+var status_bar: StatusBar
+var file_actions: FileActions
+var autosave: Autosave
+var selection := PackedStringArray()
 var args := {}
+## The most recent toast text (the smoke run checks it).
+var last_toast := ""
 
 var _drag_button := 0
+var _toast: PanelContainer
+var _toast_label: Label
+var _toast_tween: Tween
 
 
 func _ready() -> void:
 	Catalog.register_all()
 	args = parse_args(OS.get_cmdline_user_args())
-	_build_view()
-	var kit: String = args.get("kit", "Rock 5-piece")
-	var doc := StarterKits.build(kit if StarterKits.names().has(kit) else "Rock 5-piece")
+	get_window().min_size = MIN_WINDOW
+	get_window().theme = UiTheme.build()
+	_build_layout()
+	store = KitStore.new(_initial_doc())
 	if args.has("stage"):
-		doc["environment"]["mode"] = "stage"
-	store = KitStore.new(doc)
+		store.doc["environment"]["mode"] = "stage"
 	store.changed.connect(_on_store_changed)
-	stage_view.apply(store.doc["environment"])
+	store.notice.connect(show_toast)
 	if args.get("quality", "high") == "low":
 		stage_view.set_quality(false)
+		toolbar.set_quality_checked(false)
 	kit_view.bind(store)
-	camera_rig.apply_preset(args.get("view", "front"), kit_box(), drummer_eye(), true)
+	toolbar.bind(store)
+	properties.bind(store)
+	file_actions.bind(store)
+	_wire()
+	_on_store_changed("load")
+	status_bar.show_file("")
+	autosave = Autosave.new()
+	autosave.name = "Autosave"
+	if args.has("smoke"):
+		autosave.path = "user://smoke-autosave.drumkit.json"
+	add_child(autosave)
+	if not args.has("screenshot"):
+		autosave.attach(store)
+	await get_tree().process_frame
+	camera_rig.apply_preset(String(args.get("view", "front")), kit_box(), drummer_eye(), true)
+	if args.has("select"):
+		for it in store.doc["items"]:
+			if it["type"] == args["select"]:
+				select(PackedStringArray([it["id"]]))
+				break
 	if args.has("screenshot"):
 		await _screenshot(args["screenshot"])
 	elif args.has("smoke"):
@@ -48,15 +87,64 @@ static func parse_args(user_args: PackedStringArray) -> Dictionary:
 	return out
 
 
-func _build_view() -> void:
+## A named starter for scripted runs; otherwise the autosave, or the rock kit
+## on first launch.
+func _initial_doc() -> Dictionary:
+	if args.has("kit") or args.has("screenshot") or args.has("smoke"):
+		var kit := String(args.get("kit", "Rock 5-piece"))
+		return StarterKits.build(kit if StarterKits.names().has(kit) else "Rock 5-piece")
+	var saved := Autosave.restore()
+	return saved if not saved.is_empty() else StarterKits.build("Rock 5-piece")
+
+
+# --- layout --------------------------------------------------------------
+
+func _build_layout() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
+	var bg := ColorRect.new()
+	bg.color = UiTheme.BG
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(bg)
+	var layout := VBoxContainer.new()
+	layout.name = "Layout"
+	layout.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layout.add_theme_constant_override("separation", 0)
+	add_child(layout)
+	toolbar = Toolbar.new()
+	layout.add_child(toolbar)
+	var middle := HBoxContainer.new()
+	middle.name = "Middle"
+	middle.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	middle.add_theme_constant_override("separation", 0)
+	layout.add_child(middle)
+	catalog = CatalogPanel.new()
+	middle.add_child(catalog)
+	var area := Control.new()
+	area.name = "ViewArea"
+	area.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	area.clip_contents = true
+	middle.add_child(area)
+	_build_view(area)
+	_build_toast(area)
+	properties = PropertiesPanel.new()
+	middle.add_child(properties)
+	status_bar = StatusBar.new()
+	layout.add_child(status_bar)
+	file_actions = FileActions.new()
+	file_actions.name = "FileActions"
+	add_child(file_actions)
+
+
+func _build_view(area: Control) -> void:
 	view_container = SubViewportContainer.new()
 	view_container.name = "View"
 	view_container.stretch = true
 	view_container.set_anchors_preset(Control.PRESET_FULL_RECT)
 	view_container.mouse_filter = Control.MOUSE_FILTER_STOP
 	view_container.gui_input.connect(_on_view_input)
-	add_child(view_container)
+	view_container.set_drag_forwarding(Callable(), _can_drop, _drop)
+	area.add_child(view_container)
 	viewport = SubViewport.new()
 	viewport.name = "Viewport"
 	viewport.own_world_3d = true
@@ -73,10 +161,134 @@ func _build_view() -> void:
 	camera_rig.camera().current = true
 
 
+func _build_toast(area: Control) -> void:
+	_toast = PanelContainer.new()
+	_toast.name = "Toast"
+	_toast.theme_type_variation = "ToastPanel"
+	_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toast.visible = false
+	_toast_label = Label.new()
+	_toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toast.add_child(_toast_label)
+	area.add_child(_toast)
+	_toast.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 24)
+	_toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_toast.grow_vertical = Control.GROW_DIRECTION_BEGIN
+
+
+func _wire() -> void:
+	catalog.add_requested.connect(func(type_id: String) -> void: add_part(type_id, view_centre_on_floor()))
+	catalog.starter_requested.connect(load_starter)
+	properties.select_requested.connect(select)
+	properties.toast_requested.connect(show_toast)
+	properties.add_rug_requested.connect(func() -> void: add_part("rug", Vector2(0, -0.2)))
+	file_actions.toast_requested.connect(show_toast)
+	file_actions.path_changed.connect(func(p: String) -> void: status_bar.show_file(p))
+	toolbar.view_requested.connect(func(preset: String) -> void: set_view(preset))
+	toolbar.quality_changed.connect(func(high: bool) -> void: stage_view.set_quality(high))
+	toolbar.file_action.connect(_on_file_action)
+	# Measuring, screenshots and the parts list arrive with the measurement tools.
+	toolbar.set_feature_enabled("measure", false)
+	toolbar.set_feature_enabled("screenshot", false)
+	toolbar.set_feature_enabled("export_parts", false)
+	status_bar.parts_list.disabled = true
+
+
+func _on_file_action(action: String) -> void:
+	match action:
+		"new":
+			file_actions.new_kit()
+			select(PackedStringArray())
+		"open":
+			file_actions.open_dialog()
+		"save":
+			file_actions.save()
+		"save_as":
+			file_actions.save_as_dialog()
+
+
+# --- store and selection -------------------------------------------------
+
 func _on_store_changed(reason: String) -> void:
 	if reason in ["settings", "load", "undo", "redo"]:
 		stage_view.apply(store.doc["environment"])
+	var kept := PackedStringArray()
+	for id in selection:
+		if KitDoc.index_of(store.doc, id) >= 0:
+			kept.append(id)
+	if kept.size() != selection.size():
+		select(kept)
+	toolbar.refresh()
+	properties.refresh()
+	status_bar.show_doc(store.doc)
+	get_window().title = "%s — %s" % [store.doc["name"], APP_NAME]
 
+
+func select(ids: PackedStringArray) -> void:
+	selection = ids
+	kit_view.set_highlight(ids, "selected")
+	properties.show_selection(ids)
+	selection_changed.emit(ids)
+
+
+## Adds a part from the catalog at a floor point, onto the selected piece if
+## it fits there. A refusal shows as a toast.
+func add_part(type_id: String, at: Vector2) -> void:
+	var sel := selection[0] if selection.size() == 1 else ""
+	var plan := PlanAdd.plan(store.doc, type_id, sel, at)
+	if plan.has("error"):
+		show_toast(plan["error"])
+		return
+	var ids := store.add_items(plan["specs"])
+	if ids.size() > 0:
+		select(PackedStringArray([ids[ids.size() - 1]]))
+
+
+## Loads a starter kit, asking first when the current kit has pieces.
+func load_starter(kit_name: String) -> void:
+	if store.doc["items"].is_empty():
+		apply_starter(kit_name)
+		return
+	var d := ConfirmationDialog.new()
+	d.title = "Load %s" % kit_name
+	d.dialog_text = "Replace the current kit? (You can undo this.)"
+	d.ok_button_text = "Replace"
+	d.confirmed.connect(func() -> void:
+		apply_starter(kit_name)
+		d.queue_free())
+	d.canceled.connect(d.queue_free)
+	add_child(d)
+	d.popup_centered()
+
+
+## Swaps in a starter's pieces and name; units, environment and drummer
+## settings stay as they are. One undo step.
+func apply_starter(kit_name: String) -> void:
+	var doc := StarterKits.build(kit_name)
+	for key in ["units", "free_mode", "environment", "drummer"]:
+		var v: Variant = store.doc[key]
+		doc[key] = v.duplicate(true) if v is Dictionary else v
+	store.replace_doc(doc)
+	select(PackedStringArray())
+	set_view(camera_rig.preset if camera_rig.preset != "" else "front")
+
+
+func show_toast(text: String) -> void:
+	last_toast = text
+	_toast_label.text = text
+	_toast.visible = true
+	_toast.modulate.a = 1.0
+	_toast.reset_size()
+	_toast.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 24)
+	if _toast_tween != null:
+		_toast_tween.kill()
+	_toast_tween = create_tween()
+	_toast_tween.tween_interval(TOAST_SECONDS)
+	_toast_tween.tween_property(_toast, "modulate:a", 0.0, 0.4)
+	_toast_tween.tween_callback(func() -> void: _toast.visible = false)
+
+
+# --- 3D view -------------------------------------------------------------
 
 ## World bounds of everything in the kit.
 func kit_box() -> AABB:
@@ -97,6 +309,29 @@ func drummer_eye() -> Vector3:
 
 func set_view(preset: String, instant: bool = false) -> void:
 	camera_rig.apply_preset(preset, kit_box(), drummer_eye(), instant)
+
+
+## Where a point of the 3D view meets the floor (or stage deck), as (x, z).
+func floor_point(screen: Vector2) -> Vector2:
+	var cam := camera_rig.camera()
+	var env: Dictionary = store.doc["environment"]
+	var y := float(env["stage"]["height"]) if env["mode"] == "stage" else 0.0
+	var hit: Variant = Plane(Vector3.UP, y).intersects_ray(cam.project_ray_origin(screen), cam.project_ray_normal(screen))
+	if hit == null:
+		return Vector2(camera_rig.target.x, camera_rig.target.z)
+	return Vector2((hit as Vector3).x, (hit as Vector3).z)
+
+
+func view_centre_on_floor() -> Vector2:
+	return floor_point(Vector2(viewport.size) / 2.0)
+
+
+func _can_drop(_at: Vector2, data: Variant) -> bool:
+	return data is Dictionary and data.get("kind", "") == CatalogPanel.DRAG_KIND
+
+
+func _drop(at: Vector2, data: Variant) -> void:
+	add_part(data["type"], floor_point(at))
 
 
 func _on_view_input(event: InputEvent) -> void:

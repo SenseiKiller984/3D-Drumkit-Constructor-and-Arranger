@@ -3,7 +3,7 @@ class_name Units
 
 const IN := "in"
 const CM := "cm"
-const _METRES_PER := {"in": 0.0254, "cm": 0.01, "m": 1.0}
+const _METRES_PER := {"in": 0.0254, "cm": 0.01, "m": 1.0, "ft": 0.3048}
 
 
 static func to_m(value: float, unit: String) -> float:

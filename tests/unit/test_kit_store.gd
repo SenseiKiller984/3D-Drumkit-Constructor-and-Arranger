@@ -207,3 +207,19 @@ func test_load_doc_clears_history() -> void:
 	s.load_doc(FixtureTypes.chain_doc())
 	assert_false(s.can_undo())
 	assert_eq(s.doc["items"].size(), 4)
+
+
+func test_replace_doc_is_one_undo_step() -> void:
+	var s := KitStore.new()
+	var id := s.add_item("fx_post", KitDoc.floor_placement(0, 0))
+	var reasons := []
+	s.changed.connect(func(r): reasons.append(r))
+	var other := KitDoc.new_doc("Other")
+	s.replace_doc(other)
+	assert_eq(s.doc["name"], "Other")
+	assert_eq(s.doc["items"].size(), 0)
+	assert_eq(reasons, ["load"])
+	other["name"] = "changed after"
+	assert_eq(s.doc["name"], "Other", "the store keeps its own copy")
+	assert_true(s.undo())
+	assert_eq(KitDoc.find_item(s.doc, id)["type"], "fx_post")

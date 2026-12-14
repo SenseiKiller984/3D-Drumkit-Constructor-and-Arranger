@@ -1,0 +1,182 @@
+class_name CatalogPanel
+extends PanelContainer
+## The parts catalog: collapsible categories and subcategories, a search box
+## and the starter kits. Click an entry to add it, or drag it into the 3D view.
+
+signal add_requested(type_id: String)
+signal starter_requested(kit_name: String)
+
+const WIDTH := 260
+const CATEGORY_NAMES := {
+	"drums": "Drums", "cymbals": "Cymbals", "hardware": "Hardware",
+	"percussion": "Percussion", "electronic": "Electronics",
+}
+const DRAG_KIND := "catalog_part"
+
+var _search: LineEdit
+var _list: VBoxContainer
+## Sections in display order: {"header": Button, "body": VBoxContainer,
+## "parent": section or null, "open": bool, "entries": [{"button", "type"}]}
+var _sections: Array[Dictionary] = []
+var _empty: Label
+
+
+## True when the part's name or description contains the query (any case).
+static func matches(t: PartType, query: String) -> bool:
+	var q := query.strip_edges().to_lower()
+	return q == "" or t.name.to_lower().contains(q) or t.description.to_lower().contains(q)
+
+
+func _ready() -> void:
+	name = "Catalog"
+	theme_type_variation = "SidePanel"
+	custom_minimum_size.x = WIDTH
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 8)
+	add_child(col)
+	var title := Label.new()
+	title.text = "CATALOG"
+	title.theme_type_variation = "SectionLabel"
+	col.add_child(title)
+	_search = LineEdit.new()
+	_search.placeholder_text = "Search parts"
+	_search.clear_button_enabled = true
+	_search.text_changed.connect(func(_t: String) -> void: _apply_filter())
+	col.add_child(_search)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	col.add_child(scroll)
+	_list = VBoxContainer.new()
+	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_list.add_theme_constant_override("separation", 1)
+	scroll.add_child(_list)
+	_empty = Label.new()
+	_empty.text = "No parts match."
+	_empty.theme_type_variation = "DimLabel"
+	_empty.visible = false
+	_list.add_child(_empty)
+	rebuild()
+
+
+## Rebuilds the list from the registry and the starter kits.
+func rebuild() -> void:
+	for s in _sections:
+		s["header"].queue_free()
+		s["body"].queue_free()
+	_sections.clear()
+	var by_cat := {}
+	for t in PartRegistry.all():
+		if not by_cat.has(t.category):
+			by_cat[t.category] = []
+		by_cat[t.category].append(t)
+	for cat in PartRegistry.CATEGORY_ORDER:
+		if not by_cat.has(cat):
+			continue
+		var sec := _section(CATEGORY_NAMES.get(cat, cat.capitalize()), _list, null, cat == "drums")
+		var subs := {}
+		var order: Array[String] = []
+		for t in by_cat[cat]:
+			var sub: String = t.subcategory
+			if not subs.has(sub):
+				subs[sub] = []
+				order.append(sub)
+			subs[sub].append(t)
+		for sub in order:
+			var target := sec
+			if sub != "" and order.size() > 1:
+				target = _section(sub, sec["body"], sec, true)
+			for t in subs[sub]:
+				_entry(target, t.name, t.description, func() -> void: add_requested.emit(t.id), t.id)
+	var starters := _section("Starter kits", _list, null, true)
+	for kit in StarterKits.names():
+		_entry(starters, kit, "Load the %s starter kit." % kit, func() -> void: starter_requested.emit(kit), "")
+	_apply_filter()
+
+
+## The entry button for a part type, for tests and the smoke run.
+func entry_for(type_id: String) -> Button:
+	for s in _sections:
+		for e in s["entries"]:
+			if e["type"] == type_id:
+				return e["button"]
+	return null
+
+
+func set_query(q: String) -> void:
+	_search.text = q
+	_apply_filter()
+
+
+func _section(title: String, parent: Control, parent_sec: Variant, open: bool) -> Dictionary:
+	var header := Button.new()
+	header.theme_type_variation = "HeaderRow"
+	header.text = title if parent_sec == null else title
+	header.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	header.focus_mode = Control.FOCUS_NONE
+	header.add_theme_font_size_override("font_size", 14 if parent_sec == null else 13)
+	if parent_sec != null:
+		header.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
+	parent.add_child(header)
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation", 0)
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 12)
+	margin.add_child(body)
+	parent.add_child(margin)
+	var sec := {"header": header, "body": body, "box": margin, "parent": parent_sec, "open": open, "entries": []}
+	header.pressed.connect(func() -> void:
+		sec["open"] = not sec["open"]
+		_apply_filter())
+	_sections.append(sec)
+	return sec
+
+
+func _entry(sec: Dictionary, text: String, tip: String, on_press: Callable, type_id: String) -> void:
+	var b := Button.new()
+	b.theme_type_variation = "FlatRow"
+	b.text = text
+	b.tooltip_text = tip
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(on_press)
+	if type_id != "":
+		b.set_drag_forwarding(func(_at: Vector2) -> Variant:
+			var preview := Label.new()
+			preview.text = text
+			preview.add_theme_color_override("font_color", UiTheme.ACCENT)
+			b.set_drag_preview(preview)
+			return {"kind": DRAG_KIND, "type": type_id}, Callable(), Callable())
+	sec["body"].add_child(b)
+	sec["entries"].append({"button": b, "type": type_id, "text": text, "tip": tip})
+
+
+func _apply_filter() -> void:
+	var q := _search.text.strip_edges() if _search != null else ""
+	var searching := q != ""
+	var any := false
+	# Children first so a parent knows whether anything below it matched.
+	var shown := {}
+	for i in range(_sections.size() - 1, -1, -1):
+		var s := _sections[i]
+		var count := 0
+		for e in s["entries"]:
+			var t := PartRegistry.get_type(e["type"]) if e["type"] != "" else null
+			var hit: bool = (matches(t, q) if t != null else (q == "" or String(e["text"]).to_lower().contains(q.to_lower())))
+			e["button"].visible = hit
+			if hit:
+				count += 1
+		for j in range(i + 1, _sections.size()):
+			if _sections[j]["parent"] == s:
+				count += shown.get(j, 0)
+		shown[i] = count
+		var open: bool = searching or s["open"]
+		s["header"].visible = count > 0
+		s["header"].icon = UiTheme.arrow_icon(open)
+		s["box"].visible = count > 0 and open
+		if s["parent"] == null and count > 0:
+			any = true
+	if _empty != null:
+		_empty.visible = not any
+		_list.move_child(_empty, _list.get_child_count() - 1)

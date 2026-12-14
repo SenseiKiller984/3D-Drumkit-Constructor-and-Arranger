@@ -14,6 +14,8 @@ var distance := 3.2
 var ortho := false
 var ortho_size := 3.0
 var fov := 40.0
+## The last preset applied ("" before the first).
+var preset := ""
 var _cam: Camera3D
 var _tween: Tween
 
@@ -85,7 +87,8 @@ func zoom(factor: float) -> void:
 
 ## Moves to a named preset. `kit_box` frames the outside views; `eye` is the
 ## drummer's eye position for "drummer".
-func apply_preset(preset: String, kit_box: AABB, eye: Vector3, instant: bool = false) -> void:
+func apply_preset(name_: String, kit_box: AABB, eye: Vector3, instant: bool = false) -> void:
+	preset = name_
 	var box := kit_box
 	if box.size.length() < 0.1:
 		box = AABB(Vector3(-1, 0, -1.2), Vector3(2, 1.5, 2))

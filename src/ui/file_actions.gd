@@ -1,0 +1,122 @@
+class_name FileActions
+extends Node
+## New, Open, Save and Save As for *.drumkit.json files, with native file
+## dialogs. Load problems are reported; nothing here ever crashes on a bad file.
+
+signal toast_requested(text: String)
+signal path_changed(path: String)
+
+const EXTENSION := ".drumkit.json"
+const FILTER := "*.drumkit.json ; Drum kit"
+
+var store: KitStore
+var current_path := ""
+
+
+func bind(p_store: KitStore) -> void:
+	store = p_store
+
+
+## Starts an empty kit (one undo step back to the previous kit).
+func new_kit() -> void:
+	store.replace_doc(KitDoc.new_doc())
+	_set_path("")
+	toast_requested.emit("New empty kit. Undo brings the previous one back.")
+
+
+## Opens a kit file. Returns "" or the reason it couldn't be opened.
+func open_path(path: String) -> String:
+	var r := KitFile.load_path(path)
+	if r.has("error"):
+		_report("Couldn't open %s" % path.get_file(), r["error"])
+		return r["error"]
+	store.load_doc(r["doc"])
+	_set_path(path)
+	var notes: Array = r.get("notes", [])
+	if notes.is_empty():
+		toast_requested.emit("Opened %s." % path.get_file())
+	else:
+		_report("Opened %s with changes" % path.get_file(), "\n".join(notes.map(func(n): return "•  " + String(n))))
+	return ""
+
+
+## Saves the kit. Returns "" or the reason it couldn't be saved.
+func save_path(path: String) -> String:
+	var p := with_extension(path)
+	var err := KitFile.save(p, store.doc)
+	if err != OK:
+		var reason := "Couldn't save %s (%s)." % [p.get_file(), error_string(err)]
+		_report("Save failed", reason)
+		return reason
+	_set_path(p)
+	toast_requested.emit("Saved %s." % p.get_file())
+	return ""
+
+
+func save() -> void:
+	if current_path == "":
+		save_as_dialog()
+	else:
+		save_path(current_path)
+
+
+func open_dialog() -> void:
+	var d := _dialog(FileDialog.FILE_MODE_OPEN_FILE, "Open kit")
+	d.file_selected.connect(func(path: String) -> void: open_path(path))
+	d.popup_centered_ratio(0.6)
+
+
+func save_as_dialog() -> void:
+	var d := _dialog(FileDialog.FILE_MODE_SAVE_FILE, "Save kit as")
+	d.current_file = _safe_name(store.doc["name"]) + EXTENSION
+	d.file_selected.connect(func(path: String) -> void: save_path(path))
+	d.popup_centered_ratio(0.6)
+
+
+static func with_extension(path: String) -> String:
+	if path.to_lower().ends_with(EXTENSION):
+		return path
+	if path.to_lower().ends_with(".json"):
+		return path.substr(0, path.length() - 5) + EXTENSION
+	return path + EXTENSION
+
+
+static func _safe_name(n: String) -> String:
+	var out := ""
+	for ch in n.strip_edges():
+		out += ch if ch.is_valid_filename() and ch != " " else ("-" if ch == " " else "")
+	return out if out != "" else "kit"
+
+
+func _dialog(mode: FileDialog.FileMode, title: String) -> FileDialog:
+	var d := FileDialog.new()
+	d.file_mode = mode
+	d.access = FileDialog.ACCESS_FILESYSTEM
+	d.use_native_dialog = true
+	d.title = title
+	d.filters = PackedStringArray([FILTER])
+	if current_path != "":
+		d.current_dir = current_path.get_base_dir()
+	else:
+		d.current_dir = OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)
+	d.canceled.connect(d.queue_free)
+	d.file_selected.connect(func(_p: String) -> void: d.queue_free())
+	add_child(d)
+	return d
+
+
+func _report(title: String, text: String) -> void:
+	var d := AcceptDialog.new()
+	d.title = title
+	d.dialog_text = text
+	d.dialog_autowrap = true
+	d.min_size = Vector2i(420, 0)
+	d.confirmed.connect(d.queue_free)
+	d.canceled.connect(d.queue_free)
+	add_child(d)
+	d.popup_centered()
+
+
+func _set_path(p: String) -> void:
+	current_path = p
+	path_changed.emit(p)
