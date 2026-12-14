@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Render the app to a PNG: [RES=1600x900] tools/shot.sh out.png [--kit="Rock 5-piece"] [--view=front|drummer|side|top] [--stage] [--select=<type>]
+# Render the app to a PNG: [RES=1600x900] tools/shot.sh out.png [--kit="Rock 5-piece"] [--view=front|drummer|side|top] [--stage] [--select=<type>] [--drummer] [--reach]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 GODOT="${GODOT:-godot}"

@@ -3,13 +3,14 @@ extends Control
 ## its own World3D holding StageView, KitView and CameraRig) in the centre,
 ## properties right, status bar below, all driven by one KitStore.
 ## Command line (after `--`): --screenshot=<png> --kit=<starter> --view=<preset>
-## --stage --quality=low --select=<part type> --smoke
+## --stage --quality=low --select=<part type> --drummer --reach --smoke
 
 signal selection_changed(ids: PackedStringArray)
 
 const APP_NAME := "Drumkit Constructor & Arranger"
 const MIN_WINDOW := Vector2i(1280, 720)
 const TOAST_SECONDS := 3.5
+const WARNING_DELAY := 0.15
 
 var store: KitStore
 var view_container: SubViewportContainer
@@ -38,6 +39,9 @@ var route_menu: PopupMenu
 var _route_choices: Array = []
 var _route_add := {}
 var _toast: PanelContainer
+## The kit's planning warnings, recomputed 150 ms after the last change.
+var warnings: Array = []
+var _warn_timer: Timer
 var _toast_label: Label
 var _toast_tween: Tween
 
@@ -51,6 +55,9 @@ func _ready() -> void:
 	store = KitStore.new(_initial_doc())
 	if args.has("stage"):
 		store.doc["environment"]["mode"] = "stage"
+	if args.has("drummer") or args.has("reach"):
+		store.doc["drummer"]["visible"] = true
+		store.doc["drummer"]["show_reach"] = args.has("reach")
 	store.changed.connect(_on_store_changed)
 	store.notice.connect(show_toast)
 	if args.get("quality", "high") == "low":
@@ -66,6 +73,7 @@ func _ready() -> void:
 	file_actions.bind(store)
 	_wire()
 	_on_store_changed("load")
+	refresh_warnings()
 	status_bar.show_file("")
 	autosave = Autosave.new()
 	autosave.name = "Autosave"
@@ -210,6 +218,13 @@ func _wire() -> void:
 	toolbar.set_feature_enabled("screenshot", false)
 	toolbar.set_feature_enabled("export_parts", false)
 	status_bar.parts_list.disabled = true
+	status_bar.warning_chosen.connect(select)
+	_warn_timer = Timer.new()
+	_warn_timer.name = "WarningTimer"
+	_warn_timer.one_shot = true
+	_warn_timer.wait_time = WARNING_DELAY
+	_warn_timer.timeout.connect(refresh_warnings)
+	add_child(_warn_timer)
 
 
 func _on_file_action(action: String) -> void:
@@ -240,7 +255,20 @@ func _on_store_changed(reason: String) -> void:
 	toolbar.refresh()
 	properties.refresh()
 	status_bar.show_doc(store.doc)
+	if _warn_timer != null:
+		_warn_timer.start()
 	get_window().title = "%s — %s" % [store.doc["name"], APP_NAME]
+
+
+## Recomputes the warnings now and shows them in the status bar, the
+## properties panel and as a tint on the pieces they name.
+func refresh_warnings() -> void:
+	if _warn_timer != null:
+		_warn_timer.stop()
+	warnings = KitWarnings.compute(store.doc, KitWorld.compute(store.doc))
+	status_bar.show_warning_list(warnings)
+	properties.set_warnings(warnings)
+	kit_view.set_highlight(KitWarnings.ids_of(warnings), "warning")
 
 
 func select(ids: PackedStringArray) -> void:
@@ -343,19 +371,14 @@ func show_toast(text: String) -> void:
 
 ## World bounds of everything in the kit.
 func kit_box() -> AABB:
-	return MeshKit.aabb_of(kit_view)
+	return kit_view.items_box()
 
 
-## The seated drummer's eye: above the first throne, scaled by drummer height.
+## The seated drummer's eye on the first throne, from the drummer height
+## setting (the figure's own eye when it is shown).
 func drummer_eye() -> Vector3:
-	var height := float(store.doc["drummer"].get("height_cm", 175.0)) / 100.0
-	var throne := KitDoc.first_throne(store.doc)
-	if throne.is_empty():
-		return Vector3(0, 1.25, 0.35)
-	var xf: Dictionary = kit_view.latest_world()["xforms"]
-	var base: Vector3 = (xf[throne["id"]] as Transform3D).origin if xf.has(throne["id"]) else Vector3.ZERO
-	var seat := Units.to_m(float(throne["params"].get("seat_height", 56.0)), "cm")
-	return base + Vector3(0, seat + 0.45 * height, 0.02)
+	var body := BodyDims.for_kit(store.doc, KitWorld.compute(store.doc))
+	return body["eye"] if not body.is_empty() else Vector3(0, 1.25, 0.35)
 
 
 func set_view(preset: String, instant: bool = false) -> void:

@@ -1,6 +1,6 @@
 extends SceneTree
 ## Renders a starter kit from a chosen viewpoint.
-## xvfb-run godot --path . -s res://tests/visual/kit_board.gd -- out.png "Rock 5-piece" [front|drummer|top|left]
+## xvfb-run godot --path . -s res://tests/visual/kit_board.gd -- out.png "Rock 5-piece" [front|drummer|top|left|right|feet] [figure]
 
 
 func _initialize() -> void:
@@ -12,7 +12,13 @@ func _initialize() -> void:
 	var doc := StarterKits.build(kit_name)
 	var world := Node3D.new()
 	root.add_child(world)
-	var xforms: Dictionary = KitWorld.compute(doc)["xforms"]
+	var kit_world := KitWorld.compute(doc)
+	var xforms: Dictionary = kit_world["xforms"]
+	if args.size() > 3 and args[3] == "figure":
+		doc["drummer"]["visible"] = true
+		var figure := DrummerView.new()
+		world.add_child(figure)
+		figure.update_from(doc, kit_world)
 	for it in doc["items"]:
 		if not xforms.has(it["id"]):
 			continue
@@ -24,6 +30,8 @@ func _initialize() -> void:
 		"drummer": [Vector3(0, 1.55, 1.1), Vector3(0, 0.8, -0.5)],
 		"top": [Vector3(0, 3.6, -0.15), Vector3(0, 0, -0.2)],
 		"left": [Vector3(-2.4, 1.3, -0.2), Vector3(0, 0.7, -0.3)],
+		"right": [Vector3(2.2, 1.0, 0.1), Vector3(0, 0.6, 0.0)],
+		"feet": [Vector3(0.9, 0.55, 0.9), Vector3(-0.05, 0.15, 0.05)],
 	}
 	var v: Array = views.get(view, views["front"])
 	VisualBoard.studio(world, v[0], v[1])

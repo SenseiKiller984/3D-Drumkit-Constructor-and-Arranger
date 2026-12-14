@@ -27,6 +27,9 @@ var _socket_opt: OptionButton
 var _socket_ids: Array = []
 var _parent_label: Label
 var _count_label: Label
+## The kit's current warnings; those naming the selected piece are listed.
+var warnings: Array = []
+var _warn_box: VBoxContainer
 
 
 func _ready() -> void:
@@ -48,6 +51,36 @@ func _ready() -> void:
 func bind(p_store: KitStore) -> void:
 	store = p_store
 	refresh()
+
+
+func set_warnings(list: Array) -> void:
+	warnings = list
+	_fill_warnings()
+
+
+## The "⚠ …" lines shown for the selected piece.
+func warning_lines() -> PackedStringArray:
+	var out := PackedStringArray()
+	if _warn_box != null and is_instance_valid(_warn_box):
+		for c in _warn_box.get_children():
+			out.append((c as Label).text)
+	return out
+
+
+func _fill_warnings() -> void:
+	if _warn_box == null or not is_instance_valid(_warn_box):
+		return
+	for c in _warn_box.get_children():
+		_warn_box.remove_child(c)
+		c.queue_free()
+	if selection.size() == 1:
+		for w in KitWarnings.for_item(warnings, selection[0]):
+			var l := Label.new()
+			l.text = "⚠ " + str(w["message"])
+			l.theme_type_variation = "WarnLabel"
+			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			_warn_box.add_child(l)
+	_warn_box.visible = _warn_box.get_child_count() > 0
 
 
 func show_selection(ids: PackedStringArray) -> void:
@@ -98,6 +131,7 @@ func _rebuild(shape: String) -> void:
 	fields.clear()
 	_settings = null
 	_socket_opt = null
+	_warn_box = null
 	if selection.is_empty():
 		_settings = KitSettingsPanel.new()
 		_body.add_child(_settings)
@@ -155,6 +189,7 @@ func _update() -> void:
 		fields["spin"].set_value(float(p["spin"]))
 	_lock_btn.text = "Unlock" if it["locked"] else "Lock"
 	_lock_btn.set_pressed_no_signal(it["locked"])
+	_fill_warnings()
 
 
 # --- one piece -----------------------------------------------------------
@@ -168,6 +203,9 @@ func _build_single(it: Dictionary) -> void:
 	_title = _label("", "TitleLabel")
 	_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_subtitle = _label("", "DimLabel")
+	_warn_box = VBoxContainer.new()
+	_warn_box.name = "Warnings"
+	_body.add_child(_warn_box)
 	var groups: Array[String] = []
 	for d in t.params:
 		if not groups.has(d.group):

@@ -4,12 +4,17 @@ extends PanelContainer
 
 signal warnings_pressed
 signal parts_list_pressed
+## A row of the warnings list was chosen: select these pieces.
+signal warning_chosen(ids: PackedStringArray)
 
 var footprint: Label
 var pieces: Label
 var warnings: Button
 var parts_list: Button
 var file_label: Label
+var warning_popup: PopupPanel
+var warning_list: ItemList
+var _warnings: Array = []
 
 
 func _ready() -> void:
@@ -24,8 +29,19 @@ func _ready() -> void:
 	pieces = _label(row, "0 pieces")
 	row.add_child(VSeparator.new())
 	warnings = _button(row, "No warnings")
-	warnings.pressed.connect(func() -> void: warnings_pressed.emit())
+	warnings.pressed.connect(func() -> void:
+		open_warning_list()
+		warnings_pressed.emit())
 	warnings.disabled = true
+	warnings.tooltip_text = "Reach, overlap, range and cable warnings. Warnings never stop you doing anything."
+	warning_popup = PopupPanel.new()
+	warning_popup.name = "WarningPopup"
+	warning_list = ItemList.new()
+	warning_list.custom_minimum_size = Vector2(460, 40)
+	warning_list.auto_height = true
+	warning_list.item_clicked.connect(func(index: int, _at: Vector2, _button: int) -> void: choose_warning(index))
+	warning_popup.add_child(warning_list)
+	add_child(warning_popup)
 	parts_list = _button(row, "Parts list")
 	parts_list.pressed.connect(func() -> void: parts_list_pressed.emit())
 	var spacer := Control.new()
@@ -42,6 +58,36 @@ func show_doc(doc: Dictionary) -> void:
 
 func show_footprint(text: String) -> void:
 	footprint.text = "Footprint " + (text if text != "" else "—")
+
+
+## Shows the kit's warnings: the count on the button and the rows of its list.
+func show_warning_list(list: Array) -> void:
+	_warnings = list.duplicate()
+	show_warnings(list.size())
+	warning_list.clear()
+	for w in list:
+		warning_list.add_item("⚠  " + str(w["message"]))
+	if list.is_empty():
+		warning_popup.hide()
+
+
+func open_warning_list() -> void:
+	if _warnings.is_empty():
+		return
+	var rows := mini(_warnings.size(), 10)
+	warning_list.max_text_lines = 1
+	warning_popup.size = Vector2i(480, 12 + rows * 26)
+	var at := warnings.get_screen_position()
+	warning_popup.position = Vector2i(int(at.x), int(at.y) - warning_popup.size.y - 4)
+	warning_popup.popup()
+
+
+## Selects the pieces a row of the list names.
+func choose_warning(index: int) -> void:
+	if index < 0 or index >= _warnings.size():
+		return
+	warning_popup.hide()
+	warning_chosen.emit(PackedStringArray(_warnings[index]["ids"]))
 
 
 func show_warnings(count: int) -> void:

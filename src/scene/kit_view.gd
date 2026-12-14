@@ -51,11 +51,33 @@ func set_highlight(ids: PackedStringArray, kind: String) -> void:
 		_apply_overlay(id)
 
 
+## The ids shown with a highlight kind.
+func highlighted(kind: String) -> PackedStringArray:
+	return _highlight.get(kind, PackedStringArray())
+
+
 func _on_changed(_reason: String) -> void:
 	sync()
 
 
 var _cables: Node3D
+var drummer: DrummerView
+
+
+## Bounds of the pieces (not the drummer figure), in this node's space.
+func items_box() -> AABB:
+	var box := AABB()
+	var has := false
+	for id in _nodes:
+		var n: Node3D = _nodes[id]
+		if not n.visible:
+			continue
+		var b := MeshKit.aabb_of_node(n)
+		if b.size == Vector3.ZERO:
+			continue
+		box = box.merge(b) if has else b
+		has = true
+	return box
 
 
 func sync() -> void:
@@ -82,6 +104,10 @@ func sync() -> void:
 			_nodes.erase(id)
 			_hashes.erase(id)
 	_sync_cables(doc)
+	if drummer == null:
+		drummer = DrummerView.new()
+		add_child(drummer)
+	drummer.update_from(doc, _world)
 
 
 ## Number of cables drawn.
@@ -100,33 +126,12 @@ func _sync_cables(doc: Dictionary) -> void:
 	for c in _cables.get_children():
 		_cables.remove_child(c)
 		c.free()
-	var xforms: Dictionary = _world["xforms"]
-	for it in doc["items"]:
-		var t := PartRegistry.get_type(it["type"])
-		if t == null or not xforms.has(it["id"]):
-			continue
-		for d in t.params:
-			if d.kind != "ref":
-				continue
-			var other_id: String = it["params"].get(d.key, "")
-			var other := KitDoc.find_item(doc, other_id) if other_id != "" else {}
-			if other.is_empty() or not xforms.has(other_id):
-				continue
-			var ot := PartRegistry.get_type(other["type"])
-			var a_local: Variant = t.cable_anchor(it["params"])
-			var b_local: Variant = ot.cable_anchor(other["params"]) if ot != null else null
-			if a_local == null or b_local == null:
-				continue
-			var a: Vector3 = (xforms[it["id"]] as Transform3D) * (a_local as Vector3)
-			var b: Vector3 = (xforms[other_id] as Transform3D) * (b_local as Vector3)
-			var length := Cables.required_length(a, b)
-			for src in [other["params"], it["params"]]:
-				if src.has("cable_length"):
-					length = Units.to_m(float(src["cable_length"]), "cm")
-					break
-			var low := a if a.y < b.y else b
-			var floor_y := KitWorld.surface_height(doc["environment"], low.x, low.z) + 0.01
-			_cables.add_child(Cables.build(Cables.curve(a, b, length, floor_y)))
+	for link in Cables.links(doc, _world["xforms"]):
+		var a: Vector3 = link["a"]
+		var b: Vector3 = link["b"]
+		var low := a if a.y < b.y else b
+		var floor_y := KitWorld.surface_height(doc["environment"], low.x, low.z) + 0.01
+		_cables.add_child(Cables.build(Cables.curve(a, b, link["length"], floor_y)))
 
 
 func _rebuild(id: String, it: Dictionary) -> void:

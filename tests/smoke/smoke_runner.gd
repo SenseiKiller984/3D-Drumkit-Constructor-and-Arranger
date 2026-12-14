@@ -43,6 +43,7 @@ static func run(main: Node) -> bool:
 	check(main.stage_view.mode() == "floor", "undo returns to floor")
 	await _interface(main)
 	await _hands_on(main)
+	await _warnings(main)
 	if _failures.is_empty():
 		print("SMOKE OK")
 		return true
@@ -243,3 +244,46 @@ static func _tom_on_kick(main: Node) -> void:
 	store.undo()
 	store.undo()
 	check(store.doc["items"].size() == count0, "undo restores the kit")
+
+
+## Warnings follow edits after a short pause: a ride moved far away shows in
+## the status bar, its list, the properties panel and as a tint; the drummer
+## figure and its reach spheres follow the kit settings.
+static func _warnings(main: Node) -> void:
+	var store: KitStore = main.store
+	var view: KitView = main.kit_view
+	main.apply_starter("Rock 5-piece")
+	await main.get_tree().create_timer(0.3).timeout
+	check(main.warnings.is_empty(), "the rock kit has no warnings: %s" % str(main.warnings.map(func(w): return w["message"])))
+	check(main.status_bar.warnings.disabled, "no warnings: the button is idle")
+	var ride := ""
+	for it in store.doc["items"]:
+		if it["type"] == "cymbal" and it["params"]["kind"] == "ride":
+			ride = it["id"]
+	var stand: String = KitDoc.find_item(store.doc, ride)["placement"]["parent"]
+	store.set_placement(stand, KitDoc.floor_placement(1.9, -0.2, 0.0))
+	check(main.warnings.is_empty(), "warnings wait for the pause after a change")
+	await main.get_tree().create_timer(0.3).timeout
+	check(main.warnings.size() == 1 and main.warnings[0]["kind"] == "reach", "moving the ride away warns about reach")
+	check(main.status_bar.warnings.text == "1 warning", "status bar counts the warning")
+	check(view.highlighted("warning").has(ride), "the ride is tinted")
+	main.status_bar.open_warning_list()
+	check(main.status_bar.warning_popup.visible and main.status_bar.warning_list.item_count == 1, "the warnings list opens")
+	main.status_bar.choose_warning(0)
+	await frames(main, 1)
+	check(main.selection == PackedStringArray([ride]), "choosing a warning selects its piece")
+	var lines: PackedStringArray = main.properties.warning_lines()
+	check(lines.size() == 1 and lines[0].begins_with("⚠ ") and lines[0].contains("out of comfortable reach"), "the properties panel shows the warning: %s" % str(lines))
+	store.undo()
+	await main.get_tree().create_timer(0.3).timeout
+	check(main.warnings.is_empty() and view.highlighted("warning").is_empty(), "undo clears the warning")
+	store.set_setting("drummer.visible", true)
+	await frames(main, 1)
+	check(view.drummer.visible and not view.drummer.reach_visible(), "the drummer sits on the throne")
+	store.set_setting("drummer.show_reach", true)
+	await frames(main, 1)
+	check(view.drummer.reach_visible(), "reach spheres show")
+	store.undo()
+	store.undo()
+	await frames(main, 1)
+	check(not view.drummer.visible, "undo hides the drummer")

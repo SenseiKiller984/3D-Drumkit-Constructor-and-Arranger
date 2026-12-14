@@ -23,7 +23,7 @@ static func _rock() -> Dictionary:
 	b.on(kick, "pedal", "kick_pedal")
 	var snare_stand := b.on_floor("snare_stand", -10, 0, 0, {"height": 60.0})
 	b.on(snare_stand, "basket", "snare_drum")
-	var hh := b.on_floor("hihat_stand", -42, -5, 20)
+	var hh := b.on_floor("hihat_stand", -42, -18, 20)
 	b.on(hh, "top", "hihat_cymbals")
 	var holder := b.on(kick, "mount", "double_tom_holder", {"left_out": 70.0, "right_out": 70.0})
 	b.on(holder, "post_left", "rack_tom", {"diameter": 10.0, "depth": 8.0}, 0.5, -25)
