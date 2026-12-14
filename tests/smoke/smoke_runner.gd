@@ -44,6 +44,7 @@ static func run(main: Node) -> bool:
 	await _interface(main)
 	await _hands_on(main)
 	await _warnings(main)
+	await _measure_and_lists(main)
 	if _failures.is_empty():
 		print("SMOKE OK")
 		return true
@@ -287,3 +288,61 @@ static func _warnings(main: Node) -> void:
 	store.undo()
 	await frames(main, 1)
 	check(not view.drummer.visible, "undo hides the drummer")
+
+
+## The footprint, parts list export, measuring tape, top-view dimension lines
+## and the double-size screenshot.
+static func _measure_and_lists(main: Node) -> void:
+	var store: KitStore = main.store
+	main.apply_starter("Rock 5-piece")
+	await main.get_tree().create_timer(0.3).timeout
+	check(main.status_bar.footprint.text.begins_with("Footprint ") and main.status_bar.footprint.text.ends_with(" in") and not main.status_bar.footprint.text.contains("—"), "footprint shown: " + main.status_bar.footprint.text)
+	# Parts list: the table, and a CSV written without a dialog.
+	check(not main.toolbar.measure_btn.disabled and not main.toolbar.screenshot_btn.disabled and not main.status_bar.parts_list.disabled, "measure, screenshot and parts list are enabled")
+	main.open_parts_list()
+	await frames(main, 1)
+	check(main.parts_dialog.visible and main.parts_dialog.rows().size() > 5, "the parts list opens with rows")
+	main.parts_dialog.hide()
+	var path := "user://smoke_parts.csv"
+	check(main.export_parts_csv(path) == OK, "parts list saved")
+	var f := FileAccess.open(path, FileAccess.READ)
+	check(f != null and f.get_line() == "Category,Item,Qty", "the CSV starts with its header")
+	if f != null:
+		check(f.get_as_text().contains("Boom cymbal stand,3"), "the CSV counts the stands")
+	# Measuring: two clicks in the view, then Esc.
+	main.set_view("front", true)
+	await frames(main, 1)
+	main.toolbar.measure_btn.button_pressed = true
+	main.toolbar.measure_btn.pressed.emit()
+	await frames(main, 1)
+	check(main.measure_tool.active, "measure mode is on")
+	var sel_before: PackedStringArray = main.selection
+	var rect: Rect2 = main.view_container.get_global_rect()
+	await _mouse(main, rect.position + rect.size * Vector2(0.3, 0.85), true)
+	await _mouse(main, rect.position + rect.size * Vector2(0.3, 0.85), false)
+	await _mouse(main, rect.position + rect.size * Vector2(0.7, 0.85), true)
+	await _mouse(main, rect.position + rect.size * Vector2(0.7, 0.85), false)
+	check(main.measure_tool.point_count() == 2 and main.measure_tool.label.visible and main.measure_tool.distance() > 0.2, "two clicks measure a distance (%d points)" % main.measure_tool.point_count())
+	check(main.selection == sel_before, "measuring does not select")
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	main.interaction.handle_key(esc)
+	check(main.measure_tool.point_count() == 0, "Esc clears the measurement")
+	main.toolbar.measure_btn.button_pressed = false
+	main.toolbar.measure_btn.pressed.emit()
+	await frames(main, 1)
+	check(not main.measure_tool.active, "measure mode is off")
+	# Top view: dimension lines around the footprint.
+	main.set_view("top", true)
+	await frames(main, 1)
+	check(main.dimension_lines.visible and main.dimension_lines.labels().size() == 2, "the top view shows width and depth")
+	main.set_view("front", true)
+	await frames(main, 1)
+	check(not main.dimension_lines.visible, "other views hide the dimension lines")
+	# Screenshot at twice the view's size, view size restored after.
+	var size: Vector2i = main.viewport.size
+	var img: Image = await main.capture_view(2)
+	check(img != null and img.get_size() == size * 2, "screenshot is twice the view (%s vs %s)" % [str(img.get_size() if img != null else Vector2i.ZERO), str(size)])
+	await frames(main, 1)
+	check(main.viewport.size == size, "the view returns to its size")

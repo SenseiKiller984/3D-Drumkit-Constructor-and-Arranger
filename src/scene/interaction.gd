@@ -28,6 +28,8 @@ var container: Control
 var viewport: SubViewport
 var markers: SocketMarkers
 var ring: RotateRing
+## While its `active` is on, clicks set its points instead of selecting.
+var measure: MeasureTool
 
 var _mode := Mode.NONE
 var _press_pos := Vector2.ZERO
@@ -35,6 +37,7 @@ var _last_pos := Vector2.ZERO
 var _press_item := ""
 var _press_background := ""  # a background piece under a press that has not grabbed it
 var _press_shift := false
+var _press_measure := false
 var _plane_y := 0.0
 var _changed := false
 var _ring_angle := 0.0
@@ -210,6 +213,20 @@ func pick(screen: Vector2, mask: int) -> Dictionary:
 	return viewport.find_world_3d().direct_space_state.intersect_ray(q)
 
 
+## The 3D point under the mouse: on a piece if there is one, else on the
+## floor or stage surface. Null if the ray misses both.
+func point_at(screen: Vector2) -> Variant:
+	var hit := pick(screen, ITEM_MASK)
+	if not hit.is_empty():
+		return hit["position"]
+	var cam := rig.camera()
+	var p: Variant = _on_plane(cam, screen, 0.0)
+	if p == null:
+		return null
+	var y := KitWorld.surface_height(store.doc["environment"], (p as Vector3).x, (p as Vector3).z)
+	return _on_plane(cam, screen, y) if y != 0.0 else p
+
+
 func item_at(screen: Vector2) -> String:
 	var hit := pick(screen, ITEM_MASK)
 	return kit_view.item_id_from(hit.get("collider")) if not hit.is_empty() else ""
@@ -246,6 +263,10 @@ func _left_down(pos: Vector2, shift: bool) -> void:
 	_last_pos = pos
 	_press_shift = shift
 	_changed = false
+	_press_measure = measure != null and measure.active and not shift
+	if _press_measure:
+		_mode = Mode.PRESS_EMPTY
+		return
 	if ring.visible and not shift and not pick(pos, RING_MASK).is_empty():
 		_mode = Mode.ROTATE
 		_ring_angle = _angle_on_ring(pos)
@@ -337,7 +358,11 @@ func _left_up(pos: Vector2) -> void:
 			if selection.size() > 1:
 				select(PackedStringArray([_press_item]))
 		Mode.PRESS_EMPTY:
-			if _press_background != "":
+			if _press_measure:
+				var p: Variant = point_at(pos)
+				if p != null:
+					measure.click(p)
+			elif _press_background != "":
 				select(PackedStringArray([_press_background]))
 			else:
 				clear()
@@ -445,7 +470,11 @@ func handle_key(k: InputEventKey) -> bool:
 		KEY_E when not ctrl:
 			rotate_selection(-(KEY_TURN_FINE if k.shift_pressed else KEY_TURN))
 		KEY_ESCAPE:
-			if not cancel_drag():
+			if cancel_drag():
+				pass
+			elif measure != null and measure.point_count() > 0:
+				measure.clear()
+			else:
 				clear()
 		KEY_1 when not ctrl:
 			view_requested.emit("drummer")

@@ -68,7 +68,7 @@ func open_dialog() -> void:
 
 func save_as_dialog() -> void:
 	var d := _dialog(FileDialog.FILE_MODE_SAVE_FILE, "Save kit as")
-	d.current_file = _safe_name(store.doc["name"]) + EXTENSION
+	d.current_file = safe_name(store.doc["name"]) + EXTENSION
 	d.file_selected.connect(func(path: String) -> void: save_path(path))
 	d.popup_centered_ratio(0.6)
 
@@ -81,11 +81,31 @@ static func with_extension(path: String) -> String:
 	return path + EXTENSION
 
 
-static func _safe_name(n: String) -> String:
+static func safe_name(n: String) -> String:
 	var out := ""
 	for ch in n.strip_edges():
 		out += ch if ch.is_valid_filename() and ch != " " else ("-" if ch == " " else "")
 	return out if out != "" else "kit"
+
+
+## A native save dialog for an export (parts list, screenshot), starting in
+## Documents with `file_name`. Calls `on_selected` with the chosen path.
+static func export_dialog(parent: Node, title: String, filter: String, file_name: String, on_selected: Callable) -> FileDialog:
+	var d := FileDialog.new()
+	d.file_mode = FileDialog.FILE_MODE_SAVE_FILE
+	d.access = FileDialog.ACCESS_FILESYSTEM
+	d.use_native_dialog = true
+	d.title = title
+	d.filters = PackedStringArray([filter])
+	d.current_dir = OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)
+	d.current_file = file_name
+	d.canceled.connect(d.queue_free)
+	d.file_selected.connect(func(path: String) -> void:
+		on_selected.call(path)
+		d.queue_free())
+	parent.add_child(d)
+	d.popup_centered_ratio(0.6)
+	return d
 
 
 func _dialog(mode: FileDialog.FileMode, title: String) -> FileDialog:

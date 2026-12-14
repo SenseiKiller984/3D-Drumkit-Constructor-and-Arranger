@@ -3,7 +3,8 @@ extends Control
 ## its own World3D holding StageView, KitView and CameraRig) in the centre,
 ## properties right, status bar below, all driven by one KitStore.
 ## Command line (after `--`): --screenshot=<png> --kit=<starter> --view=<preset>
-## --stage --quality=low --select=<part type> --drummer --reach --smoke
+## --stage --quality=low --select=<part type> --drummer --reach --parts
+## --measure=x1,y1,z1,x2,y2,z2 (metres) --smoke
 
 signal selection_changed(ids: PackedStringArray)
 
@@ -25,6 +26,10 @@ var status_bar: StatusBar
 var file_actions: FileActions
 var autosave: Autosave
 var interaction: Interaction
+var measure_tool: MeasureTool
+var dimension_lines: DimensionLines
+var parts_dialog: PartsListDialog
+var footprint := Rect2()
 ## The selected item ids (owned by Interaction).
 var selection: PackedStringArray:
 	get:
@@ -68,6 +73,7 @@ func _ready() -> void:
 	interaction.name = "Interaction"
 	add_child(interaction)
 	interaction.setup(store, kit_view, camera_rig, view_container, viewport, view_container.get_parent())
+	interaction.measure = measure_tool
 	toolbar.bind(store)
 	properties.bind(store)
 	file_actions.bind(store)
@@ -83,12 +89,19 @@ func _ready() -> void:
 	if not args.has("screenshot"):
 		autosave.attach(store)
 	await get_tree().process_frame
-	camera_rig.apply_preset(String(args.get("view", "front")), kit_box(), drummer_eye(), true)
+	set_view(String(args.get("view", "front")), true)
 	if args.has("select"):
 		for it in store.doc["items"]:
 			if it["type"] == args["select"]:
 				select(PackedStringArray([it["id"]]))
 				break
+	if args.has("measure"):
+		var v := String(args["measure"]).split_floats(",")
+		if v.size() == 6:
+			measure_tool.click(Vector3(v[0], v[1], v[2]))
+			measure_tool.click(Vector3(v[3], v[4], v[5]))
+	if args.has("parts"):
+		open_parts_list()
 	if args.has("screenshot"):
 		await _screenshot(args["screenshot"])
 	elif args.has("smoke"):
@@ -178,6 +191,11 @@ func _build_view(area: Control) -> void:
 	camera_rig = CameraRig.new()
 	viewport.add_child(camera_rig)
 	camera_rig.camera().current = true
+	measure_tool = MeasureTool.new()
+	viewport.add_child(measure_tool)
+	dimension_lines = DimensionLines.new()
+	dimension_lines.visible = false
+	viewport.add_child(dimension_lines)
 
 
 func _build_toast(area: Control) -> void:
@@ -213,11 +231,15 @@ func _wire() -> void:
 	toolbar.view_requested.connect(func(preset: String) -> void: set_view(preset))
 	toolbar.quality_changed.connect(func(high: bool) -> void: stage_view.set_quality(high))
 	toolbar.file_action.connect(_on_file_action)
-	# Measuring, screenshots and the parts list arrive with the measurement tools.
-	toolbar.set_feature_enabled("measure", false)
-	toolbar.set_feature_enabled("screenshot", false)
-	toolbar.set_feature_enabled("export_parts", false)
-	status_bar.parts_list.disabled = true
+	toolbar.measure_toggled.connect(func(on: bool) -> void:
+		measure_tool.set_active(on)
+		if on:
+			show_toast("Click two points to measure between them. Esc clears."))
+	toolbar.screenshot_requested.connect(take_screenshot)
+	status_bar.parts_list_pressed.connect(open_parts_list)
+	parts_dialog = PartsListDialog.new()
+	parts_dialog.toast_requested.connect(show_toast)
+	add_child(parts_dialog)
 	status_bar.warning_chosen.connect(select)
 	_warn_timer = Timer.new()
 	_warn_timer.name = "WarningTimer"
@@ -238,6 +260,8 @@ func _on_file_action(action: String) -> void:
 			file_actions.save()
 		"save_as":
 			file_actions.save_as_dialog()
+		"export_parts":
+			open_parts_list()
 
 
 # --- store and selection -------------------------------------------------
@@ -260,15 +284,68 @@ func _on_store_changed(reason: String) -> void:
 	get_window().title = "%s — %s" % [store.doc["name"], APP_NAME]
 
 
-## Recomputes the warnings now and shows them in the status bar, the
-## properties panel and as a tint on the pieces they name.
+## Recomputes the warnings and the footprint now and shows them: warnings in
+## the status bar, the properties panel and as a tint on the pieces they name;
+## the footprint in the status bar and as the top view's dimension lines.
 func refresh_warnings() -> void:
 	if _warn_timer != null:
 		_warn_timer.stop()
-	warnings = KitWarnings.compute(store.doc, KitWorld.compute(store.doc))
+	var world := KitWorld.compute(store.doc)
+	footprint = Footprint.compute(store.doc, world)
+	status_bar.show_footprint(Footprint.label(footprint, store.doc["units"]))
+	dimension_lines.show_rect(footprint, store.doc["units"])
+	measure_tool.set_units(store.doc["units"])
+	warnings = KitWarnings.compute(store.doc, world)
 	status_bar.show_warning_list(warnings)
 	properties.set_warnings(warnings)
 	kit_view.set_highlight(KitWarnings.ids_of(warnings), "warning")
+
+
+func _process(_delta: float) -> void:
+	if dimension_lines != null:
+		dimension_lines.visible = camera_rig.ortho
+
+
+func open_parts_list() -> void:
+	parts_dialog.show_for(store.doc)
+
+
+## Writes the parts list as CSV without asking (scripted runs).
+func export_parts_csv(path: String) -> Error:
+	parts_dialog.fill(store.doc)
+	return parts_dialog.save_csv(path)
+
+
+## The 3D view rendered at `scale` times its size for one frame, without
+## selection or warning highlights.
+func capture_view(scale: int = 2) -> Image:
+	var saved := {}
+	for k in KitView.KINDS:
+		saved[k] = kit_view.highlighted(k)
+	kit_view.set_highlight(PackedStringArray(), "")
+	var ring_was := interaction.ring.visible
+	interaction.ring.visible = false
+	var size := viewport.size
+	view_container.stretch = false
+	viewport.size = size * scale
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var img := viewport.get_texture().get_image()
+	viewport.size = size
+	view_container.stretch = true
+	interaction.ring.visible = ring_was
+	for k in saved:
+		kit_view.set_highlight(saved[k], k)
+	return img
+
+
+## Renders the view at twice its size and asks where to save the PNG.
+func take_screenshot() -> void:
+	var img: Image = await capture_view(2)
+	FileActions.export_dialog(self, "Save screenshot", "*.png ; PNG image", FileActions.safe_name(store.doc["name"]) + ".png", func(path: String) -> void:
+		var p := path if path.to_lower().ends_with(".png") else path + ".png"
+		var err := img.save_png(p)
+		show_toast("Saved %s." % p.get_file() if err == OK else "Couldn't save the screenshot (%s)." % error_string(err)))
 
 
 func select(ids: PackedStringArray) -> void:
@@ -382,7 +459,10 @@ func drummer_eye() -> Vector3:
 
 
 func set_view(preset: String, instant: bool = false) -> void:
-	camera_rig.apply_preset(preset, kit_box(), drummer_eye(), instant)
+	var box := kit_box()
+	if preset == "top" and box.size != Vector3.ZERO:
+		box = box.grow(DimensionLines.MARGIN)
+	camera_rig.apply_preset(preset, box, drummer_eye(), instant)
 
 
 ## Where a point of the 3D view meets the floor (or stage deck), as (x, z).
