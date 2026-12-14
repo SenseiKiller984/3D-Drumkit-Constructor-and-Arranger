@@ -42,6 +42,7 @@ static func run(main: Node) -> bool:
 	await frames(main, 1)
 	check(main.stage_view.mode() == "floor", "undo returns to floor")
 	await _interface(main)
+	await _hands_on(main)
 	if _failures.is_empty():
 		print("SMOKE OK")
 		return true
@@ -121,3 +122,94 @@ static func _interface(main: Node) -> void:
 	# Autosave writes the kit.
 	main.autosave.save_now()
 	check(FileAccess.file_exists(main.autosave.path), "autosave written")
+
+
+static func _mouse(main: Node, pos: Vector2, pressed: bool) -> void:
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.pressed = pressed
+	e.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
+	e.position = pos
+	e.global_position = pos
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+	await frames(main, 1)
+
+
+static func _move_to(main: Node, from: Vector2, to: Vector2) -> void:
+	var e := InputEventMouseMotion.new()
+	e.button_mask = MOUSE_BUTTON_MASK_LEFT
+	e.position = to
+	e.global_position = to
+	e.relative = to - from
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+	await frames(main, 1)
+
+
+## A window point over `id` that picks it, or null.
+static func _point_on(main: Node, id: String) -> Variant:
+	var cam: Camera3D = main.camera_rig.camera()
+	var box := MeshKit.aabb_of_node(main.kit_view.node_for(id))
+	var origin: Vector2 = main.view_container.get_global_rect().position
+	for fx in [0.5, 0.35, 0.65, 0.2, 0.8]:
+		for fz in [0.5, 0.35, 0.65, 0.2, 0.8]:
+			var p := Vector3(lerpf(box.position.x, box.end.x, fx), box.end.y, lerpf(box.position.z, box.end.z, fz))
+			var s := cam.unproject_position(p)
+			if main.interaction.item_at(s) == id:
+				return origin + s
+	return null
+
+
+## Mouse work in the 3D view: drag a floor piece, refuse a full mount.
+static func _hands_on(main: Node) -> void:
+	var store: KitStore = main.store
+	main.select(PackedStringArray())
+	main.set_view("top", true)
+	await frames(main, 3)
+	await main.get_tree().physics_frame
+	await main.get_tree().physics_frame
+	var tom := _first(store, "floor_tom")
+	var x0: float = KitDoc.find_item(store.doc, tom)["placement"]["x"]
+	var at: Variant = _point_on(main, tom)
+	check(at != null, "floor tom can be clicked in the top view")
+	if at != null:
+		var a: Vector2 = at
+		await _mouse(main, a, true)
+		var last := a
+		for i in range(1, 11):
+			var to := a + Vector2(10 * i, 0)
+			await _move_to(main, last, to)
+			last = to
+		await _mouse(main, last, false)
+		check(main.selection == PackedStringArray([tom]), "clicking the floor tom selects it")
+		var x1: float = KitDoc.find_item(store.doc, tom)["placement"]["x"]
+		check(x1 > x0 + 0.05, "dragging 100 px moved the floor tom (%.3f -> %.3f)" % [x0, x1])
+		store.undo()
+		await frames(main, 1)
+		check(is_equal_approx(KitDoc.find_item(store.doc, tom)["placement"]["x"], x0), "one undo puts the floor tom back")
+	# The ride can't go onto the crash stand: its top is taken.
+	var ride := ""
+	var crash_stand := ""
+	for it in store.doc["items"]:
+		if it["type"] == "cymbal" and it["params"]["kind"] == "ride" and ride == "":
+			ride = it["id"]
+		if it["type"] == "cymbal" and it["params"]["kind"] == "crash" and crash_stand == "" and it["placement"]["kind"] == "mount":
+			crash_stand = it["placement"]["parent"]
+	var reason: String = main.interaction.try_mount(ride, crash_stand, "top", 0.5)
+	check(reason == "That mount is already in use.", "full socket refused: '%s'" % reason)
+	check(main.last_toast == reason, "refusal shown as a toast")
+	# Keys: Q turns the selection, Escape clears it.
+	main.select(PackedStringArray([tom]))
+	var rot0: float = KitDoc.find_item(store.doc, tom)["placement"]["rot_y"]
+	var q := InputEventKey.new()
+	q.keycode = KEY_Q
+	q.pressed = true
+	main.interaction.handle_key(q)
+	check(is_equal_approx(KitDoc.find_item(store.doc, tom)["placement"]["rot_y"], wrapf(rot0 + 15.0, -180.0, 180.0)), "Q turns 15°")
+	store.undo()
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	main.interaction.handle_key(esc)
+	check(main.selection.is_empty(), "Escape clears the selection")

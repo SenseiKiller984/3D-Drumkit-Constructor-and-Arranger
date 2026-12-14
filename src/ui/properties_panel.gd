@@ -326,17 +326,10 @@ func _update_multi() -> void:
 
 
 func _rotate(degrees: float) -> void:
-	var sum := Vector2.ZERO
-	var n := 0
-	for id in selection:
-		var it := KitDoc.find_item(store.doc, id)
-		if not it.is_empty() and it["placement"]["kind"] == "floor":
-			sum += Vector2(it["placement"]["x"], it["placement"]["z"])
-			n += 1
-	if n == 0:
+	if Interaction.floor_ids(store.doc, selection).is_empty():
 		toast_requested.emit("Only pieces standing on the floor can be turned.")
 		return
-	store.rotate_floor(selection, degrees, sum / n)
+	store.rotate_floor(selection, degrees, Interaction.selection_centre(store.doc, selection))
 
 
 func _duplicate() -> void:

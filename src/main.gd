@@ -23,12 +23,15 @@ var properties: PropertiesPanel
 var status_bar: StatusBar
 var file_actions: FileActions
 var autosave: Autosave
-var selection := PackedStringArray()
+var interaction: Interaction
+## The selected item ids (owned by Interaction).
+var selection: PackedStringArray:
+	get:
+		return interaction.selection if interaction != null else PackedStringArray()
 var args := {}
 ## The most recent toast text (the smoke run checks it).
 var last_toast := ""
 
-var _drag_button := 0
 var _toast: PanelContainer
 var _toast_label: Label
 var _toast_tween: Tween
@@ -49,6 +52,10 @@ func _ready() -> void:
 		stage_view.set_quality(false)
 		toolbar.set_quality_checked(false)
 	kit_view.bind(store)
+	interaction = Interaction.new()
+	interaction.name = "Interaction"
+	add_child(interaction)
+	interaction.setup(store, kit_view, camera_rig, view_container, viewport, view_container.get_parent())
 	toolbar.bind(store)
 	properties.bind(store)
 	file_actions.bind(store)
@@ -142,7 +149,6 @@ func _build_view(area: Control) -> void:
 	view_container.stretch = true
 	view_container.set_anchors_preset(Control.PRESET_FULL_RECT)
 	view_container.mouse_filter = Control.MOUSE_FILTER_STOP
-	view_container.gui_input.connect(_on_view_input)
 	view_container.set_drag_forwarding(Callable(), _can_drop, _drop)
 	area.add_child(view_container)
 	viewport = SubViewport.new()
@@ -184,6 +190,9 @@ func _wire() -> void:
 	properties.add_rug_requested.connect(func() -> void: add_part("rug", Vector2(0, -0.2)))
 	file_actions.toast_requested.connect(show_toast)
 	file_actions.path_changed.connect(func(p: String) -> void: status_bar.show_file(p))
+	interaction.selection_changed.connect(_on_selection_changed)
+	interaction.toast_requested.connect(show_toast)
+	interaction.view_requested.connect(func(preset: String) -> void: set_view(preset))
 	toolbar.view_requested.connect(func(preset: String) -> void: set_view(preset))
 	toolbar.quality_changed.connect(func(high: bool) -> void: stage_view.set_quality(high))
 	toolbar.file_action.connect(_on_file_action)
@@ -213,10 +222,11 @@ func _on_store_changed(reason: String) -> void:
 	if reason in ["settings", "load", "undo", "redo"]:
 		stage_view.apply(store.doc["environment"])
 	var kept := PackedStringArray()
-	for id in selection:
+	var sel := selection
+	for id in sel:
 		if KitDoc.index_of(store.doc, id) >= 0:
 			kept.append(id)
-	if kept.size() != selection.size():
+	if kept.size() != sel.size():
 		select(kept)
 	toolbar.refresh()
 	properties.refresh()
@@ -225,7 +235,10 @@ func _on_store_changed(reason: String) -> void:
 
 
 func select(ids: PackedStringArray) -> void:
-	selection = ids
+	interaction.select(ids)
+
+
+func _on_selection_changed(ids: PackedStringArray) -> void:
 	kit_view.set_highlight(ids, "selected")
 	properties.show_selection(ids)
 	selection_changed.emit(ids)
@@ -332,40 +345,6 @@ func _can_drop(_at: Vector2, data: Variant) -> bool:
 
 func _drop(at: Vector2, data: Variant) -> void:
 	add_part(data["type"], floor_point(at))
-
-
-func _on_view_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton:
-		var mb := event as InputEventMouseButton
-		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
-			camera_rig.zoom(0.9)
-		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
-			camera_rig.zoom(1.0 / 0.9)
-		elif mb.pressed:
-			_drag_button = mb.button_index
-		else:
-			_drag_button = 0
-	elif event is InputEventMouseMotion and _drag_button != 0:
-		var mm := event as InputEventMouseMotion
-		if _drag_button == MOUSE_BUTTON_LEFT:
-			camera_rig.orbit(mm.relative)
-		else:
-			camera_rig.pan(mm.relative)
-
-
-func _unhandled_key_input(event: InputEvent) -> void:
-	var k := event as InputEventKey
-	if k == null or not k.pressed or k.echo:
-		return
-	match k.keycode:
-		KEY_1:
-			set_view("drummer")
-		KEY_2:
-			set_view("front")
-		KEY_3:
-			set_view("side")
-		KEY_4:
-			set_view("top")
 
 
 func _screenshot(path: String) -> void:

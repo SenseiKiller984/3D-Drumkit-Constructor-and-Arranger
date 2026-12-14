@@ -29,7 +29,19 @@ class ErrorCatcher:
 		return out
 
 
-func _initialize() -> void:
+var _ran := false
+
+
+## Tests run on the first frame, once the scene root is inside the tree (nodes
+## a test adds to the root, such as cameras in a viewport, then work).
+func _process(_delta: float) -> bool:
+	if not _ran:
+		_ran = true
+		_run()
+	return false
+
+
+func _run() -> void:
 	var filter := ""
 	for a in OS.get_cmdline_user_args():
 		filter = a
