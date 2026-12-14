@@ -11,6 +11,7 @@ func _init() -> void:
 	subcategory = "Snares"
 	description = "Snare with wires under the bottom head. Sizes 8–16 in, 3–9 in deep."
 	mounts_on = PackedStringArray([Socket.SNARE_BASKET])
+	default_holder = "snare_stand"
 	params = [
 		ParamDef.number("diameter", "Diameter", "in", 8, 16, 14).in_group("Size"),
 		ParamDef.number("depth", "Depth", "in", 3, 9, 5.5).in_group("Size"),

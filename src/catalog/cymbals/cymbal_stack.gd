@@ -11,6 +11,7 @@ func _init() -> void:
 	subcategory = "Stacks"
 	description = "Two cymbals stacked on one post for a short, trashy sound."
 	mounts_on = PackedStringArray([Socket.CYMBAL_POST])
+	default_holder = "boom_cymbal_stand"
 	params = [
 		ParamDef.choice("top_kind", "Top cymbal", [["china", "China"], ["splash", "Splash"], ["crash", "Crash"], ["effect", "Effect"]], "china"),
 		ParamDef.number("top_size", "Top size", "in", 6, 20, 10, 1.0),

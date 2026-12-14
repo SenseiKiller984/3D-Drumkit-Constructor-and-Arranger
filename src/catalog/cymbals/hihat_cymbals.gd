@@ -11,6 +11,7 @@ func _init() -> void:
 	subcategory = "Hi-hats"
 	description = "Matched pair of hi-hat cymbals, 10–18 in."
 	mounts_on = PackedStringArray([Socket.HIHAT])
+	default_holder = "hihat_stand"
 	params = [
 		ParamDef.number("size", "Size", "in", 10, 18, 14, 1.0),
 		ParamDef.choice("top_weight", "Top weight", Cymbal.WEIGHTS, "medium"),

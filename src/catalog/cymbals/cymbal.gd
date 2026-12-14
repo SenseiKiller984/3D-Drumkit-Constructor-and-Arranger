@@ -14,6 +14,7 @@ func _init() -> void:
 	subcategory = "Cymbals"
 	description = "Ride, crash, china, splash, bell, effect or swish cymbal, 4–26 in."
 	mounts_on = PackedStringArray([Socket.CYMBAL_POST])
+	default_holder = "boom_cymbal_stand"
 	params = [
 		ParamDef.choice("kind", "Type", KINDS, "crash"),
 		ParamDef.number("size", "Size", "in", 4, 26, 18, 1.0),

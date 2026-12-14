@@ -6,6 +6,10 @@ static func _types() -> Array[PartType]:
 	return [
 		KickDrum.new(), SnareDrum.new(), RackTom.new(), FloorTom.new(),
 		Cymbal.new(), HihatCymbals.new(), CymbalStack.new(),
+		Throne.new(), KickPedal.new(), HihatStand.new(),
+		CymbalStand.new("straight_cymbal_stand"), CymbalStand.new("boom_cymbal_stand"),
+		SnareStand.new(), TomStand.new("tom_stand"), TomStand.new("double_tom_stand"),
+		TomArm.new(), DoubleTomHolder.new(), CymbalArm.new(), MultiClamp.new(),
 	]
 
 

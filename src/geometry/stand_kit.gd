@@ -1,7 +1,7 @@
 class_name StandKit
 ## Shared stand hardware pieces. Sizes in centimetres where named *_cm.
 
-const TILTER_POST := 0.035  # height from the tilter knuckle to where a cymbal rests
+const TILTER_POST := 0.028  # height from the tilter knuckle to where a cymbal rests
 const TUBE_R := [0.0125, 0.0105, 0.0085]
 
 

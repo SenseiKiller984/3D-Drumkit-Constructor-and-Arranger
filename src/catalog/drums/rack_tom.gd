@@ -11,6 +11,7 @@ func _init() -> void:
 	subcategory = "Toms"
 	description = "Mounted tom on a tom post. Sizes 6–18 in; single-headed makes a concert tom."
 	mounts_on = PackedStringArray([Socket.TOM_POST])
+	default_holder = "tom_stand"
 	params = [
 		ParamDef.number("diameter", "Diameter", "in", 6, 18, 12).in_group("Size"),
 		ParamDef.number("depth", "Depth", "in", 5, 16, 9).in_group("Size"),
