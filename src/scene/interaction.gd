@@ -33,6 +33,7 @@ var _mode := Mode.NONE
 var _press_pos := Vector2.ZERO
 var _last_pos := Vector2.ZERO
 var _press_item := ""
+var _press_background := ""  # a background piece under a press that has not grabbed it
 var _press_shift := false
 var _plane_y := 0.0
 var _changed := false
@@ -88,6 +89,15 @@ static func _on_plane(cam: Camera3D, screen: Vector2, plane_y: float) -> Variant
 	if t <= 0.0:
 		return null
 	return o + n * t
+
+
+## Whether a press on item `id` takes hold of it (to select and drag). A
+## background piece such as a rug only does once it is selected; until then a
+## drag across it orbits the view and a click selects it.
+static func grabs_on_press(doc: Dictionary, id: String, sel: PackedStringArray) -> bool:
+	var it := KitDoc.find_item(doc, id)
+	var t := PartRegistry.get_type(it["type"]) if not it.is_empty() else null
+	return t == null or not t.background or sel.has(id)
 
 
 ## The floor items among `ids` (optionally only unlocked ones).
@@ -244,6 +254,10 @@ func _left_down(pos: Vector2, shift: bool) -> void:
 		return
 	var hit := pick(pos, ITEM_MASK)
 	var id := kit_view.item_id_from(hit.get("collider")) if not hit.is_empty() else ""
+	_press_background = ""
+	if id != "" and not shift and not grabs_on_press(store.doc, id, selection):
+		_press_background = id
+		id = ""
 	if id == "":
 		_mode = Mode.BOX if shift else Mode.PRESS_EMPTY
 		return
@@ -323,7 +337,10 @@ func _left_up(pos: Vector2) -> void:
 			if selection.size() > 1:
 				select(PackedStringArray([_press_item]))
 		Mode.PRESS_EMPTY:
-			clear()
+			if _press_background != "":
+				select(PackedStringArray([_press_background]))
+			else:
+				clear()
 		Mode.MOVE, Mode.ROTATE:
 			store.end_gesture()
 			ring.set_active(false)

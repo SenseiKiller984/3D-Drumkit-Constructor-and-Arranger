@@ -60,7 +60,7 @@ func build(p_store: KitStore) -> void:
 	var rug := Button.new()
 	rug.text = "Add rug"
 	rug.tooltip_text = "Put a drum rug under the kit."
-	rug.disabled = PartRegistry.get_type("rug") == null
+	rug.disabled = PartRegistry.get_type("drum_rug") == null
 	rug.pressed.connect(func() -> void: add_rug_requested.emit())
 	add_child(rug)
 	_section("Drummer")

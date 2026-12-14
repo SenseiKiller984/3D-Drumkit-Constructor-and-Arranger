@@ -14,6 +14,16 @@ static func _types() -> Array[PartType]:
 		CymbalStand.new("flat_base_stand"), HoopClamp.new(), PercussionArm.new(), CymbalStacker.new(),
 		ClosedHihatArm.new(), RemoteHihat.new("remote_hihat_pedal"), RemoteHihat.new("remote_hihat_top"),
 		GongStand.new(), Gong.new(), PercussionStand.new(),
+		GongDrum.new(), TubeToms.new(), RotoTom.new(), Timbales.new(),
+		HandDrum.new("bongos"), HandDrum.new("conga"), HandDrum.new("djembe"),
+		HandDrum.new("cajon"), HandDrum.new("frame_drum"), HandDrum.new("darbuka"),
+		OrchestralDrum.new("timpani"), OrchestralDrum.new("concert_bass_drum"),
+		PercussionAccessory.new("cowbell"), PercussionAccessory.new("jam_block"),
+		PercussionAccessory.new("tambourine"), PercussionAccessory.new("bar_chimes"),
+		PercussionAccessory.new("triangle"),
+		ElectronicPad.new("mesh_pad"), ElectronicPad.new("cymbal_pad"), ElectronicPad.new("kick_trigger_pad"),
+		ElectronicPad.new("multi_pad"), ElectronicPad.new("drum_module"),
+		DrumRug.new(),
 	]
 
 

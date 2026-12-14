@@ -13,6 +13,9 @@ var params: Array[ParamDef] = []
 var mounts_on: PackedStringArray = PackedStringArray()  # "floor" and/or socket kinds
 var default_holder: String = ""
 var in_footprint: bool = true
+## A flat piece under the kit (a rug): a drag that starts on it orbits the
+## view unless it is already selected, so it never gets in the way.
+var background: bool = false
 
 
 func sockets(_p: Dictionary) -> Array[Socket]:

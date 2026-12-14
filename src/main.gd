@@ -196,7 +196,7 @@ func _wire() -> void:
 	catalog.starter_requested.connect(load_starter)
 	properties.select_requested.connect(select)
 	properties.toast_requested.connect(show_toast)
-	properties.add_rug_requested.connect(func() -> void: add_part("rug", Vector2(0, -0.2)))
+	properties.add_rug_requested.connect(func() -> void: add_part("drum_rug", Vector2(0, -0.2)))
 	file_actions.toast_requested.connect(show_toast)
 	file_actions.path_changed.connect(func(p: String) -> void: status_bar.show_file(p))
 	interaction.selection_changed.connect(_on_selection_changed)
