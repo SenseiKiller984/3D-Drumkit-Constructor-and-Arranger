@@ -213,3 +213,33 @@ static func _hands_on(main: Node) -> void:
 	esc.pressed = true
 	main.interaction.handle_key(esc)
 	check(main.selection.is_empty(), "Escape clears the selection")
+	await _tom_on_kick(main)
+
+
+## With the kick selected, adding a rack tom asks: shell mount or hoop clamp.
+static func _tom_on_kick(main: Node) -> void:
+	var store: KitStore = main.store
+	var kick := _first(store, "kick_drum")
+	var holder := _first(store, "double_tom_holder")
+	var count0: int = store.doc["items"].size()
+	store.remove(PackedStringArray([holder]))
+	main.select(PackedStringArray([kick]))
+	main.add_part("rack_tom", Vector2.ZERO)
+	await frames(main, 1)
+	check(main.route_menu.visible and main.route_menu.item_count == 3, "adding a tom to the kick asks where it goes")
+	main.choose_route(0)
+	await frames(main, 1)
+	var tom: String = main.selection[0] if main.selection.size() == 1 else ""
+	var placed := KitDoc.find_item(store.doc, tom)
+	var parent := KitDoc.find_item(store.doc, placed.get("placement", {}).get("parent", ""))
+	check(parent.get("type", "") == "double_tom_holder" and parent["placement"]["parent"] == kick, "the tom went on the kick's shell mount")
+	main.select(PackedStringArray([kick]))
+	main.add_part("rack_tom", Vector2.ZERO, "hoop")
+	var on_hoop := KitDoc.find_item(store.doc, main.selection[0])
+	var arm := KitDoc.find_item(store.doc, on_hoop["placement"]["parent"])
+	var clamp := KitDoc.find_item(store.doc, arm["placement"]["parent"])
+	check(clamp.get("type", "") == "hoop_clamp" and clamp["placement"]["parent"] == kick, "the hoop route clamps the tom to the kick hoop")
+	store.undo()
+	store.undo()
+	store.undo()
+	check(store.doc["items"].size() == count0, "undo restores the kit")

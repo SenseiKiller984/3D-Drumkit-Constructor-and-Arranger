@@ -62,7 +62,7 @@ func test_rack_tom_hangs_toward_the_drummer_from_its_bracket() -> void:
 	var p := t.defaults()
 	assert_true(t.mounts_on.has(Socket.TOM_POST))
 	var off := t.mount_offset(p)
-	assert_vec_near(off * Vector3(0, 0, -(6 * IN + 0.03)), Vector3.ZERO, 0.0005)
+	assert_vec_near(off * Vector3(0, -(4.5 * IN + RackTom.ROD_GAP), -(6 * IN + 0.03)), Vector3.ZERO, 0.0005, "the arm's rod ends under the bracket")
 	assert_true(off.origin.z > 0.0)
 
 

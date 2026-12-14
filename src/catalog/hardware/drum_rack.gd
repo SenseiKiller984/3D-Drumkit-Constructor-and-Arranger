@@ -21,7 +21,7 @@ func _init() -> void:
 	mounts_on = PackedStringArray(["floor"])
 	params = [
 		ParamDef.choice("shape", "Shape", [["straight", "Straight"], ["curved", "Curved"], ["wrap", "Wrap-around"]], "wrap"),
-		ParamDef.number("height", "Bar height", "cm", 70, 120, 95),
+		ParamDef.number("height", "Bar height", "cm", 60, 120, 75),
 		ParamDef.number("front_length", "Front bar length", "cm", 60, 150, 120),
 		ParamDef.number("curve", "Curve (curved only)", "cm", 0, 30, 15),
 		ParamDef.number("wing_length", "Wing length", "cm", 30, 120, 80).in_group("Wings"),

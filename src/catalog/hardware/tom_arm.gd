@@ -12,7 +12,7 @@ func _init() -> void:
 	description = "L-arm for one tom, on a multi-clamp or a bass drum mount."
 	mounts_on = PackedStringArray([Socket.CLAMP_OUT, Socket.BASS_DRUM_MOUNT])
 	params = [
-		ParamDef.number("height", "Height", "cm", 5, 30, 15),
+		ParamDef.number("height", "Height", "cm", 5, 30, 5),
 		ParamDef.number("reach", "Reach", "cm", 10, 35, 18),
 		ParamDef.number("tilt", "Tom tilt", "deg", 0, 75, 15),
 		HardwareCommon.finish_param(),

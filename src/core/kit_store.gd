@@ -107,9 +107,20 @@ func add_item(type_id: String, placement: Dictionary, params: Dictionary = {}) -
 
 
 ## Adds several items as one undo step. Mount placements may name an earlier
-## spec with "parent_ref". Refuses the whole batch if any piece can't go on.
-func add_items(specs: Array) -> PackedStringArray:
+## spec with "parent_ref". `updates` ({item id: param patch}) changes existing
+## items first, in the same step (e.g. turning on a bass drum's tom mount).
+## Refuses the whole batch if any piece can't go on.
+func add_items(specs: Array, updates: Dictionary = {}) -> PackedStringArray:
 	var work: Dictionary = doc.duplicate(true)
+	for uid in updates:
+		var idx := KitDoc.index_of(work, uid)
+		var ut := PartRegistry.get_type(work["items"][idx]["type"]) if idx >= 0 else null
+		if ut == null:
+			notice.emit("That piece is no longer in the kit.")
+			return PackedStringArray()
+		var merged: Dictionary = work["items"][idx]["params"].duplicate()
+		merged.merge(updates[uid], true)
+		work["items"][idx]["params"] = ParamDef.sanitize(ut.params, merged, work["free_mode"])
 	var refs := {}
 	var ids := PackedStringArray()
 	for spec in specs:

@@ -9,6 +9,9 @@ const CONFIGS := {
 }
 const BASE_CM := 30.0
 const POST_RISE := 0.06
+## How much a post's tilt turns with its arm: toms lean toward the drummer,
+## turned a little inward when their arms spread out sideways.
+const TILT_FOLLOWS_ARM := 0.3
 
 var _double := false
 
@@ -21,7 +24,7 @@ func _init(type_id: String = "tom_stand") -> void:
 	subcategory = "Tom stands"
 	_double = c["double"]
 	mounts_on = PackedStringArray(["floor"])
-	params = [ParamDef.number("height", "Height", "cm", 60, 120, 85)]
+	params = [ParamDef.number("height", "Height", "cm", 45, 120, 66)]
 	if _double:
 		description = "Tripod stand with two tom arms."
 		for side in ["left", "right"]:
@@ -51,7 +54,7 @@ func _top(p: Dictionary) -> Vector3:
 ## [post origin, post axis] for one arm, from its reach (cm), tilt and heading (degrees).
 static func post_pose(top: Vector3, reach_cm: float, tilt_deg: float, heading_deg: float) -> Array:
 	var origin := top + HardwareCommon.heading(heading_deg) * Units.to_m(reach_cm, "cm") + Vector3(0, POST_RISE, 0)
-	return [origin, HardwareCommon.tilted_axis(tilt_deg, heading_deg)]
+	return [origin, HardwareCommon.tilted_axis(tilt_deg, heading_deg * TILT_FOLLOWS_ARM)]
 
 
 func _posts(p: Dictionary) -> Array:

@@ -1,7 +1,8 @@
 class_name HoopClamp
 extends PartType
 ## Clamp for a bass drum hoop (or any tube): local +Y along the hoop, holding
-## an arm 4 cm out along local +Z, parallel to the hoop at out_angle 0.
+## an arm 4 cm out along local +Z, parallel to the hoop at out_angle 0 and
+## pointing back along it at 180, so it can stand upright anywhere on the hoop.
 
 
 func _init() -> void:
@@ -12,7 +13,7 @@ func _init() -> void:
 	description = "Clamps onto the bass drum hoop to hold a cymbal or percussion arm."
 	mounts_on = PackedStringArray([Socket.TUBE])
 	params = [
-		ParamDef.number("out_angle", "Arm angle (0 = along the hoop)", "deg", 0, 90, 0),
+		ParamDef.number("out_angle", "Arm angle (0 = along the hoop)", "deg", 0, 180, 0),
 		HardwareCommon.finish_param(),
 	]
 

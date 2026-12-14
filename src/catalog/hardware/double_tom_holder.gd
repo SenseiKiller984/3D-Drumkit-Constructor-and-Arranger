@@ -11,14 +11,14 @@ func _init() -> void:
 	subcategory = "Clamps & arms"
 	description = "Two tom arms on one stem, for a bass drum mount or a multi-clamp."
 	mounts_on = PackedStringArray([Socket.BASS_DRUM_MOUNT, Socket.CLAMP_OUT])
-	params = [ParamDef.number("height", "Height", "cm", 5, 30, 15)]
+	params = [ParamDef.number("height", "Height", "cm", 5, 30, 8)]
 	for side in ["left", "right"]:
 		var other: String = "right" if side == "left" else "left"
 		var cap: String = side.capitalize()
 		params.append_array([
-			ParamDef.number(side + "_reach", cap + " arm reach", "cm", 10, 35, 18).in_group(cap + " arm").mirrored("pair:%s_reach" % other),
+			ParamDef.number(side + "_reach", cap + " arm reach", "cm", 10, 35, 20).in_group(cap + " arm").mirrored("pair:%s_reach" % other),
 			ParamDef.number(side + "_tilt", cap + " tom tilt", "deg", 0, 75, 15).in_group(cap + " arm").mirrored("pair:%s_tilt" % other),
-			ParamDef.number(side + "_out", cap + " arm angle out", "deg", 0, 90, 30).in_group(cap + " arm").mirrored("pair:%s_out" % other),
+			ParamDef.number(side + "_out", cap + " arm angle out", "deg", 0, 90, 65).in_group(cap + " arm").mirrored("pair:%s_out" % other),
 		])
 	params.append(HardwareCommon.finish_param())
 

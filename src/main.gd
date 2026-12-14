@@ -32,6 +32,11 @@ var args := {}
 ## The most recent toast text (the smoke run checks it).
 var last_toast := ""
 
+## Asks where a piece goes when there is more than one way (e.g. a tom on a
+## bass drum: shell mount or hoop clamp).
+var route_menu: PopupMenu
+var _route_choices: Array = []
+var _route_add := {}
 var _toast: PanelContainer
 var _toast_label: Label
 var _toast_tween: Tween
@@ -180,6 +185,10 @@ func _build_toast(area: Control) -> void:
 	_toast.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 24)
 	_toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_toast.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	route_menu = PopupMenu.new()
+	route_menu.name = "RouteMenu"
+	route_menu.id_pressed.connect(choose_route)
+	add_child(route_menu)
 
 
 func _wire() -> void:
@@ -245,16 +254,45 @@ func _on_selection_changed(ids: PackedStringArray) -> void:
 
 
 ## Adds a part from the catalog at a floor point, onto the selected piece if
-## it fits there. A refusal shows as a toast.
-func add_part(type_id: String, at: Vector2) -> void:
+## it fits there. When it can go on in more than one way and no `route` is
+## given, a menu asks first. A refusal shows as a toast.
+func add_part(type_id: String, at: Vector2, route: String = "") -> void:
 	var sel := selection[0] if selection.size() == 1 else ""
-	var plan := PlanAdd.plan(store.doc, type_id, sel, at)
+	if route == "":
+		var choices := PlanAdd.routes(store.doc, type_id, sel)
+		if choices.size() > 1:
+			_ask_route(type_id, at, choices)
+			return
+	var plan := PlanAdd.plan(store.doc, type_id, sel, at, "multi_clamp", route)
 	if plan.has("error"):
 		show_toast(plan["error"])
 		return
-	var ids := store.add_items(plan["specs"])
+	var ids := store.add_items(plan["specs"], plan.get("updates", {}))
 	if ids.size() > 0:
 		select(PackedStringArray([ids[ids.size() - 1]]))
+
+
+func _ask_route(type_id: String, at: Vector2, choices: Array) -> void:
+	var t := PartRegistry.get_type(type_id)
+	_route_choices = choices
+	_route_add = {"type": type_id, "at": at}
+	route_menu.clear()
+	route_menu.add_separator("Where should the %s go?" % (t.name.to_lower() if t != null else "piece"))
+	for i in choices.size():
+		route_menu.add_item(choices[i]["label"], i)
+	route_menu.reset_size()
+	route_menu.position = Vector2i(get_viewport().get_mouse_position()) + Vector2i(8, 8)
+	route_menu.popup()
+
+
+## Picks choice `index` of the open route menu (also used by the smoke run).
+func choose_route(index: int) -> void:
+	route_menu.hide()
+	if index < 0 or index >= _route_choices.size() or _route_add.is_empty():
+		return
+	var add := _route_add
+	_route_add = {}
+	add_part(add["type"], add["at"], _route_choices[index]["id"])
 
 
 ## Loads a starter kit, asking first when the current kit has pieces.
@@ -343,7 +381,11 @@ func _can_drop(_at: Vector2, data: Variant) -> bool:
 	return data is Dictionary and data.get("kind", "") == CatalogPanel.DRAG_KIND
 
 
+## Dropped on a piece, the part goes onto that piece if it can.
 func _drop(at: Vector2, data: Variant) -> void:
+	var target := interaction.item_at(at)
+	if target != "":
+		select(PackedStringArray([target]))
 	add_part(data["type"], floor_point(at))
 
 
