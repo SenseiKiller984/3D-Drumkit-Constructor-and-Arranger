@@ -29,7 +29,7 @@ static func merge(root: Node3D) -> Node3D:
 			n_tiny += 1
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			mi.visibility_range_end = Detail.TINY_FADE
-			mi.visibility_range_end_margin = 0.5
+			mi.visibility_range_end_margin = Detail.TINY_FADE_MARGIN
 			mi.set_meta("detail_tiny", true)
 		else:
 			mi.name = "Merged_%d" % n_main

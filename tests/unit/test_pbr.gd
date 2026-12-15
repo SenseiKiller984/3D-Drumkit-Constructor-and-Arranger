@@ -181,3 +181,14 @@ func test_stage_leaves_shared_materials_alone() -> void:
 	assert_eq(wood.roughness, rough, "dark wood drums keep their roughness")
 	assert_eq(wood.uv1_scale, scale, "and their texture scale")
 	sv.free()
+
+
+## Spec §8.3 finish table: Dark has no lathe grooves and heavy hammer marks,
+## heavier than Raw's, so it is not a darker Traditional.
+func test_dark_cymbal_is_hammered_not_lathed() -> void:
+	Pbr._cache.clear()  # materials made before an earlier test cleared the maps
+	var dark := Materials.cymbal("dark")
+	var raw := Materials.cymbal("raw")
+	assert_true(dark.normal_texture == SurfaceMaps.get_map("hammer_normal"), "dark cymbal shows hammer marks, not lathe grooves")
+	assert_true(dark.normal_scale > raw.normal_scale, "dark hammering is heavier than raw: %.2f vs %.2f" % [dark.normal_scale, raw.normal_scale])
+	assert_true(absf(dark.anisotropy) <= absf(Materials.cymbal("traditional").anisotropy) * 0.5, "no lathe-groove shine on dark: %.2f" % dark.anisotropy)

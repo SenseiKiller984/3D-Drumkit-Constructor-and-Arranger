@@ -6,7 +6,13 @@ class_name Detail
 const NORMAL := "normal"
 const HIGH := "high"
 ## Tiny parts (screws, washers, wires…) hide beyond this camera distance, metres.
-const TINY_FADE := 6.0
+## Set from the camera presets: the farthest whole-kit view of any starter kit
+## is about 7.6 m (Metal, front view, in a 5:4 window), so a mesh built there
+## (hidden from TINY_FADE − TINY_FADE_MARGIN on) keeps its tiny parts, with
+## about 2 m to spare for bigger kits.
+const TINY_FADE := 10.0
+## Fade-out band past TINY_FADE; a newly built mesh starts hidden this much nearer.
+const TINY_FADE_MARGIN := 0.5
 
 static var level := NORMAL
 

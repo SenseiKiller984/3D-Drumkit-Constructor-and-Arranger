@@ -15,7 +15,7 @@ const CYMBALS := {
 	"brilliant": [Color8(234, 192, 124), 0.06, "lathe_normal", 0.25, -0.5, false],
 	"traditional": [Color8(214, 168, 104), 0.25, "lathe_normal", 0.6, -0.6, false],
 	"raw": [Color8(168, 134, 92), 0.5, "hammer_normal", 0.8, -0.2, true],
-	"dark": [Color8(118, 90, 60), 0.42, "lathe_normal", 0.8, -0.4, true],
+	"dark": [Color8(118, 90, 60), 0.42, "hammer_normal", 1.3, -0.2, true],
 }
 ## Repeats per metre for surfaces mapped by position (triplanar).
 const PEEL_SCALE := 40.0
