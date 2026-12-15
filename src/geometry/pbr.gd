@@ -26,6 +26,8 @@ const CARPET_SCALE := 40.0
 const CLOTH_SCALE := 200.0
 const DECK_SCALE := 0.9
 const GONG_DENT_SCALE := 5.0
+const GRIP_SCALE := 40.0  # four diamonds per repeat: 6 mm diamonds
+const VINYL_SCALE := 120.0
 
 static var _cache: Dictionary = {}
 
@@ -178,13 +180,15 @@ static func plastic(color: Color, roughness: float = 0.5) -> StandardMaterial3D:
 	return _cache[key]
 
 
-static func felt() -> StandardMaterial3D:
-	if not _cache.has("felt"):
-		var m := _new("felt", Color(0.55, 0.12, 0.1), 1.0)
+## Felt, red by default (cymbal felts); beaters use a cream one.
+static func felt(color := Color(0.55, 0.12, 0.1)) -> StandardMaterial3D:
+	var key := "felt" if color == Color(0.55, 0.12, 0.1) else "felt:" + color.to_html()
+	if not _cache.has(key):
+		var m := _new(key, color, 1.0)
 		_normal(m, "felt_normal", 1.0)
 		_triplanar(m, FELT_SCALE)
-		_cache["felt"] = m
-	return _cache["felt"]
+		_cache[key] = m
+	return _cache[key]
 
 
 static func rubber() -> StandardMaterial3D:
@@ -194,7 +198,9 @@ static func rubber() -> StandardMaterial3D:
 
 
 ## Other surfaces: "shell_interior", "brass", "copper", "aluminium", "acrylic",
-## "carpet", "deck", "cloth", "painted". `color` tints acrylic, carpet and paint.
+## "carpet", "deck", "cloth", "grip" (a pedal footboard's raised diamonds on
+## cast aluminium), "vinyl" (seat covers), "wood" (varnished), "painted".
+## `color` tints acrylic, carpet, vinyl, wood and paint.
 static func surface(kind: String, color := Color.WHITE) -> StandardMaterial3D:
 	var key := "surface:%s:%s" % [kind, color.to_html()]
 	if _cache.has(key):
@@ -229,6 +235,20 @@ static func surface(kind: String, color := Color.WHITE) -> StandardMaterial3D:
 			m = _new(key, Color8(5, 5, 6), 0.95)
 			_normal(m, "cloth_normal", 0.6)
 			_triplanar(m, CLOTH_SCALE)
+		"grip":
+			m = _new(key, STEEL, 0.35)
+			m.metallic = 1.0
+			_normal(m, "grip_normal", 1.0)
+			_triplanar(m, GRIP_SCALE)
+		"vinyl":
+			# Seat vinyl: a fine pebbled grain on a semi-matte black.
+			m = _new(key, color, 0.55)
+			_normal(m, "orange_peel_normal", 0.5)
+			_triplanar(m, VINYL_SCALE)
+		"wood":
+			m = _new(key, color, 0.45)
+			m.albedo_texture = SurfaceMaps.get_map("wood_albedo")
+			_normal(m, "wood_normal", 0.4)
 		_:  # "painted"
 			m = _new(key, color, 0.45)
 	_cache[key] = m

@@ -43,7 +43,7 @@
 - **Timing budgets** (minimum of 3 runs):
   - rebuilding any single piece at defaults in High detail ≤ 50 ms;
   - first switch of the Metal kit to High detail, texture generation included, ≤ 3 s;
-  - later switches ≤ 1.5 s.
+  - later switches ≤ 3 s (user decision during Task 10; was 1.5 s).
 - **Tiny parts** (screws, washers, nuts, threads, wires, rivets, chain links) cast no shadow and hide beyond `Detail.TINY_FADE = 6.0` m.
 - **Commits** end with:
   ```
@@ -343,7 +343,7 @@ git commit -m "Pin today's Normal kit output before High detail work"
     - `test_high_kits_within_draw_call_budget`: `surface_count <= {358, 452, 653, 769, 520}` per kit.
     - `test_high_kits_within_triangle_budget`: `triangles <= 1_000_000` per kit.
     - `test_high_piece_rebuild_is_fast`: for every part type at defaults, min of 3 runs of build + merge ≤ 50 ms.
-    - `test_high_switch_is_fast`: a KitView bound to the Metal kit; min of 3 runs of `Detail.set_level("high")` + `rebuild_all()` ≤ 1500 ms.
+    - `test_high_switch_is_fast`: a KitView bound to the Metal kit; min of 3 runs of `Detail.set_level("high")` + `rebuild_all()` ≤ 3000 ms (user decision during Task 10; was 1500 ms).
   - `test_high_detail_conformance.gd`, for every type × {defaults, min, max} as in `test_catalog_conformance._param_sets`:
     - `test_high_builds_are_finite`;
     - `test_high_bounds_within_2cm_of_normal`: every face of the High `aabb_of` lies within 0.02 m of Normal's;

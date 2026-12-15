@@ -30,6 +30,25 @@ func test_high_lathe_has_tangents() -> void:
 	assert_vec_near(Vector3(t[0], t[1], t[2]), Vector3(0, 0, 1), 1e-3, "tangent runs around the axis")
 
 
+## Where the profile turns smoothly, neighbouring bands share one ring of
+## vertices (same point, normal and v), so a fine profile costs half the
+## vertices; sharp corners keep a ring per side. Same triangles either way.
+func test_high_lathe_shares_rings_on_smooth_profiles() -> void:
+	var arc := PackedVector2Array()
+	for i in 20:
+		var a := PI * 0.5 * i / 19.0
+		arc.append(Vector2(0.1 * sin(a), 0.1 * cos(a)))
+	Detail.set_level("high")
+	var segs := Detail.segments(16, 0.1)
+	var a := MeshKit.lathe(arc, 16).surface_get_arrays(0)
+	assert_eq((a[Mesh.ARRAY_VERTEX] as PackedVector3Array).size(), 20 * (segs + 1), "one ring per profile point")
+	assert_eq((a[Mesh.ARRAY_INDEX] as PackedInt32Array).size(), 19 * segs * 6, "same triangles")
+	# A box corner (90°) is sharp: its two sides keep their own rings.
+	var box := PackedVector2Array([Vector2(0, 0.05), Vector2(0.05, 0.05), Vector2(0.05, 0.0), Vector2(0, 0.0)])
+	var b := MeshKit.lathe(box, 16).surface_get_arrays(0)
+	assert_eq((b[Mesh.ARRAY_VERTEX] as PackedVector3Array).size(), 6 * (Detail.segments(16, 0.05) + 1), "sharp corners split")
+
+
 func test_metres_uv_mode() -> void:
 	var m := MeshKit.lathe(PackedVector2Array([Vector2(0, 0), Vector2(0.2, -0.01)]), 12, "metres")
 	var uv: PackedVector2Array = m.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]
@@ -55,6 +74,52 @@ func test_rod_mesh_uv_runs_along_in_centimetres() -> void:
 			lo = minf(lo, u.y)
 			hi = maxf(hi, u.y)
 		assert_near(hi - lo, length / 0.01, 1e-4, "%.2f m rod" % length)
+
+
+## Every triangle of `m` faces the way its vertex normals point (Godot's front
+## faces wind clockwise, so (b - a) × (c - a) points against the normal), and
+## every normal points away from `inside` (a function giving the nearest
+## point inside the shape) and carries a tangent at right angles to it.
+func _faces_out(m: ArrayMesh, inside: Callable) -> int:
+	var a := m.surface_get_arrays(0)
+	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var n: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+	var t: PackedFloat32Array = a[Mesh.ARRAY_TANGENT]
+	var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	var wrong := 0
+	for i in range(0, idx.size(), 3):
+		var g := (v[idx[i + 1]] - v[idx[i]]).cross(v[idx[i + 2]] - v[idx[i]])
+		if g.length() > 1e-14 and g.dot(n[idx[i]] + n[idx[i + 1]] + n[idx[i + 2]]) > 0.0:
+			wrong += 1
+	for i in v.size():
+		var c: Vector3 = inside.call(v[i])
+		if n[i].dot(v[i] - c) <= 0.0 or absf(Vector3(t[i * 4], t[i * 4 + 1], t[i * 4 + 2]).dot(n[i])) > 0.01:
+			wrong += 1
+	return wrong
+
+
+func test_surface_grid_sweep_and_coil_face_outward() -> void:
+	Detail.set_level("high")
+	# A dome: radius 0.1 over the XZ plane, from its top point outward.
+	var dome := func(u: float, v: float) -> Vector3:
+		var a := TAU * u
+		var e := v * PI * 0.5
+		return Vector3(0.1 * sin(e) * cos(a), 0.1 * cos(e), 0.1 * sin(e) * sin(a))
+	# u runs round, v down from the top: dP/du × dP/dv points out.
+	var m := MeshKit.surface_grid(dome, 16, 8)
+	assert_eq(_faces_out(m, func(_p: Vector3) -> Vector3: return Vector3.ZERO), 0, "dome")
+	# A ring of wire round the Y axis, radius 0.2.
+	var loop := func(u: float) -> Vector3:
+		return Vector3(0.2 * cos(TAU * u), 0, 0.2 * sin(TAU * u))
+	var ring := MeshKit.sweep(loop, 0.01, 32, 8, true)
+	assert_eq(_faces_out(ring, func(p: Vector3) -> Vector3: return Vector3(p.x, 0, p.z).normalized() * 0.2), 0, "swept ring")
+	var spring := MeshKit.coil(0.02, 0.002, 0.1, 5.0)
+	var tris: int = (spring.surface_get_arrays(0)[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
+	assert_true(tris > 5 * 12 * 6 * 2 - 1, "five turns of coil: %d triangles" % tris)
+	var axis := func(p: Vector3) -> Vector3:
+		# Nearest point on the wire's centre line, near enough for a tight coil.
+		return Vector3(p.x, 0, p.z).normalized() * 0.02 + Vector3(0, p.y, 0)
+	assert_true(_faces_out(spring, axis) < tris / 20, "coil faces outward")
 
 
 func _tri(root: Node3D) -> int:

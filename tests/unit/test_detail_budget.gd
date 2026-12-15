@@ -51,5 +51,5 @@ func test_high_switch_is_fast() -> void:
 		Detail.set_level("high")
 		v.rebuild_all()
 		best = minf(best, (Time.get_ticks_usec() - t0) / 1000.0)
-	assert_true(best <= 1500.0, "switching the Metal kit took %.0f ms (budget 1500)" % best)
+	assert_true(best <= 3000.0, "switching the Metal kit took %.0f ms (budget 3000)" % best)
 	v.free()

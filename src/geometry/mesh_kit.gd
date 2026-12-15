@@ -40,6 +40,8 @@ static func lathe(profile: PackedVector2Array, segments: int = 48, uv_mode: Stri
 		sns.append(sin(ang))
 	var u_repeats := maxf(1.0, roundf(TAU * r_max / 0.1)) if uv_mode == "metres" else 1.0
 	var smooth := cos(deg_to_rad(40.0))
+	if with_tangents:
+		return _lathe_high(profile, segments, uv_mode, seg_n, cs, sns, u_repeats, smooth, r_max, total)
 	var walked := 0.0
 	for i in n - 1:
 		var a := profile[i]
@@ -84,6 +86,105 @@ static func lathe(profile: PackedVector2Array, segments: int = 48, uv_mode: Stri
 	arrays[Mesh.ARRAY_INDEX] = idx
 	if with_tangents:
 		arrays[Mesh.ARRAY_TANGENT] = tans
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+## High detail lathe: the same surface as Normal's loop with tangents, but
+## one ring of vertices per profile point where the bands either side of it
+## agree (point, normal, v and tangent sign), and arrays sized up front.
+static func _lathe_high(profile: PackedVector2Array, segments: int, uv_mode: String, seg_n: Array[Vector2],
+		cs: PackedFloat32Array, sns: PackedFloat32Array, u_repeats: float, smooth: float, r_max: float, total: float) -> ArrayMesh:
+	var n := profile.size()
+	var ring_p := PackedVector2Array()
+	var ring_n := PackedVector2Array()
+	var ring_v := PackedFloat64Array()  # v is compared exactly: keep it 64-bit
+	var ring_w := PackedFloat32Array()
+	var band := PackedInt32Array()  # two rings per profile segment
+	var walked := 0.0
+	for i in n - 1:
+		var a := profile[i]
+		var b := profile[i + 1]
+		var na := seg_n[i]
+		var nb := seg_n[i]
+		if i > 0 and seg_n[i - 1].dot(seg_n[i]) > smooth:
+			na = (seg_n[i - 1] + seg_n[i]).normalized()
+		if i < n - 2 and seg_n[i + 1].dot(seg_n[i]) > smooth:
+			nb = (seg_n[i + 1] + seg_n[i]).normalized()
+		var va := _lathe_v(uv_mode, a, r_max, walked, total)
+		walked += a.distance_to(b)
+		var vb := _lathe_v(uv_mode, b, r_max, walked, total)
+		var dx := b.x - a.x
+		var dy := b.y - a.y
+		var wa := 1.0 if (vb - va) * (na.y * dx - na.x * dy) >= 0.0 else -1.0
+		var wb := 1.0 if (vb - va) * (nb.y * dx - nb.x * dy) >= 0.0 else -1.0
+		var last := ring_p.size() - 1
+		if last >= 0 and ring_p[last] == a and ring_n[last] == na and ring_v[last] == va and ring_w[last] == wa:
+			band.append(last)
+		else:
+			ring_p.append(a)
+			ring_n.append(na)
+			ring_v.append(va)
+			ring_w.append(wa)
+			band.append(last + 1)
+		ring_p.append(b)
+		ring_n.append(nb)
+		ring_v.append(vb)
+		ring_w.append(wb)
+		band.append(ring_p.size() - 1)
+	var row := segments + 1
+	var count := ring_p.size() * row
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var tans := PackedFloat32Array()
+	verts.resize(count)
+	norms.resize(count)
+	uvs.resize(count)
+	tans.resize(count * 4)
+	var us := PackedFloat32Array()
+	for k in row:
+		us.append(float(k) / float(segments) * u_repeats)
+	var k := 0
+	for r in ring_p.size():
+		var p := ring_p[r]
+		var nn := ring_n[r]
+		var v := ring_v[r]
+		var w := ring_w[r]
+		for t in row:
+			var c := cs[t]
+			var sn := sns[t]
+			verts[k] = Vector3(p.x * c, p.y, p.x * sn)
+			norms[k] = Vector3(nn.x * c, nn.y, nn.x * sn)
+			uvs[k] = Vector2(us[t], v)
+			var q := k * 4
+			tans[q] = -sn
+			tans[q + 1] = 0.0
+			tans[q + 2] = c
+			tans[q + 3] = w
+			k += 1
+	var idx := PackedInt32Array()
+	idx.resize((n - 1) * segments * 6)
+	var j := 0
+	for i in n - 1:
+		var ba := band[i * 2] * row
+		var bb := band[i * 2 + 1] * row
+		for t in segments:
+			idx[j] = ba + t
+			idx[j + 1] = bb + t
+			idx[j + 2] = ba + t + 1
+			idx[j + 3] = bb + t
+			idx[j + 4] = bb + t + 1
+			idx[j + 5] = ba + t + 1
+			j += 6
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = idx
+	arrays[Mesh.ARRAY_TANGENT] = tans
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
@@ -172,6 +273,97 @@ static func oval_disc(ax: float, az: float, thick: float, mat: Material, segment
 	mi.mesh = mesh
 	mi.material_override = mat
 	return mi
+
+
+## A surface P(u, v) = f.call(u, v) for u, v in 0..1 on an nu × nv grid, with
+## normals and tangents from its own slopes and UVs (u, v). Its outside is the
+## side dP/du × dP/dv points to; `flip` turns it round. Where a row collapses
+## to a point (a cone's tip), it borrows the normals of the row beside it.
+## `closed_u` joins u = 1 back to u = 0 smoothly (a loop).
+static func surface_grid(f: Callable, nu: int, nv: int, flip := false, closed_u := false) -> ArrayMesh:
+	var w := nu + 1
+	var pts := PackedVector3Array()
+	pts.resize(w * (nv + 1))
+	for j in nv + 1:
+		for i in w:
+			pts[j * w + i] = f.call(float(i) / nu, float(j) / nv)
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var tans := PackedFloat32Array()
+	var uvs := PackedVector2Array()
+	var idx := PackedInt32Array()
+	var bad: Array[int] = []
+	for j in nv + 1:
+		for i in w:
+			var i0 := i - 1
+			var i1 := i + 1
+			if closed_u:
+				i0 = nu - 1 if i == 0 else i - 1
+				i1 = 1 if i == nu else i + 1
+			var du := pts[j * w + mini(i1, nu)] - pts[j * w + maxi(i0, 0)]
+			var dv := pts[mini(j + 1, nv) * w + i] - pts[maxi(j - 1, 0) * w + i]
+			var n := du.cross(dv) * (-1.0 if flip else 1.0)
+			var t := du.normalized() if du.length() > 1e-12 else Vector3.RIGHT
+			if n.length() < 1e-14:
+				bad.append(verts.size())
+				n = Vector3.UP
+			n = n.normalized()
+			t = (t - n * t.dot(n)).normalized() if absf(t.dot(n)) < 0.999 else n.cross(Vector3.FORWARD).normalized()
+			var s := 1.0 if n.cross(t).dot(dv) >= 0.0 else -1.0
+			verts.append(pts[j * w + i])
+			norms.append(n)
+			tans.append_array([t.x, t.y, t.z, s])
+			uvs.append(Vector2(float(i) / nu, float(j) / nv))
+	for k in bad:
+		var j := k / w
+		var from := k + w if j < nv else k - w
+		norms[k] = norms[from]
+		for c in 4:
+			tans[k * 4 + c] = tans[from * 4 + c]
+	for j in nv:
+		for i in nu:
+			var a := j * w + i
+			var c := a + w
+			if flip:
+				idx.append_array([a, a + 1, c, a + 1, c + 1, c])
+			else:
+				idx.append_array([a, c, a + 1, a + 1, c, c + 1])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_TANGENT] = tans
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+## A round wire swept along a path P(u), u in 0..1, as a tube of `wire_r`
+## (`sides` around). `closed` joins the ends into a loop.
+static func sweep(path: Callable, wire_r: float, steps: int, sides: int = 8, closed := false) -> ArrayMesh:
+	var frame := func(u: float) -> Array:
+		var e := 0.0005
+		var tg: Vector3 = (path.call(minf(u + e, 1.0)) - path.call(maxf(u - e, 0.0))).normalized()
+		var up := Vector3.UP if absf(tg.y) < 0.9 else Vector3.RIGHT
+		var nn := up.cross(tg).normalized()
+		return [nn, tg.cross(nn)]
+	var f := func(u: float, v: float) -> Vector3:
+		var fr: Array = frame.call(u)
+		var a := TAU * v
+		return path.call(u) + (fr[0] as Vector3) * (wire_r * cos(a)) + (fr[1] as Vector3) * (wire_r * sin(a))
+	# u runs along the wire and v round it, so dP/du × dP/dv points inward.
+	return surface_grid(f, steps, Detail.segments(sides, wire_r, false), true, closed)
+
+
+## A coil spring along +Y from 0 to `height`: `turns` turns of wire `wire_r`
+## on a coil of radius `coil_r`.
+static func coil(coil_r: float, wire_r: float, height: float, turns: float, sides: int = 6) -> ArrayMesh:
+	var path := func(u: float) -> Vector3:
+		var a := TAU * turns * u
+		return Vector3(coil_r * cos(a), height * u, coil_r * sin(a))
+	return sweep(path, wire_r, ceili(turns * 12.0), sides)
 
 
 ## A solid rod along +Y, centred, with "axial" UVs (v = 1 per cm along it),

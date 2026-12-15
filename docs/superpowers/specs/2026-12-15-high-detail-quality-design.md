@@ -370,9 +370,10 @@ Measured headlessly in tests, for each starter kit with High detail on:
   ordinary views never lose them.
 - **Editing speed:** rebuilding the most detailed single piece in High detail
   takes ≤ 50 ms on the CI runner, so parameter sliders stay responsive.
-- **Switching speed:** the first switch to High detail with the Metal kit open
-  (textures included) takes ≤ 3 s on the CI runner. Later switches take
-  ≤ 1.5 s.
+- **Switching speed:** any switch to High detail with the Metal kit open,
+  the first one included (textures generated then), takes ≤ 3 s on the CI
+  runner. (Raised from 1.5 s for later switches at the user's request, to
+  allow more detail.)
 - **Normal is today's:** Normal mesh and triangle counts for each starter kit
   equal today's numbers exactly.
 - **What CI can't measure:** GPU frame rate. CI renders in software, so these
