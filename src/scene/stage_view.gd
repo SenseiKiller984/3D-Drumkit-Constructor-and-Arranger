@@ -175,14 +175,6 @@ func _build_riser(env: Dictionary) -> void:
 	_stage_root.add_child(_riser)
 
 
-## Today's single lighting switch: the four default effects all on or all off.
-func set_quality(high: bool) -> void:
-	var fx := {}
-	for k in AppSettings.EFFECTS:
-		fx[k] = high and not AppSettings.HEAVY.has(k)
-	apply_effects(fx, "forward_plus")
-
-
 ## Applies the Quality effect switches (AppSettings keys). Effects the renderer
 ## can't do stay off. `viewport` takes the anti-aliasing and positional shadow
 ## settings; the directional shadow settings are global to the renderer.

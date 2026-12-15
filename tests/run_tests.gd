@@ -69,6 +69,7 @@ func _run() -> void:
 			total += 1
 			var inst: TestCase = script.new()
 			catcher.take()
+			Detail.set_level(Detail.NORMAL)
 			if inst.has_method("before_each"):
 				inst.call("before_each")
 			inst.call(name)

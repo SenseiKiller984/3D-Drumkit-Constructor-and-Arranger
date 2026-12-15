@@ -45,6 +45,7 @@ static func run(main: Node) -> bool:
 	await _hands_on(main)
 	await _warnings(main)
 	await _measure_and_lists(main)
+	await _quality(main)
 	if _failures.is_empty():
 		print("SMOKE OK")
 		return true
@@ -347,3 +348,49 @@ static func _measure_and_lists(main: Node) -> void:
 	check(img != null and img.get_size() == size * 2, "screenshot is twice the view (%s vs %s)" % [str(img.get_size() if img != null else Vector2i.ZERO), str(size)])
 	await frames(main, 1)
 	check(main.viewport.size == size, "the view returns to its size")
+
+
+## Settings ▸ Quality: switching detail keeps the kit, undo and selection;
+## every effect switch can be turned on and off; nothing is saved by the run.
+static func _quality(main: Node) -> void:
+	var settings_path := ProjectSettings.globalize_path(AppSettings.PATH)
+	var existed := FileAccess.file_exists(settings_path)
+	var stamp := FileAccess.get_modified_time(settings_path) if existed else 0
+	var tb: Toolbar = main.toolbar
+	var menu: SettingsMenu = tb.settings_menu
+	check(menu != null and menu.is_inside_tree() and menu.text == "Settings", "Settings menu on the toolbar")
+	var vpm := tb.view_menu.get_popup()
+	var lighting := false
+	for i in vpm.item_count:
+		lighting = lighting or vpm.get_item_text(i).to_lower().contains("lighting")
+	check(not lighting, "View menu no longer has the lighting item")
+	var store: KitStore = main.store
+	var kick := _first(store, "kick_drum")
+	main.select(PackedStringArray([kick]))
+	await frames(main, 1)
+	var doc_json := JSON.stringify(store.doc)
+	var undo := store._undo.size()
+	var built: int = main.kit_view.rebuild_count
+	menu.choose(SettingsMenu.ID_HIGH)
+	await frames(main, 2)
+	check(Detail.high(), "High detail on")
+	check(main.kit_view.rebuild_count - built == store.doc["items"].size(), "every piece rebuilt for High detail")
+	check(JSON.stringify(store.doc) == doc_json, "switching leaves the kit unchanged")
+	check(store._undo.size() == undo, "switching leaves undo history unchanged")
+	check(main.selection == PackedStringArray([kick]), "switching keeps the selection")
+	for i in AppSettings.EFFECTS.size():
+		menu.choose(SettingsMenu.EFFECT_ID0 + i)
+		await frames(main, 1)
+	for k in AppSettings.EFFECTS:
+		if QualityRules.unavailable_reason(k, menu.renderer, "high") == "":
+			check(main.app_settings.get_value(k) != AppSettings.DEFAULTS[k], "effect switch toggles: " + k)
+	for i in AppSettings.EFFECTS.size():
+		menu.choose(SettingsMenu.EFFECT_ID0 + i)
+	await frames(main, 2)
+	for k in AppSettings.EFFECTS:
+		check(main.app_settings.get_value(k) == AppSettings.DEFAULTS[k], "effect switch back: " + k)
+	menu.choose(SettingsMenu.ID_NORMAL)
+	await frames(main, 2)
+	check(not Detail.high(), "back to Normal")
+	var now_exists := FileAccess.file_exists(settings_path)
+	check(now_exists == existed and (not existed or FileAccess.get_modified_time(settings_path) == stamp), "the run never wrote the user's settings file")

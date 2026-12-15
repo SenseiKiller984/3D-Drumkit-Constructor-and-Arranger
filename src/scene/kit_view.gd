@@ -88,7 +88,7 @@ func sync() -> void:
 	for it in doc["items"]:
 		var id: String = it["id"]
 		seen[id] = true
-		var h := (str(it["type"]) + JSON.stringify(it["params"], "", true)).hash()
+		var h := (Detail.level + str(it["type"]) + JSON.stringify(it["params"], "", true)).hash()
 		if not _nodes.has(id) or _hashes.get(id) != h:
 			_rebuild(id, it)
 			_hashes[id] = h
@@ -108,6 +108,12 @@ func sync() -> void:
 		drummer = DrummerView.new()
 		add_child(drummer)
 	drummer.update_from(doc, _world)
+
+
+## Rebuilds every piece (after the detail level changes).
+func rebuild_all() -> void:
+	_hashes.clear()
+	sync()
 
 
 ## Number of cables drawn.

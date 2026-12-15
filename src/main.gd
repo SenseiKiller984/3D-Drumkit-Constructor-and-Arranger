@@ -3,8 +3,10 @@ extends Control
 ## its own World3D holding StageView, KitView and CameraRig) in the centre,
 ## properties right, status bar below, all driven by one KitStore.
 ## Command line (after `--`): --screenshot=<png> --kit=<starter> --view=<preset>
-## --stage --quality=low --select=<part type> --drummer --reach --parts
+## --stage --select=<part type> --drummer --reach --parts
 ## --measure=x1,y1,z1,x2,y2,z2 (metres) --smoke
+## Quality for this run only (never saved): --quality=low (no effects)
+## --detail=normal|high --effects=all|none|<comma list of AppSettings.EFFECTS>
 
 signal selection_changed(ids: PackedStringArray)
 
@@ -14,6 +16,8 @@ const TOAST_SECONDS := 3.5
 const WARNING_DELAY := 0.15
 
 var store: KitStore
+## Settings ▸ Quality, remembered on this computer.
+var app_settings: AppSettings
 var view_container: SubViewportContainer
 var viewport: SubViewport
 var stage_view: StageView
@@ -54,6 +58,7 @@ var _toast_tween: Tween
 func _ready() -> void:
 	Catalog.register_all()
 	args = parse_args(OS.get_cmdline_user_args())
+	_load_settings()
 	get_window().min_size = MIN_WINDOW
 	get_window().theme = UiTheme.build()
 	_build_layout()
@@ -65,9 +70,7 @@ func _ready() -> void:
 		store.doc["drummer"]["show_reach"] = args.has("reach")
 	store.changed.connect(_on_store_changed)
 	store.notice.connect(show_toast)
-	if args.get("quality", "high") == "low":
-		stage_view.set_quality(false)
-		toolbar.set_quality_checked(false)
+	apply_effects()
 	kit_view.bind(store)
 	interaction = Interaction.new()
 	interaction.name = "Interaction"
@@ -108,6 +111,38 @@ func _ready() -> void:
 		var runner: GDScript = load("res://tests/smoke/smoke_runner.gd")
 		var ok: bool = await runner.run(self)
 		get_tree().quit(0 if ok else 1)
+
+
+## Smoke and screenshot runs never read or write the user's settings file.
+func _load_settings() -> void:
+	app_settings = AppSettings.new()
+	if args.has("smoke") or args.has("screenshot"):
+		app_settings.path = "user://smoke-settings.cfg"
+		app_settings.read_only = true
+	else:
+		app_settings.load_file()
+	app_settings.apply_args(args)
+	Detail.set_level(str(app_settings.get_value("detail")))
+
+
+func _on_setting_changed(key: String) -> void:
+	if key == "detail":
+		set_detail(str(app_settings.get_value("detail")))
+	else:
+		apply_effects()
+
+
+## Applies the effect switches to the 3D view.
+func apply_effects() -> void:
+	stage_view.apply_effects(app_settings.effects(), RenderingServer.get_current_rendering_method(), viewport)
+
+
+## Switches model detail: every piece is rebuilt in place; the kit, undo
+## history, selection and camera are untouched.
+func set_detail(level: String) -> void:
+	Detail.set_level(level)
+	kit_view.rebuild_all()
+	stage_view.apply(store.doc["environment"])
 
 
 static func parse_args(user_args: PackedStringArray) -> Dictionary:
@@ -229,7 +264,8 @@ func _wire() -> void:
 	interaction.toast_requested.connect(show_toast)
 	interaction.view_requested.connect(func(preset: String) -> void: set_view(preset))
 	toolbar.view_requested.connect(func(preset: String) -> void: set_view(preset))
-	toolbar.quality_changed.connect(func(high: bool) -> void: stage_view.set_quality(high))
+	toolbar.settings_menu.bind(app_settings)
+	app_settings.changed.connect(_on_setting_changed)
 	toolbar.file_action.connect(_on_file_action)
 	toolbar.measure_toggled.connect(func(on: bool) -> void:
 		measure_tool.set_active(on)
