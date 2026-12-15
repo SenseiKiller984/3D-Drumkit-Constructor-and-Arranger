@@ -1,13 +1,19 @@
 extends SceneTree
 ## Lays out catalog part types at their defaults in a row and saves a screenshot.
-## xvfb-run godot --path . -s res://tests/visual/catalog_board.gd -- out.png [id,id,...|category]
+## xvfb-run godot --path . -s res://tests/visual/catalog_board.gd -- out.png [id,id,...|category] [high]
+## "high": High detail pieces (merged, as the app shows them), lit by the app's
+## own StageView with the High detail reflection rig.
 
 
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	var out := args[0] if args.size() > 0 else "user://catalog.png"
 	var filter := args[1] if args.size() > 1 else ""
+	var high := args.size() > 2 and args[2] == "high"
 	Catalog.register_all()
+	if high:
+		Detail.set_level(Detail.HIGH)
+		SurfaceMaps.generate_all()
 	var types: Array[PartType] = []
 	for t in PartRegistry.all():
 		if filter == "" or t.category == filter or filter.split(",").has(t.id):
@@ -18,6 +24,10 @@ func _initialize() -> void:
 	var tallest := 0.3
 	for t in types:
 		var n := t.build(t.defaults())
+		if high:
+			var merged := MeshMerge.merge(n)
+			n.free()
+			n = merged
 		var b := MeshKit.aabb_of(n)
 		n.position = Vector3(x - b.position.x, -minf(b.position.y, 0.0) if t.is_floor() else 0.4 - b.position.y, -b.get_center().z)
 		world.add_child(n)
@@ -26,6 +36,31 @@ func _initialize() -> void:
 	var width := maxf(x - 0.25, 0.5)
 	var centre := Vector3(width * 0.5, tallest * 0.4, 0)
 	var dist := maxf(width * 0.95, tallest * 1.6) + 0.4
-	VisualBoard.studio(world, centre + Vector3(0, dist * 0.35, dist), centre)
+	var rig: ReflectionRig = null
+	if high:
+		var stage := StageView.new()
+		world.add_child(stage)
+		stage.apply(KitDoc.new_doc()["environment"])
+		rig = ReflectionRig.new()
+		world.add_child(rig)
+		rig.fit(AABB(Vector3(0, 0, -0.5), Vector3(width, tallest, 1.0)))
+		rig.set_surroundings("floor", [] as Array[Vector3])
+		rig.set_enabled(true)
+		var cam := Camera3D.new()
+		cam.fov = 40
+		cam.set_cull_mask_value(ReflectionRig.PROBE_LAYER, false)
+		world.add_child(cam)
+		cam.look_at_from_position(centre + Vector3(0, dist * 0.35, dist), centre)
+	else:
+		VisualBoard.studio(world, centre + Vector3(0, dist * 0.35, dist), centre)
+	# High detail reflections take a few frames to capture.
+	while high and Engine.get_process_frames() < 30:
+		await process_frame
 	await VisualBoard.capture(self, out)
+	# Shutting down with a reflection probe in its first frames can hang the process.
+	if rig != null:
+		rig.queue_free()
+	await process_frame
+	while Engine.get_process_frames() < 30:
+		await process_frame
 	quit()

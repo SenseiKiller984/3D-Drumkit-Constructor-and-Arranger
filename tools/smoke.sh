@@ -8,7 +8,8 @@ log="$(mktemp)"
 timeout 300 xvfb-run -a -s "-screen 0 1600x900x24" "$GODOT" --path . --audio-driver Dummy --resolution 1600x900 -- --smoke >"$log" 2>&1
 status=$?
 grep -vE "ALSA|^$" "$log" | grep -E "SMOKE|ERROR|SCRIPT" || true
-if [ $status -ne 0 ] || ! grep -q "SMOKE OK" "$log"; then
+# A script error aborts the section it happens in without failing a check.
+if [ $status -ne 0 ] || ! grep -q "SMOKE OK" "$log" || grep -q "SCRIPT ERROR" "$log"; then
   echo "smoke failed (exit $status)"; tail -20 "$log"; rm -f "$log"; exit 1
 fi
 rm -f "$log"

@@ -2,7 +2,9 @@ class_name StageView
 extends Node3D
 ## Lighting and surroundings. Floor mode: a neutral studio with a 10 cm / 1 m
 ## grid and a 1 m scale marker. Stage mode: a stage box (front edge toward -Z),
-## an optional riser, a dark hall and three spotlights.
+## an optional riser, a dark hall and three spotlights. In High detail the
+## stage has plank, carpet and cloth surfaces, and metal reflects a dark hall
+## instead of the daytime sky.
 
 const GRID_SHADER := """
 shader_type spatial;
@@ -50,6 +52,8 @@ var _shadows := {}
 var _mode := "floor"
 var _riser: MeshInstance3D
 var _riser_height := 0.0
+var _day_sky: ProceduralSkyMaterial
+var _hall_sky: ProceduralSkyMaterial
 
 
 func _init() -> void:
@@ -64,6 +68,13 @@ func _init() -> void:
 	sm.ground_horizon_color = Color(0.6, 0.59, 0.58)
 	sm.ground_bottom_color = Color(0.42, 0.41, 0.4)
 	sm.sun_angle_max = 30.0
+	_day_sky = sm
+	_hall_sky = ProceduralSkyMaterial.new()
+	_hall_sky.sky_top_color = Color(0.012, 0.012, 0.016)
+	_hall_sky.sky_horizon_color = Color(0.03, 0.028, 0.03)
+	_hall_sky.ground_horizon_color = Color(0.02, 0.02, 0.02)
+	_hall_sky.ground_bottom_color = Color(0.01, 0.01, 0.01)
+	_hall_sky.sun_angle_max = 0.0
 	sky.sky_material = sm
 	_env.sky = sky
 	_env.tonemap_mode = Environment.TONE_MAPPER_AGX
@@ -126,6 +137,7 @@ func apply(env: Dictionary) -> void:
 	for c in _stage_root.get_children():
 		c.free()
 	var stage_on := _mode == "stage"
+	_env.sky.sky_material = _hall_sky if stage_on and Detail.high() else _day_sky
 	_floor_mat.set_shader_parameter("show_grid", not stage_on)
 	_marker.visible = not stage_on
 	_sun.visible = not stage_on
@@ -170,9 +182,23 @@ func _build_riser(env: Dictionary) -> void:
 	var rw := float(r.get("width", 2.4))
 	var rd := float(r.get("depth", 2.4))
 	_riser_height = float(r.get("height", 0.4))
-	_riser = MeshKit.box(Vector3(rw, _riser_height, rd), Materials.plastic(Color(0.12, 0.12, 0.13), 0.9))
+	var colour := Color(0.12, 0.12, 0.13)
+	var mat: Material = Pbr.surface("carpet", colour) if Detail.high() else Materials.plastic(colour, 0.9)
+	_riser = MeshKit.box(Vector3(rw, _riser_height, rd), mat)
 	_riser.position = Vector3(float(r.get("x", 0.0)), KitWorld.riser_base(env) + _riser_height * 0.5, float(r.get("z", 0.0)))
 	_stage_root.add_child(_riser)
+	if Detail.high():
+		# Edging round the carpeted top, flush with it so nothing stands higher.
+		var trim := Materials.hardware("black")
+		var t := 0.02
+		for sz in [1.0, -1.0]:
+			var e := MeshKit.box(Vector3(rw + 2.0 * t, t, t), trim)
+			e.position = Vector3(0, _riser_height * 0.5 - t * 0.5, sz * (rd * 0.5 + t * 0.5))
+			_riser.add_child(e)
+		for sx in [1.0, -1.0]:
+			var e := MeshKit.box(Vector3(t, t, rd), trim)
+			e.position = Vector3(sx * (rw * 0.5 + t * 0.5), _riser_height * 0.5 - t * 0.5, 0)
+			_riser.add_child(e)
 
 
 ## Applies the Quality effect switches (AppSettings keys). Effects the renderer
@@ -233,17 +259,30 @@ func spots() -> Array[SpotLight3D]:
 	return _spots
 
 
+## Where the stage spotlights hang.
+func spot_positions() -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	for s in _spots:
+		out.append(s.position)
+	return out
+
+
 func _build_stage(env: Dictionary) -> void:
 	var st: Dictionary = env.get("stage", {})
 	var w := float(st.get("width", 8.0))
 	var d := float(st.get("depth", 6.0))
 	var h := float(st.get("height", 0.6))
-	# High detail materials are shared: change a copy.
-	var deck: StandardMaterial3D = Materials.drum("wood_dark", Color(0.3, 0.2, 0.12)).duplicate()
-	deck.albedo_color = Color(0.32, 0.25, 0.2)
-	deck.roughness = 0.55
-	deck.uv1_scale = Vector3(w * 3.0, d * 0.4, 1)
-	var cloth := Materials.plastic(Color(0.02, 0.02, 0.022), 0.95)
+	var deck: StandardMaterial3D
+	var cloth: StandardMaterial3D
+	if Detail.high():
+		deck = Pbr.surface("deck")
+		cloth = Pbr.surface("cloth")
+	else:
+		deck = Materials.drum("wood_dark", Color(0.3, 0.2, 0.12))
+		deck.albedo_color = Color(0.32, 0.25, 0.2)
+		deck.roughness = 0.55
+		deck.uv1_scale = Vector3(w * 3.0, d * 0.4, 1)
+		cloth = Materials.plastic(Color(0.02, 0.02, 0.022), 0.95)
 	var top := MeshKit.box(Vector3(w, 0.04, d), deck)
 	top.position = Vector3(0, h - 0.02, 0)
 	_stage_root.add_child(top)

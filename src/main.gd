@@ -21,6 +21,8 @@ var app_settings: AppSettings
 var view_container: SubViewportContainer
 var viewport: SubViewport
 var stage_view: StageView
+## High detail reflections around the kit.
+var reflection_rig: ReflectionRig
 var kit_view: KitView
 var camera_rig: CameraRig
 var toolbar: Toolbar
@@ -110,7 +112,25 @@ func _ready() -> void:
 	elif args.has("smoke"):
 		var runner: GDScript = load("res://tests/smoke/smoke_runner.gd")
 		var ok: bool = await runner.run(self)
-		get_tree().quit(0 if ok else 1)
+		await quit_app(0 if ok else 1)
+
+
+## Frames a script run lets pass before it quits (see quit_app).
+const SETTLE_FRAMES := 30
+
+
+## Quits from a script run (screenshot, smoke). With a reflection probe in
+## the scene, shutting the engine down in its first frames can leave the
+## process hanging, so the probe is released and the app runs at least
+## SETTLE_FRAMES frames before it quits. Closing the window is not affected.
+func quit_app(code: int) -> void:
+	if reflection_rig != null:
+		reflection_rig.queue_free()
+		reflection_rig = null
+	await get_tree().process_frame
+	while Engine.get_process_frames() < SETTLE_FRAMES:
+		await get_tree().process_frame
+	get_tree().quit(code)
 
 
 ## Smoke and screenshot runs never read or write the user's settings file.
@@ -135,6 +155,19 @@ func _on_setting_changed(key: String) -> void:
 ## Applies the effect switches to the 3D view.
 func apply_effects() -> void:
 	stage_view.apply_effects(app_settings.effects(), RenderingServer.get_current_rendering_method(), viewport)
+	_sync_reflections()
+
+
+## Reflections are a High detail feature; Live reflections re-render them every frame.
+func _sync_reflections() -> void:
+	reflection_rig.set_enabled(Detail.high())
+	reflection_rig.set_live(Detail.high() and stage_view.live_reflections)
+
+
+## Shows the kit's surroundings: floor or stage, and what metal reflects there.
+func _apply_environment() -> void:
+	stage_view.apply(store.doc["environment"])
+	reflection_rig.set_surroundings(stage_view.mode(), stage_view.spot_positions())
 
 
 var _detail_requests := 0
@@ -156,7 +189,9 @@ func set_detail(level: String) -> void:
 		SurfaceMaps.generate_all()
 	Detail.set_level(level)
 	kit_view.rebuild_all()
-	stage_view.apply(store.doc["environment"])
+	_apply_environment()
+	_sync_reflections()
+	reflection_rig.request_refresh()
 	status_bar.show_activity("")
 
 
@@ -235,6 +270,8 @@ func _build_view(area: Control) -> void:
 	view_container.add_child(viewport)
 	stage_view = StageView.new()
 	viewport.add_child(stage_view)
+	reflection_rig = ReflectionRig.new()
+	viewport.add_child(reflection_rig)
 	kit_view = KitView.new()
 	kit_view.name = "KitView"
 	viewport.add_child(kit_view)
@@ -319,7 +356,9 @@ func _on_file_action(action: String) -> void:
 
 func _on_store_changed(reason: String) -> void:
 	if reason in ["settings", "load", "undo", "redo"]:
-		stage_view.apply(store.doc["environment"])
+		_apply_environment()
+	reflection_rig.fit(kit_view.items_box())
+	reflection_rig.request_refresh()
 	var kept := PackedStringArray()
 	var sel := selection
 	for id in sel:
@@ -548,9 +587,12 @@ func _drop(at: Vector2, data: Variant) -> void:
 func _screenshot(path: String) -> void:
 	for i in 2:
 		await get_tree().process_frame
+	# High detail reflections take a few frames to capture.
+	while Detail.high() and Engine.get_process_frames() < SETTLE_FRAMES:
+		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	var img := get_viewport().get_texture().get_image()
 	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
 	var err := img.save_png(path)
 	print("screenshot saved: %s (%s)" % [path, error_string(err)])
-	get_tree().quit(0 if err == OK else 1)
+	await quit_app(0 if err == OK else 1)

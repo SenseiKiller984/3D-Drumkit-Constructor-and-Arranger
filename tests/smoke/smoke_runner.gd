@@ -395,6 +395,21 @@ static func _quality(main: Node) -> void:
 	check(_point_on(main, kick) != null, "an edited High piece can be picked at once")
 	store.undo()
 	check(JSON.stringify(store.doc) == doc_json, "undo restores the kick")
+	var rig: ReflectionRig = main.reflection_rig
+	check(rig.probe.visible, "reflections on in High detail")
+	check(rig.panel_count() == 4, "studio light panels for reflections on the floor")
+	store.set_setting("environment.mode", "stage")
+	await frames(main, 2)
+	check(rig.panel_count() == main.stage_view.spot_positions().size(), "a glare disc per stage spot")
+	var shot: Image = await main.capture_view(1)
+	var lum := 0.0
+	for y in range(0, shot.get_height(), 16):
+		for x in range(0, shot.get_width(), 16):
+			lum += shot.get_pixel(x, y).get_luminance()
+	check(lum / (ceili(shot.get_height() / 16.0) * ceili(shot.get_width() / 16.0)) > 0.02, "High detail stage view is not black")
+	store.undo()
+	await frames(main, 1)
+	check(main.stage_view.mode() == "floor" and rig.panel_count() == 4, "back on the floor with its panels")
 	for i in AppSettings.EFFECTS.size():
 		menu.choose(SettingsMenu.EFFECT_ID0 + i)
 		await frames(main, 1)
@@ -409,5 +424,6 @@ static func _quality(main: Node) -> void:
 	menu.choose(SettingsMenu.ID_NORMAL)
 	await frames(main, 2)
 	check(not Detail.high(), "back to Normal")
+	check(not main.reflection_rig.probe.visible, "no reflection probe in Normal")
 	var now_exists := FileAccess.file_exists(settings_path)
 	check(now_exists == existed and (not existed or FileAccess.get_modified_time(settings_path) == stamp), "the run never wrote the user's settings file")
