@@ -246,7 +246,8 @@ Per piece, on top of that:
   | Raw | none | visible | matte patina |
   | Dark | — | heavy | dark patina |
 
-  Highlights streak around the cymbal along the grooves (anisotropic shine).
+  Highlights stretch across the grooves, from bell to edge, like the bright
+  spokes on a real lathed cymbal (anisotropic shine).
   Groove spacing is the same in millimetres on every size.
 - **Seat:** felts above and below, plastic sleeve, metal cup washer, and a wing
   nut on a threaded post.
