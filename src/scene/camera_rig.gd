@@ -26,6 +26,8 @@ func _init() -> void:
 	_cam.name = "Camera"
 	_cam.near = 0.02
 	_cam.far = 200.0
+	# Surroundings only reflections see.
+	_cam.set_cull_mask_value(ReflectionRig.PROBE_LAYER, false)
 	add_child(_cam)
 	_apply()
 

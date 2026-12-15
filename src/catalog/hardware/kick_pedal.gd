@@ -6,6 +6,7 @@ extends PartType
 
 const FOOTBOARD := Vector3(0, 0.04, 0.17)
 const SHAFT_START := Vector3(0, 0.1, 0.04)
+const AXLE := Vector3(0, 0.13, 0.03)  # the beater axle's centre
 
 
 func _init() -> void:
@@ -53,6 +54,14 @@ func build(p: Dictionary) -> Node3D:
 		root.add_child(slave)
 		var hw := Materials.hardware(finish)
 		var end := slave_frame(p) * SHAFT_START
+		if Detail.high():
+			root.add_child(PedalKit.drive_shaft(SHAFT_START, end, finish))
+			# A drop arm from the main pedal's axle down to the shaft's joint.
+			var arm := MeshKit.box(Vector3(0.012, 0.036, 0.01), hw)
+			arm.transform = Socket.frame((AXLE + SHAFT_START) * 0.5, AXLE - SHAFT_START)
+			arm.name = "DropArm"
+			root.add_child(arm)
+			return root
 		root.add_child(MeshKit.tube(SHAFT_START, end, 0.007, hw, 10))
 		for joint in [SHAFT_START, end]:
 			var u := MeshKit.sphere(0.012, hw, 10)
@@ -62,6 +71,8 @@ func build(p: Dictionary) -> Node3D:
 
 
 func _pedal(p: Dictionary, finish: String, primary: bool) -> Node3D:
+	if Detail.high():
+		return _high_pedal(p, finish, primary)
 	var root := Node3D.new()
 	var hw := Materials.hardware(finish)
 	var dark := Materials.hardware("black")
@@ -93,6 +104,60 @@ func _pedal(p: Dictionary, finish: String, primary: bool) -> Node3D:
 	var head := MeshKit.cylinder(0.025, 0.04, Materials.plastic(colours.get(p.get("beater", "felt"), Color.WHITE), 0.85), 16)
 	head.transform = Transform3D(Basis(Vector3.RIGHT, PI * 0.5), head_pos + Vector3(0, 0, 0.02))
 	root.add_child(head)
+	return root
+
+
+## High detail pedal: the same frame as Normal, with a grip footboard on a
+## heel hinge, the drive per `drive` to the axle's right side, a coil spring
+## outboard of the left post, bearings, and (main pedal) the beater, a hoop
+## clamp with a T-screw and spurs.
+func _high_pedal(p: Dictionary, finish: String, primary: bool) -> Node3D:
+	var root := Node3D.new()
+	var hw := Materials.hardware(finish)
+	var dark := Materials.hardware("black")
+	var base := MeshKit.box(Vector3(0.1, 0.008, 0.3), dark)
+	base.position = Vector3(0, 0.004, 0.13)
+	root.add_child(base)
+	var heel := MeshKit.box(Vector3(0.075, 0.01, 0.05), dark)
+	heel.position = Vector3(0, 0.013, 0.27)
+	root.add_child(heel)
+	root.add_child(PedalKit.heel_hinge(Vector3(0, 0.022, 0.272), 0.07, finish))
+	var board_xf := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(18)), Vector3(0, 0.055, 0.17))
+	root.add_child(PedalKit.footboard(board_xf, Vector2(0.085, 0.22), finish))
+	for sx in [-1.0, 1.0]:
+		root.add_child(MeshKit.tube(Vector3(sx * 0.05, 0.008, 0.03), Vector3(sx * 0.05, 0.14, 0.03), 0.008, dark, 10))
+		var bearing := MeshKit.tube(Vector3(sx * 0.043, 0.13, 0.03), Vector3(sx * 0.057, 0.13, 0.03), 0.011, hw, 20)
+		bearing.name = "Bearing"
+		root.add_child(bearing)
+	root.add_child(MeshKit.tube(Vector3(-0.055, 0.13, 0.03), Vector3(0.055, 0.13, 0.03), 0.006, hw, 10))
+	var toe := board_xf * Vector3(0.035, 0.004, -0.095)
+	root.add_child(PedalKit.drive(p.get("drive", "chain"), toe, Vector3(0.035, 0.13, 0.03), finish))
+	# Spring outboard of the left post: from a bracket on the base up to a crank on the axle.
+	var bracket := MeshKit.box(Vector3(0.022, 0.008, 0.016), dark)
+	bracket.position = Vector3(-0.06, 0.012, 0.03)
+	root.add_child(bracket)
+	var crank := MeshKit.box(Vector3(0.014, 0.016, 0.01), hw)
+	crank.position = Vector3(-0.063, 0.127, 0.03)
+	root.add_child(crank)
+	root.add_child(PedalKit.spring(Vector3(-0.064, 0.016, 0.03), Vector3(-0.064, 0.12, 0.03), finish))
+	if not primary:
+		return root
+	root.add_child(PedalKit.beater(Vector3(0, 0.13, 0.03), Vector3(0, 0.33, -0.005), p.get("beater", "felt"), finish))
+	# Hoop clamp under the front of the frame, tightened by a T-screw.
+	var jaw := MeshKit.box(Vector3(0.05, 0.012, 0.02), dark)
+	jaw.position = Vector3(0, 0.014, -0.01)
+	root.add_child(jaw)
+	var screw := Node3D.new()
+	screw.name = "HoopClampScrew"
+	screw.add_child(StandKit.t_bolt(finish, Vector3(0.03, 0.008, -0.01), Vector3.UP))
+	root.add_child(Detail.tag(screw, "hoop_clamp_screw"))
+	# Spurs at the front corners, screwed down to grip the floor.
+	for sx in [-1.0, 1.0]:
+		var spur := Node3D.new()
+		spur.name = "Spur"
+		spur.add_child(MeshKit.tube(Vector3(sx * 0.047, 0.009, 0.006), Vector3(sx * 0.047, 0.009, -0.014), 0.0045, dark, 14))
+		spur.add_child(MeshKit.tube(Vector3(sx * 0.047, 0.009, -0.014), Vector3(sx * 0.047, 0.009, -0.018), 0.0055, hw, 14))
+		root.add_child(Detail.tag(spur, "spur"))
 	return root
 
 

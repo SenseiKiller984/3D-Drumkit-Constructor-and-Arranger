@@ -39,6 +39,9 @@ func build(p: Dictionary) -> Node3D:
 	# Clutch: felts and nuts clamping the top cymbal.
 	var cap := CymbalMesh.top_y(CymbalMesh.profile("hihat", p["size"], p["top_weight"]))
 	var hw := Materials.hardware("chrome")
+	if Detail.high():
+		_high_clutch(root, y, cap, hw)
+		return root
 	var felt_low := MeshKit.cylinder(0.016, 0.006, Materials.felt(), 16)
 	felt_low.position = Vector3(0, y - 0.003, 0)
 	root.add_child(felt_low)
@@ -49,6 +52,34 @@ func build(p: Dictionary) -> Node3D:
 	clutch.position = Vector3(0, y + cap + 0.021, 0)
 	root.add_child(clutch)
 	return root
+
+
+## High detail: the clutch's threaded rod with a lock nut and felt under the
+## top cymbal and a felt and lock nut over it, the clutch body with its wing
+## screw, and a felt on the stand's cup under the bottom cymbal.
+func _high_clutch(root: Node3D, y: float, cap: float, hw: Material) -> void:
+	root.add_child(MeshKit.along(MeshKit.rod_mesh(cap + 0.022, 0.003, 10), Vector3(0, y - 0.01, 0), Vector3(0, y + cap + 0.012, 0), Pbr.threaded("chrome")))
+	root.add_child(CymbalMesh.felt(y - 0.006, y, 0.016))
+	root.add_child(CymbalMesh.felt(y + cap, y + cap + 0.006, 0.016))
+	for at in [y - 0.008, y + cap + 0.008]:
+		var nut := MeshKit.cylinder(0.0075, 0.004, hw, 6)
+		nut.position = Vector3(0, at, 0)
+		nut.name = "LockNut"
+		root.add_child(Detail.tiny(Detail.tag(nut, "lock_nut")))
+	var clutch := Node3D.new()
+	clutch.name = "Clutch"
+	var body := MeshKit.cylinder(0.011, 0.026, hw, 20)
+	body.position = Vector3(0, y + cap + 0.023, 0)
+	clutch.add_child(body)
+	var screw_y := y + cap + 0.028
+	clutch.add_child(MeshKit.tube(Vector3(0.011, screw_y, 0), Vector3(0.02, screw_y, 0), 0.0028, hw, 10))
+	var wing := MeshKit.box(Vector3(0.003, 0.011, 0.018), hw)
+	wing.position = Vector3(0.0215, screw_y, 0)
+	clutch.add_child(wing)
+	root.add_child(Detail.tag(clutch, "clutch"))
+	var cup := CymbalMesh.felt(-0.005, 0.0, 0.024)
+	Detail.tag(cup, "cup_felt")
+	root.add_child(cup)
 
 
 func strike_points(p: Dictionary) -> Array[Dictionary]:

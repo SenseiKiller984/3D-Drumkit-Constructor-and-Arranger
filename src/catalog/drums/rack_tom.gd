@@ -45,6 +45,10 @@ func build(p: Dictionary) -> Node3D:
 	opts["single"] = p.get("single_headed", false)
 	root.add_child(DrumShell.build(p["diameter"], p["depth"], opts))
 	var hw := Materials.hardware(p.get("hardware", "chrome"))
+	if Detail.high():
+		_high_bracket(root, r, hw)
+		add_rod(root, rod_end(p), 0.03, hw)
+		return root
 	var bracket := MeshKit.box(Vector3(0.045, 0.06, 0.02), hw)
 	bracket.position = Vector3(0, 0, -(r + 0.012))
 	root.add_child(bracket)
@@ -64,6 +68,32 @@ static func add_rod(root: Node3D, end: Vector3, receiver_half: float, hw: Materi
 	var lock := MeshKit.cylinder(0.014, 0.012, hw, 14)
 	lock.position = top - Vector3(0, receiver_half + 0.008, 0)
 	root.add_child(lock)
+	if Detail.high():
+		Detail.tag(lock, "memory_lock")
+		var key := MeshKit.box(Vector3(0.006, 0.006, 0.006), hw)  # the lock's key bolt
+		key.position = lock.position + Vector3(0, 0, -0.017)
+		root.add_child(key)
+
+
+## High detail bracket: a plate on a gasket, a cast body and neck, and the
+## receiver with a T-handle screw.
+func _high_bracket(root: Node3D, r: float, hw: Material) -> void:
+	var plate := MeshKit.box(Vector3(0.05, 0.07, 0.004), hw)
+	plate.position = Vector3(0, 0, -(r + 0.0005))
+	root.add_child(plate)
+	var gasket := MeshKit.box(Vector3(0.054, 0.074, 0.0008), Materials.rubber())
+	gasket.position = Vector3(0, 0, -(r - 0.0011))
+	root.add_child(gasket)
+	var body := MeshKit.box(Vector3(0.036, 0.05, 0.016), hw)
+	body.position = Vector3(0, 0, -(r + 0.0105))
+	root.add_child(body)
+	root.add_child(MeshKit.tube(Vector3(0, 0, -(r + 0.018)), Vector3(0, 0, -(r + 0.03)), 0.008, hw, 12))
+	var receiver := MeshKit.cylinder(0.011, 0.06, hw, 20)
+	receiver.position = Vector3(0, 0, -(r + 0.03))
+	root.add_child(receiver)
+	var stem_end := Vector3(0, 0.015, -(r + 0.052))
+	root.add_child(MeshKit.tube(Vector3(0, 0.015, -(r + 0.04)), stem_end, 0.0028, hw, 10))
+	root.add_child(MeshKit.tube(stem_end + Vector3(-0.012, 0, 0), stem_end + Vector3(0.012, 0, 0), 0.0025, hw, 10))
 
 
 func strike_points(p: Dictionary) -> Array[Dictionary]:

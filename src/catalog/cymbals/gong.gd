@@ -60,14 +60,54 @@ func build(p: Dictionary) -> Node3D:
 	root.name = "Gong"
 	var r := _r(p)
 	var mat := Materials.cymbal(p.get("finish", "traditional"))
+	if Detail.high():
+		mat = Pbr.gong(p.get("finish", "traditional"))
 	var plate := MeshKit.lathe_instance(_profile(p), mat, 64)
 	plate.transform = Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3.ZERO)  # lathe +Y -> +Z
 	root.add_child(plate)
+	if Detail.high():
+		_high_parts(root, p, r, mat)
+		return root
 	var cord := Materials.plastic(Color(0.28, 0.12, 0.08), 0.8)
 	for sx in [-1.0, 1.0]:
 		var hole := Vector3(sx * r * 0.12, r * 0.94, 0)
 		root.add_child(MeshKit.tube(hole, Vector3(sx * 0.01, r + HANG_GAP, 0), 0.0025, cord, 6))
 	return root
+
+
+## Height of the gong's face at radius rr (lathe y; +Z once hung).
+func _face_y(p: Dictionary, rr: float) -> float:
+	if p["kind"] == "tam_tam":
+		return THICK + _r(p) * 0.04 * cos(clampf(rr / (_r(p) - THICK), 0.0, 1.0) * PI / 2.0)
+	return THICK
+
+
+## High detail: a raised centre boss, and cords from two holes up over the
+## stand's bar, looped round it beside the stand's hooks.
+func _high_parts(root: Node3D, p: Dictionary, r: float, mat: Material) -> void:
+	var to_face := Basis(Vector3.RIGHT, PI / 2.0)
+	var rb := r * 0.12
+	var bh := minf(0.012, r * 0.03)
+	var boss_p := PackedVector2Array()
+	for i in 13:
+		var rr := rb * float(i) / 12.0
+		boss_p.append(Vector2(rr, _face_y(p, rr) + bh * 0.5 * (1.0 + cos(PI * float(i) / 12.0))))
+	var boss := MeshKit.lathe_instance(boss_p, mat, 48)
+	boss.transform = Transform3D(to_face, Vector3.ZERO)
+	boss.name = "Boss"
+	root.add_child(Detail.tag(boss, "gong_boss"))
+	var cord := Materials.plastic(Color(0.28, 0.12, 0.08), 0.8)
+	var bar := r + HANG_GAP  # the stand's bar centre, where Normal's cords end
+	var loop_r := GongStand.POST_R + 0.002
+	for sx in [-1.0, 1.0]:
+		var c := Node3D.new()
+		c.name = "Cord"
+		var hole := Vector3(sx * r * 0.12, r * 0.94, 0)
+		c.add_child(MeshKit.tube(hole, Vector3(sx * 0.03, bar - loop_r, 0), 0.002, cord, 8))
+		var loop := MeshKit.ring(loop_r, 0.002, cord, 20)
+		loop.transform = Transform3D(Basis(Vector3.BACK, PI / 2.0), Vector3(sx * 0.03, bar, 0))  # round the bar (along X)
+		c.add_child(loop)
+		root.add_child(Detail.tag(c, "gong_cord"))
 
 
 func strike_points(p: Dictionary) -> Array[Dictionary]:

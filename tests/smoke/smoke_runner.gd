@@ -5,6 +5,23 @@ class_name SmokeRunner
 static var _failures: PackedStringArray = []
 
 
+## Collects engine and script errors while a section runs.
+class ErrorCatcher:
+	extends Logger
+	var errors: PackedStringArray = []
+	var mutex := Mutex.new()
+
+	func _log_error(function: String, file: String, line: int, code: String, rationale: String, _editor_notify: bool, error_type: int, _script_backtrace: Array[ScriptBacktrace]) -> void:
+		if error_type == ERROR_TYPE_WARNING:
+			return
+		mutex.lock()
+		errors.append("%s (%s:%d %s)" % [rationale if rationale != "" else code, file.get_file(), line, function])
+		mutex.unlock()
+
+	func _log_message(_message: String, _error: bool) -> void:
+		pass
+
+
 static func check(ok: bool, what: String) -> void:
 	if not ok:
 		_failures.append(what)
@@ -45,6 +62,7 @@ static func run(main: Node) -> bool:
 	await _hands_on(main)
 	await _warnings(main)
 	await _measure_and_lists(main)
+	await _quality(main)
 	if _failures.is_empty():
 		print("SMOKE OK")
 		return true
@@ -347,3 +365,127 @@ static func _measure_and_lists(main: Node) -> void:
 	check(img != null and img.get_size() == size * 2, "screenshot is twice the view (%s vs %s)" % [str(img.get_size() if img != null else Vector2i.ZERO), str(size)])
 	await frames(main, 1)
 	check(main.viewport.size == size, "the view returns to its size")
+
+
+## Settings ▸ Quality: switching detail keeps the kit, undo and selection;
+## every effect switch can be turned on and off; nothing is saved by the run.
+static func _quality(main: Node) -> void:
+	var settings_path := ProjectSettings.globalize_path(AppSettings.PATH)
+	var existed := FileAccess.file_exists(settings_path)
+	var stamp := FileAccess.get_modified_time(settings_path) if existed else 0
+	var tb: Toolbar = main.toolbar
+	var menu: SettingsMenu = tb.settings_menu
+	check(menu != null and menu.is_inside_tree() and menu.text == "Settings", "Settings menu on the toolbar")
+	var vpm := tb.view_menu.get_popup()
+	var lighting := false
+	for i in vpm.item_count:
+		lighting = lighting or vpm.get_item_text(i).to_lower().contains("lighting")
+	check(not lighting, "View menu no longer has the lighting item")
+	var store: KitStore = main.store
+	var kick := _first(store, "kick_drum")
+	main.select(PackedStringArray([kick]))
+	await frames(main, 1)
+	var doc_json := JSON.stringify(store.doc)
+	var undo := store._undo.size()
+	var built: int = main.kit_view.rebuild_count
+	# Changing your mind before the first switch is done ends where you left it.
+	SurfaceMaps.clear_cache()
+	menu.choose(SettingsMenu.ID_HIGH)
+	menu.choose(SettingsMenu.ID_NORMAL)
+	await frames(main, 4)
+	check(not Detail.high(), "High then Normal at once ends in Normal")
+	built = main.kit_view.rebuild_count
+	var activity: Label = main.status_bar.activity_label
+	menu.choose(SettingsMenu.ID_HIGH)
+	check(activity.visible and activity.text == "Preparing high detail…", "the status bar says High detail is being prepared")
+	await frames(main, 4)
+	check(not activity.visible, "the message goes once High detail is ready")
+	check(SurfaceMaps.is_ready(), "texture maps made")
+	check(Detail.high(), "High detail on")
+	check(main.kit_view.rebuild_count - built == store.doc["items"].size(), "every piece rebuilt for High detail")
+	check(JSON.stringify(store.doc) == doc_json, "switching leaves the kit unchanged")
+	check(store._undo.size() == undo, "switching leaves undo history unchanged")
+	check(main.selection == PackedStringArray([kick]), "switching keeps the selection")
+	check(_point_on(main, kick) != null, "a High piece can be picked after the switch")
+	store.update_params(kick, {"depth": 16})
+	check(main.kit_view.picks_pending() > 0, "an edited High piece waits for its picking shapes")
+	check(_point_on(main, kick) != null, "an edited High piece can be picked at once")
+	store.undo()
+	check(JSON.stringify(store.doc) == doc_json, "undo restores the kick")
+	var rig: ReflectionRig = main.reflection_rig
+	check(rig.probe.visible, "reflections on in High detail")
+	check(rig.panel_count() == 4, "studio light panels for reflections on the floor")
+	store.set_setting("environment.mode", "stage")
+	await frames(main, 2)
+	check(rig.panel_count() == main.stage_view.spot_positions().size(), "a glare disc per stage spot")
+	var shot: Image = await main.capture_view(1)
+	check(_mean_luminance(shot) > 0.02, "High detail stage view is not black")
+	store.undo()
+	await frames(main, 1)
+	check(main.stage_view.mode() == "floor" and rig.panel_count() == 4, "back on the floor with its panels")
+	# choose() applies each switch at once. No frame is drawn between them:
+	# under software rendering each heavy effect made those frames cost several
+	# seconds, and _high_all_effects draws every effect on, catching errors.
+	for i in AppSettings.EFFECTS.size():
+		menu.choose(SettingsMenu.EFFECT_ID0 + i)
+	for k in AppSettings.EFFECTS:
+		if QualityRules.unavailable_reason(k, menu.renderer, "high") == "":
+			check(main.app_settings.get_value(k) != AppSettings.DEFAULTS[k], "effect switch toggles: " + k)
+	for i in AppSettings.EFFECTS.size():
+		menu.choose(SettingsMenu.EFFECT_ID0 + i)
+	await frames(main, 2)
+	for k in AppSettings.EFFECTS:
+		check(main.app_settings.get_value(k) == AppSettings.DEFAULTS[k], "effect switch back: " + k)
+	await _high_all_effects(main)
+	menu.choose(SettingsMenu.ID_NORMAL)
+	await frames(main, 2)
+	check(not Detail.high(), "back to Normal")
+	check(not main.reflection_rig.probe.visible, "no reflection probe in Normal")
+	var now_exists := FileAccess.file_exists(settings_path)
+	check(now_exists == existed and (not existed or FileAccess.get_modified_time(settings_path) == stamp), "the run never wrote the user's settings file")
+
+
+## High detail with every effect switch on, as `--effects=all` gives: the floor
+## and the stage render at twice the view size, are not black, and nothing logs
+## an engine error. The switches go back as they were afterwards.
+static func _high_all_effects(main: Node) -> void:
+	var catcher := ErrorCatcher.new()
+	OS.add_logger(catcher)
+	var store: KitStore = main.store
+	var was := PackedStringArray()
+	for k in AppSettings.EFFECTS:
+		if main.app_settings.get_value(k):
+			was.append(k)
+	main.app_settings.apply_args({"effects": "all"})
+	main.apply_effects()
+	await frames(main, 2)
+	check(Detail.high(), "still in High detail for the all-effects check")
+	for mode in ["floor", "stage"]:
+		if mode == "stage":
+			store.set_setting("environment.mode", "stage")
+			await frames(main, 2)
+		var want: Vector2i = main.viewport.size * 2
+		var shot: Image = await main.capture_view(2)
+		check(shot != null and shot.get_size() == want, "High detail, all effects: %s view captured at twice the size" % mode)
+		check(shot != null and _mean_luminance(shot) > 0.02, "High detail, all effects: %s view is not black" % mode)
+	store.undo()
+	await frames(main, 1)
+	check(main.stage_view.mode() == "floor", "back on the floor after the all-effects check")
+	main.app_settings.apply_args({"effects": ",".join(was)})
+	main.apply_effects()
+	await frames(main, 1)
+	OS.remove_logger(catcher)
+	check(catcher.errors.is_empty(), "no engine errors in High detail with every effect on: " + "; ".join(catcher.errors))
+	for k in AppSettings.EFFECTS:
+		check(main.app_settings.get_value(k) == was.has(k), "effect switch restored after the all-effects check: " + k)
+
+
+## Average brightness of an image, sampled every 16 pixels.
+static func _mean_luminance(img: Image) -> float:
+	var lum := 0.0
+	var n := 0
+	for y in range(0, img.get_height(), 16):
+		for x in range(0, img.get_width(), 16):
+			lum += img.get_pixel(x, y).get_luminance()
+			n += 1
+	return lum / maxi(n, 1)

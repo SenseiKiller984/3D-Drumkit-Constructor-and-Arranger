@@ -42,10 +42,21 @@ func build(p: Dictionary) -> Node3D:
 	var hw := Materials.hardware(finish)
 	var h := Units.to_m(p["height"], "cm")
 	HardwareCommon.base_and_tubes(root, p, BASE_CM, h - 0.07, 2)
-	var joint := MeshKit.sphere(0.018, hw, 12)
-	joint.position = Vector3(0, h - 0.065, 0)
-	root.add_child(joint)
-	root.add_child(StandKit.wing_bolt(finish, Vector3(0.018, h - 0.065, 0), Vector3(1, 0, 0)))
+	if Detail.high():
+		# The basket tilts on a ratchet: two toothed halves across X.
+		for sx in [-1.0, 1.0]:
+			var half := MeshKit.lathe_instance(PackedVector2Array([Vector2(0, 0.012), Vector2(0.0165, 0.012), Vector2(0.018, 0.0105),
+				Vector2(0.018, 0.0012), Vector2(0, 0.0012)]), hw, 40)
+			half.transform = Socket.frame(Vector3(0, h - 0.065, 0), Vector3(sx, 0, 0))
+			root.add_child(half)
+		var teeth := StandKit.ratchet_teeth(0.018, hw, 24)
+		teeth.transform = Socket.frame(Vector3(0, h - 0.065, 0), Vector3.RIGHT)
+		root.add_child(teeth)
+	else:
+		var joint := MeshKit.sphere(0.018, hw, 12)
+		joint.position = Vector3(0, h - 0.065, 0)
+		root.add_child(joint)
+	root.add_child(StandKit.wing_bolt(finish, Vector3(0.012 if Detail.high() else 0.018, h - 0.065, 0), Vector3(1, 0, 0)))
 	# Basket, built in its own tilted frame: hub below, three arms up to the hoop plane.
 	var basket := Node3D.new()
 	basket.transform = Socket.frame(Vector3(0, h, 0), _axis(p))
@@ -60,10 +71,41 @@ func build(p: Dictionary) -> Node3D:
 		var tip := dir * rb + Vector3(0, -0.012, 0)
 		basket.add_child(MeshKit.tube(hub, bend, 0.006, hw, 8))
 		basket.add_child(MeshKit.tube(bend, tip, 0.006, hw, 8))
+		if Detail.high():
+			basket.add_child(_cradle(tip))
+			continue
 		var cup := MeshKit.cylinder(0.009, 0.014, Materials.rubber(), 10)
 		cup.position = tip + Vector3(0, 0.005, 0)
 		basket.add_child(cup)
+	if Detail.high():
+		# The basket hub and the knob that opens and closes the arms.
+		var hub_body := MeshKit.lathe_instance(PackedVector2Array([Vector2(0, 0.012), Vector2(0.011, 0.012), Vector2(0.013, 0.008),
+			Vector2(0.013, -0.008), Vector2(0.011, -0.012), Vector2(0, -0.012)]), hw, 32)
+		hub_body.position = hub
+		basket.add_child(hub_body)
+		var knob := Node3D.new()
+		knob.name = "BasketKnob"
+		var body := MeshKit.cylinder(0.0145, 0.012, hw, 40)
+		body.position = hub + Vector3(0, -0.019, 0)
+		knob.add_child(body)
+		for k in 16:
+			var a := TAU * k / 16.0
+			var ridge := MeshKit.box(Vector3(0.0018, 0.012, 0.0018), hw)
+			ridge.position = hub + Vector3(sin(a) * 0.0145, -0.019, cos(a) * 0.0145)
+			knob.add_child(Detail.tiny(ridge))
+		basket.add_child(Detail.tag(knob, "basket_knob"))
 	return root
+
+
+## A rubber cradle on a basket arm's tip: a boot with a raised lip the
+## drum's bottom hoop sits against.
+func _cradle(tip: Vector3) -> Node3D:
+	var c := MeshKit.lathe_instance(PackedVector2Array([Vector2(0, 0.0125), Vector2(0.0045, 0.0125), Vector2(0.0058, 0.0145),
+		Vector2(0.0078, 0.016), Vector2(0.0092, 0.0148), Vector2(0.0095, 0.012), Vector2(0.0095, 0.0025), Vector2(0.0088, 0.0),
+		Vector2(0, 0.0)]), Materials.rubber(), 28)
+	c.position = tip + Vector3(0, -0.002, 0)
+	c.name = "Cradle"
+	return Detail.tag(c, "cradle_tip")
 
 
 func collision_shapes(p: Dictionary) -> Array[Dictionary]:

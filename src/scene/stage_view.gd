@@ -2,7 +2,9 @@ class_name StageView
 extends Node3D
 ## Lighting and surroundings. Floor mode: a neutral studio with a 10 cm / 1 m
 ## grid and a 1 m scale marker. Stage mode: a stage box (front edge toward -Z),
-## an optional riser, a dark hall and three spotlights.
+## an optional riser, a dark hall and three spotlights. In High detail the
+## stage has plank, carpet and cloth surfaces, and metal reflects a dark hall
+## instead of the daytime sky.
 
 const GRID_SHADER := """
 shader_type spatial;
@@ -44,10 +46,14 @@ var _floor_mat: ShaderMaterial
 var _marker: Node3D
 var _stage_root: Node3D
 var _spots: Array[SpotLight3D] = []
-var _high := true
+## Set by apply_effects for the reflection rig: re-render reflections every frame.
+var live_reflections := false
+var _shadows := {}
 var _mode := "floor"
 var _riser: MeshInstance3D
 var _riser_height := 0.0
+var _day_sky: ProceduralSkyMaterial
+var _hall_sky: ProceduralSkyMaterial
 
 
 func _init() -> void:
@@ -62,6 +68,13 @@ func _init() -> void:
 	sm.ground_horizon_color = Color(0.6, 0.59, 0.58)
 	sm.ground_bottom_color = Color(0.42, 0.41, 0.4)
 	sm.sun_angle_max = 30.0
+	_day_sky = sm
+	_hall_sky = ProceduralSkyMaterial.new()
+	_hall_sky.sky_top_color = Color(0.012, 0.012, 0.016)
+	_hall_sky.sky_horizon_color = Color(0.03, 0.028, 0.03)
+	_hall_sky.ground_horizon_color = Color(0.02, 0.02, 0.02)
+	_hall_sky.ground_bottom_color = Color(0.01, 0.01, 0.01)
+	_hall_sky.sun_angle_max = 0.0
 	sky.sky_material = sm
 	_env.sky = sky
 	_env.tonemap_mode = Environment.TONE_MAPPER_AGX
@@ -112,7 +125,7 @@ func _init() -> void:
 		s.visible = false
 		add_child(s)
 		_spots.append(s)
-	set_quality(true)
+	apply_effects(AppSettings.DEFAULTS, "forward_plus")
 
 
 func mode() -> String:
@@ -124,6 +137,7 @@ func apply(env: Dictionary) -> void:
 	for c in _stage_root.get_children():
 		c.free()
 	var stage_on := _mode == "stage"
+	_env.sky.sky_material = _hall_sky if stage_on and Detail.high() else _day_sky
 	_floor_mat.set_shader_parameter("show_grid", not stage_on)
 	_marker.visible = not stage_on
 	_sun.visible = not stage_on
@@ -168,24 +182,89 @@ func _build_riser(env: Dictionary) -> void:
 	var rw := float(r.get("width", 2.4))
 	var rd := float(r.get("depth", 2.4))
 	_riser_height = float(r.get("height", 0.4))
-	_riser = MeshKit.box(Vector3(rw, _riser_height, rd), Materials.plastic(Color(0.12, 0.12, 0.13), 0.9))
+	var colour := Color(0.12, 0.12, 0.13)
+	var mat: Material = Pbr.surface("carpet", colour) if Detail.high() else Materials.plastic(colour, 0.9)
+	_riser = MeshKit.box(Vector3(rw, _riser_height, rd), mat)
 	_riser.position = Vector3(float(r.get("x", 0.0)), KitWorld.riser_base(env) + _riser_height * 0.5, float(r.get("z", 0.0)))
 	_stage_root.add_child(_riser)
+	if Detail.high():
+		# Edging round the carpeted top, flush with it so nothing stands higher.
+		var trim := Materials.hardware("black")
+		var t := 0.02
+		for sz in [1.0, -1.0]:
+			var e := MeshKit.box(Vector3(rw + 2.0 * t, t, t), trim)
+			e.position = Vector3(0, _riser_height * 0.5 - t * 0.5, sz * (rd * 0.5 + t * 0.5))
+			_riser.add_child(e)
+		for sx in [1.0, -1.0]:
+			var e := MeshKit.box(Vector3(t, t, rd), trim)
+			e.position = Vector3(sx * (rw * 0.5 + t * 0.5), _riser_height * 0.5 - t * 0.5, 0)
+			_riser.add_child(e)
 
 
-func set_quality(high: bool) -> void:
-	_high = high
-	_env.sdfgi_enabled = false
-	_env.ssil_enabled = high
-	_env.ssao_enabled = high
-	_env.ssr_enabled = high
-	_env.glow_enabled = high
+## Applies the Quality effect switches (AppSettings keys). Effects the renderer
+## can't do stay off. `viewport` takes the anti-aliasing and positional shadow
+## settings; the directional shadow settings are global to the renderer.
+func apply_effects(fx: Dictionary, renderer: String, viewport: Viewport = null) -> void:
+	var on := func(key: String) -> bool:
+		return bool(fx.get(key, AppSettings.DEFAULTS[key])) and QualityRules.renderer_supports(key, renderer)
+	var soft: bool = on.call("soft_shadows")
+	_sun.light_angular_distance = 0.6 if soft else 0.0
+	_sun.shadow_blur = 1.5 if soft else 1.0
+	for s in _spots:
+		s.light_size = 0.25 if soft else 0.0
+	_env.ssao_enabled = on.call("ambient_occlusion")
+	_env.ssil_enabled = on.call("ambient_occlusion")
+	_env.ssr_enabled = on.call("screen_reflections")
+	_env.glow_enabled = on.call("glow")
 	_env.glow_intensity = 0.25
 	_env.glow_bloom = 0.0
-	_sun.light_angular_distance = 0.6 if high else 0.0
-	_sun.shadow_blur = 1.5 if high else 1.0
+	_env.sdfgi_enabled = on.call("bounced_light")
+	_env.sdfgi_min_cell_size = 0.05
+	_env.sdfgi_cascades = 4
+	_env.sdfgi_use_occlusion = true
+	var sharp: bool = on.call("sharper_shadows")
+	_shadows = {
+		"directional_atlas": 8192 if sharp else 4096,
+		"soft_quality": 5 if sharp else 4,
+		"positional_atlas": 8192 if sharp else 2048,
+		"sun_max_distance": 8.0 if sharp else 12.0,
+	}
+	RenderingServer.directional_shadow_atlas_set_size(_shadows["directional_atlas"], true)
+	RenderingServer.directional_soft_shadow_filter_set_quality(_shadows["soft_quality"])
+	RenderingServer.positional_soft_shadow_filter_set_quality(_shadows["soft_quality"])
+	_sun.directional_shadow_max_distance = _shadows["sun_max_distance"]
+	live_reflections = on.call("live_reflections")
+	if viewport != null:
+		var smooth: bool = on.call("smooth_edges")
+		viewport.msaa_3d = Viewport.MSAA_8X if smooth else Viewport.MSAA_4X
+		var smaa_ok := renderer == "forward_plus" or renderer == "mobile"
+		viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA if smooth and smaa_ok else Viewport.SCREEN_SPACE_AA_DISABLED
+		viewport.positional_shadow_atlas_size = _shadows["positional_atlas"]
+
+
+## The shadow settings last applied (the renderer's global values can't be read back).
+func shadow_settings() -> Dictionary:
+	return _shadows.duplicate()
+
+
+func environment() -> Environment:
+	return _env
+
+
+func sun() -> DirectionalLight3D:
+	return _sun
+
+
+func spots() -> Array[SpotLight3D]:
+	return _spots
+
+
+## Where the stage spotlights hang.
+func spot_positions() -> Array[Vector3]:
+	var out: Array[Vector3] = []
 	for s in _spots:
-		s.light_size = 0.25 if high else 0.0
+		out.append(s.position)
+	return out
 
 
 func _build_stage(env: Dictionary) -> void:
@@ -193,11 +272,17 @@ func _build_stage(env: Dictionary) -> void:
 	var w := float(st.get("width", 8.0))
 	var d := float(st.get("depth", 6.0))
 	var h := float(st.get("height", 0.6))
-	var deck := Materials.drum("wood_dark", Color(0.3, 0.2, 0.12))
-	deck.albedo_color = Color(0.32, 0.25, 0.2)
-	deck.roughness = 0.55
-	deck.uv1_scale = Vector3(w * 3.0, d * 0.4, 1)
-	var cloth := Materials.plastic(Color(0.02, 0.02, 0.022), 0.95)
+	var deck: StandardMaterial3D
+	var cloth: StandardMaterial3D
+	if Detail.high():
+		deck = Pbr.surface("deck")
+		cloth = Pbr.surface("cloth")
+	else:
+		deck = Materials.drum("wood_dark", Color(0.3, 0.2, 0.12))
+		deck.albedo_color = Color(0.32, 0.25, 0.2)
+		deck.roughness = 0.55
+		deck.uv1_scale = Vector3(w * 3.0, d * 0.4, 1)
+		cloth = Materials.plastic(Color(0.02, 0.02, 0.022), 0.95)
 	var top := MeshKit.box(Vector3(w, 0.04, d), deck)
 	top.position = Vector3(0, h - 0.02, 0)
 	_stage_root.add_child(top)

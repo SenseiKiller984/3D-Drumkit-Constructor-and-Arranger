@@ -1,5 +1,7 @@
 class_name Materials
-## Material factory. Every call returns a new material; generated textures are cached.
+## Material factory. In Normal detail every call returns a new material
+## (generated textures are cached); in High detail it hands out the shared,
+## physically based materials of Pbr, which callers must duplicate() to change.
 
 const DRUM_FINISHES := [["lacquer", "Lacquer"], ["sparkle", "Sparkle"], ["wood_natural", "Natural wood"], ["wood_dark", "Dark wood"], ["wood_red", "Mahogany"], ["satin_fade", "Satin fade"], ["pearl_white", "White pearl"], ["pearl_black", "Black pearl"]]
 const HARDWARE_FINISHES := [["chrome", "Chrome"], ["black", "Black"], ["brushed", "Brushed"]]
@@ -10,6 +12,8 @@ static var _textures: Dictionary = {}
 
 
 static func drum(finish: String, color: Color) -> StandardMaterial3D:
+	if Detail.high():
+		return Pbr.drum(finish, color)
 	var m := StandardMaterial3D.new()
 	m.albedo_color = color
 	m.roughness = 0.18
@@ -35,16 +39,7 @@ static func drum(finish: String, color: Color) -> StandardMaterial3D:
 			m.albedo_color = Color(0.62, 0.25, 0.16)
 			m.roughness = 0.35
 		"satin_fade":
-			var g := Gradient.new()
-			g.set_color(0, Color(0.05, 0.05, 0.05))
-			g.set_color(1, Color.WHITE)
-			var gt := GradientTexture2D.new()
-			gt.gradient = g
-			gt.fill_from = Vector2(0, 1)
-			gt.fill_to = Vector2(0, 0)
-			gt.width = 8
-			gt.height = 64
-			m.albedo_texture = gt
+			m.albedo_texture = satin_texture()
 			m.roughness = 0.55
 			m.clearcoat_enabled = false
 		"pearl_white":
@@ -59,6 +54,8 @@ static func drum(finish: String, color: Color) -> StandardMaterial3D:
 
 
 static func hardware(finish: String) -> StandardMaterial3D:
+	if Detail.high():
+		return Pbr.hardware(finish)
 	var m := StandardMaterial3D.new()
 	match finish:
 		"black":
@@ -77,6 +74,8 @@ static func hardware(finish: String) -> StandardMaterial3D:
 
 
 static func cymbal(finish: String) -> StandardMaterial3D:
+	if Detail.high():
+		return Pbr.cymbal(finish)
 	var m := StandardMaterial3D.new()
 	m.albedo_texture = _texture("lathe")
 	m.metallic = 0.8
@@ -96,6 +95,8 @@ static func cymbal(finish: String) -> StandardMaterial3D:
 
 
 static func head(kind: String) -> StandardMaterial3D:
+	if Detail.high():
+		return Pbr.head(kind)
 	var m := StandardMaterial3D.new()
 	match kind:
 		"clear":
@@ -117,6 +118,8 @@ static func head(kind: String) -> StandardMaterial3D:
 
 
 static func plastic(color: Color, roughness: float = 0.5) -> StandardMaterial3D:
+	if Detail.high():
+		return Pbr.plastic(color, roughness)
 	var m := StandardMaterial3D.new()
 	m.albedo_color = color
 	m.roughness = roughness
@@ -124,11 +127,29 @@ static func plastic(color: Color, roughness: float = 0.5) -> StandardMaterial3D:
 
 
 static func felt() -> StandardMaterial3D:
+	if Detail.high():
+		return Pbr.felt()
 	return plastic(Color(0.55, 0.12, 0.1), 1.0)
 
 
 static func rubber() -> StandardMaterial3D:
+	if Detail.high():
+		return Pbr.rubber()
 	return plastic(Color(0.03, 0.03, 0.03), 0.9)
+
+
+## Satin fade: dark at the bottom edge to the colour at the top.
+static func satin_texture() -> GradientTexture2D:
+	var g := Gradient.new()
+	g.set_color(0, Color(0.05, 0.05, 0.05))
+	g.set_color(1, Color.WHITE)
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	gt.fill_from = Vector2(0, 1)
+	gt.fill_to = Vector2(0, 0)
+	gt.width = 8
+	gt.height = 64
+	return gt
 
 
 static func _texture(kind: String) -> Texture2D:

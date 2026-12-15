@@ -36,6 +36,8 @@ static func shell_opts(p: Dictionary) -> Dictionary:
 static func shell_material(shell: String, p: Dictionary) -> Material:
 	match shell:
 		"brass":
+			if Detail.high():
+				return Pbr.surface("brass")
 			var m := StandardMaterial3D.new()
 			m.albedo_color = Color(0.80, 0.64, 0.34)
 			m.metallic = 1.0
@@ -46,8 +48,10 @@ static func shell_material(shell: String, p: Dictionary) -> Material:
 		"aluminium":
 			return Materials.hardware("brushed")
 		"acrylic":
-			var a := StandardMaterial3D.new()
 			var c := color_of(p)
+			if Detail.high():
+				return Pbr.surface("acrylic", c)
+			var a := StandardMaterial3D.new()
 			a.albedo_color = Color(c.r, c.g, c.b, 0.45)
 			a.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			a.roughness = 0.05
@@ -120,6 +124,19 @@ static func single_head_params(finish_default := "lacquer", head_default := "coa
 		ParamDef.choice("hardware", "Hardware", Materials.HARDWARE_FINISHES, "chrome").in_group("Finish"),
 		ParamDef.choice("top_head", "Head", HEAD_OPTIONS, head_default).in_group("Heads"),
 	]
+
+
+## High detail rubber foot on a leg running from `from` to `foot`: a sleeve
+## over the leg's end and a rounded tip resting where Normal's ball rests.
+static func rubber_foot(from: Vector3, foot: Vector3, leg_r: float) -> Node3D:
+	var n := Node3D.new()
+	n.name = "Foot"
+	var d := (foot - from).normalized()
+	n.add_child(MeshKit.tube(foot - d * 0.035, foot, leg_r + 0.0028, Materials.rubber(), 14))
+	var tip := MeshKit.sphere(0.012, Materials.rubber(), 14)
+	tip.position = foot
+	n.add_child(tip)
+	return n
 
 
 ## Options for a single-headed DrumShell from a drum's params.

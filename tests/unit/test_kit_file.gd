@@ -81,6 +81,27 @@ func test_duplicate_ids_are_reissued() -> void:
 	assert_eq(ids.size(), 5)
 
 
+## Godot reads about one long number in eight back one step off in its last
+## digit. A kit saved and opened again still saves to the same file, and keeps
+## its positions to well under a micrometre.
+func test_save_open_save_gives_the_same_file() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for run in 40:
+		# Floor points from the 3D view are single precision, like these.
+		var x := float(Vector2(rng.randf_range(-2.0, 2.0), 0).x)
+		var z := rng.randf_range(-2.0, 2.0)
+		if run == 0:
+			x = float(Vector2(0.075, 0).x)
+			z = float(Vector2(-0.235, 0).x)
+		var d := _sample_doc()
+		d["items"][0]["placement"] = KitDoc.floor_placement(x, z, rng.randf_range(-170.0, 170.0))
+		var text := KitFile.serialize(d)
+		var back: Dictionary = KitFile.parse(text)["doc"]
+		assert_eq(KitFile.serialize(back), text, "saving again changes nothing (run %d)" % run)
+		var p: Dictionary = back["items"][0]["placement"]
+		assert_true(absf(float(p["x"]) - x) < 1e-6 and absf(float(p["z"]) - z) < 1e-6, "position kept (run %d)" % run)
+
 func test_save_and_load_path() -> void:
 	var p := "user://test_kit.drumkit.json"
 	assert_eq(KitFile.save(p, _sample_doc()), OK)

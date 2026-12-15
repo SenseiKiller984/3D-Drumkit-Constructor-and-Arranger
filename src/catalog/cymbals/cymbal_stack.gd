@@ -39,9 +39,12 @@ func build(p: Dictionary) -> Node3D:
 	var root := Node3D.new()
 	root.name = "CymbalStack"
 	root.add_child(CymbalMesh.build(p["bottom_kind"], p["bottom_size"], "medium", p["finish"], {"topper": false}))
-	var felt := MeshKit.cylinder(0.016, 0.006 + Units.to_m(p["gap"], "cm"), Materials.felt(), 16)
-	felt.position = Vector3(0, (CymbalMesh.top_y(_bottom(p)) + top_base_y(p)) * 0.5, 0)
-	root.add_child(felt)
+	if Detail.high():
+		root.add_child(CymbalMesh.felt(CymbalMesh.top_y(_bottom(p)), top_base_y(p), 0.016))
+	else:
+		var felt := MeshKit.cylinder(0.016, 0.006 + Units.to_m(p["gap"], "cm"), Materials.felt(), 16)
+		felt.position = Vector3(0, (CymbalMesh.top_y(_bottom(p)) + top_base_y(p)) * 0.5, 0)
+		root.add_child(felt)
 	var top := CymbalMesh.build(p["top_kind"], p["top_size"], "thin", p["finish"], {"inverted": true})
 	top.position = Vector3(0, top_base_y(p), 0)
 	root.add_child(top)

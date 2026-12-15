@@ -64,11 +64,36 @@ static func curve(a: Vector3, b: Vector3, length: float, floor_y: float = 0.01) 
 	return out
 
 
-## A black cable along `points`.
+## A black cable along `points`. High detail: one smooth run, a moulded
+## 1/4" plug at each end.
 static func build(points: PackedVector3Array) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Cable"
 	var mat := Materials.rubber()
+	if Detail.high() and points.size() >= 2:
+		var run := MeshKit.instance(MeshKit.tube_path(MeshKit.spline(points, 3), RADIUS, 8), mat)
+		run.name = "Run"
+		root.add_child(Detail.tag(run, "cable_run"))
+		var n := points.size()
+		root.add_child(_plug(points[0], points[1] - points[0]))
+		root.add_child(_plug(points[n - 1], points[n - 2] - points[n - 1]))
+		return root
 	for i in range(1, points.size()):
 		root.add_child(MeshKit.tube(points[i - 1], points[i], RADIUS, mat, 6))
 	return root
+
+
+## A plug in a jack at `at`, its body and strain relief running out along `out`.
+static func _plug(at: Vector3, out: Vector3) -> Node3D:
+	var n := Node3D.new()
+	n.name = "Plug"
+	n.transform = Socket.frame(at, out.normalized() if out.length() > 1e-6 else Vector3.UP)
+	var shell := MeshKit.shared("plug_shell", func() -> Mesh:
+		return MeshKit.lathe(PackedVector2Array([Vector2(0, 0.0), Vector2(0.0052, 0.0), Vector2(0.0056, 0.0012),
+			Vector2(0.0056, 0.019), Vector2(0.005, 0.02), Vector2(0, 0.02)]), 20))
+	n.add_child(MeshKit.instance(shell, Materials.hardware("chrome")))
+	var relief := MeshKit.shared("plug_relief", func() -> Mesh:
+		return MeshKit.lathe(PackedVector2Array([Vector2(0, 0.02), Vector2(0.0048, 0.02), Vector2(0.0046, 0.026),
+			Vector2(RADIUS + 0.0006, 0.036), Vector2(RADIUS + 0.0006, 0.038), Vector2(0, 0.038)]), 16))
+	n.add_child(MeshKit.instance(relief, Materials.rubber()))
+	return Detail.tiny(Detail.tag(n, "cable_plug"))

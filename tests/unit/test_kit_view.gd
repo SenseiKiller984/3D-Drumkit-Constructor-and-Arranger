@@ -127,3 +127,95 @@ func test_riser_is_drawn_where_pieces_stand() -> void:
 	sv2.apply(off)
 	assert_eq(sv2.riser_top(), -1.0, "no riser drawn when it is off")
 	sv2.free()
+
+
+func test_detail_switch_rebuilds_every_piece_and_keeps_the_doc() -> void:
+	var s := KitStore.new(StarterKits.build("Rock 5-piece"))
+	s.update_params(_first_of_type(s.doc, "snare_drum"), {"depth": 6.5})
+	var v := KitView.new()
+	v.bind(s)
+	var before := v.rebuild_count
+	var doc_json := JSON.stringify(s.doc)
+	var undo_depth := s._undo.size()
+	Detail.set_level("high")
+	v.rebuild_all()
+	assert_eq(v.rebuild_count - before, s.doc["items"].size())
+	assert_eq(JSON.stringify(s.doc), doc_json, "doc unchanged")
+	assert_eq(s._undo.size(), undo_depth, "undo history unchanged")
+	# Detail is part of what decides a rebuild.
+	Detail.set_level("normal")
+	before = v.rebuild_count
+	v.sync()
+	assert_eq(v.rebuild_count - before, s.doc["items"].size(), "sync after a level change rebuilds")
+	v.free()
+
+
+func test_highlight_survives_detail_switch() -> void:
+	var s := KitStore.new(StarterKits.build("Rock 5-piece"))
+	var v := KitView.new()
+	v.bind(s)
+	var kick := _first_of_type(s.doc, "kick_drum")
+	v.set_highlight(PackedStringArray([kick]), "selected")
+	Detail.set_level("high")
+	v.rebuild_all()
+	var all_on := true
+	for mi in v.node_for(kick).find_children("*", "MeshInstance3D", true, false):
+		all_on = all_on and (mi as MeshInstance3D).material_overlay != null
+	assert_true(all_on, "every mesh of the selected piece keeps its highlight")
+	v.free()
+
+
+func _pick_of(v: KitView, id: String) -> StaticBody3D:
+	for c in v.node_for(id).get_children():
+		if c is StaticBody3D:
+			return c
+	return null
+
+
+## Triangles in a pick body's shapes.
+func _pick_triangles(body: StaticBody3D) -> int:
+	var n := 0
+	for c in body.get_children():
+		n += (c as CollisionShape3D).shape.get_faces().size() / 3
+	return n
+
+
+func _normal_triangles(type: String, params: Dictionary) -> int:
+	var level := Detail.level
+	Detail.set_level("normal")
+	var root := PartRegistry.get_type(type).build(params)
+	Detail.set_level(level)
+	var n := KitStats.triangles([root] as Array[Node3D])
+	root.free()
+	return n
+
+
+func test_detail_switch_reuses_pick_shapes() -> void:
+	var s := KitStore.new(StarterKits.build("Rock 5-piece"))
+	var v := KitView.new()
+	v.bind(s)
+	var kick := _first_of_type(s.doc, "kick_drum")
+	var body := _pick_of(v, kick)
+	Detail.set_level("high")
+	v.rebuild_all()
+	assert_eq(_pick_of(v, kick), body, "the same pick body moves to the High piece")
+	assert_true(body.get_child_count() > 0, "with its shapes")
+	assert_eq(v.item_id_from(body), kick)
+	v.free()
+
+
+func test_high_picks_use_the_normal_model_after_flush() -> void:
+	Detail.set_level("high")
+	var s := KitStore.new(StarterKits.build("Rock 5-piece"))
+	var v := KitView.new()
+	v.bind(s)
+	var snare := _first_of_type(s.doc, "snare_drum")
+	s.update_params(snare, {"depth": 6.5})
+	var body := _pick_of(v, snare)
+	assert_true(body != null, "an edited High piece has a pick body at once")
+	assert_eq(v.item_id_from(body), snare)
+	v.flush_picks()
+	var it := KitDoc.find_item(s.doc, snare)
+	assert_eq(_pick_triangles(_pick_of(v, snare)), _normal_triangles("snare_drum", it["params"]), "picking uses the Normal model")
+	assert_eq(_pick_triangles(_pick_of(v, _first_of_type(s.doc, "kick_drum"))), _normal_triangles("kick_drum", KitDoc.find_item(s.doc, _first_of_type(s.doc, "kick_drum"))["params"]), "pieces built in High too")
+	v.free()

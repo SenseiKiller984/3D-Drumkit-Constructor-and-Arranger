@@ -64,7 +64,12 @@ func build(p: Dictionary) -> Node3D:
 	var hub := MeshKit.cylinder(0.024, 0.03, hw, 20)
 	hub.position = Vector3(0, hub_y, 0)
 	root.add_child(hub)
-	root.add_child(MeshKit.tube(Vector3(0, hub_y, 0), Vector3(0, -0.006, 0), 0.008, hw, 10))
+	if Detail.high():
+		# The threaded spindle the head rides up and down on.
+		var spindle := MeshKit.along(MeshKit.rod_mesh(-0.006 - hub_y, 0.008, 14), Vector3(0, hub_y, 0), Vector3(0, -0.006, 0), Pbr.threaded(p.get("hardware", "chrome")))
+		root.add_child(Detail.tag(spindle, "spindle"))
+	else:
+		root.add_child(MeshKit.tube(Vector3(0, hub_y, 0), Vector3(0, -0.006, 0), 0.008, hw, 10))
 	root.add_child(MeshKit.tube(_rod_end(p), Vector3(0, hub_y, 0), 0.0085, hw, 10))
 	return root
 

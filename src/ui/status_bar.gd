@@ -12,6 +12,8 @@ var pieces: Label
 var warnings: Button
 var parts_list: Button
 var file_label: Label
+## Shows what the app is busy with (e.g. "Preparing high detail…").
+var activity_label: Label
 var warning_popup: PopupPanel
 var warning_list: ItemList
 var _warnings: Array = []
@@ -49,6 +51,14 @@ func _ready() -> void:
 	row.add_child(spacer)
 	file_label = _label(row, "")
 	file_label.theme_type_variation = "DimLabel"
+	activity_label = _label(row, "")
+	activity_label.visible = false
+
+
+## "" hides it.
+func show_activity(text: String) -> void:
+	activity_label.text = text
+	activity_label.visible = text != ""
 
 
 func show_doc(doc: Dictionary) -> void:

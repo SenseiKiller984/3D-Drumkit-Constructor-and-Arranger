@@ -1,18 +1,17 @@
 class_name Toolbar
 extends PanelContainer
-## Top bar: File menu, kit name, Floor/Stage, in/cm, Undo/Redo, View menu,
+## Top bar: File menu, kit name, Floor/Stage, in/cm, Undo/Redo, View and
+## Settings menus,
 ## Drummer and Reach, Measure, Mirror, Screenshot. Kit settings go straight to
 ## the store; app-level actions are signals.
 
 signal file_action(action: String)  # "new" | "open" | "save" | "save_as" | "export_parts"
 signal view_requested(preset: String)
-signal quality_changed(high: bool)
 signal measure_toggled(on: bool)
 signal screenshot_requested
 
 const VIEWS := [["drummer", "1  Drummer"], ["front", "2  Front"], ["side", "3  Side"], ["top", "4  Top"]]
 const _FILE_ITEMS := [["new", "New kit"], ["open", "Open…"], ["save", "Save"], ["save_as", "Save As…"], [], ["export_parts", "Export parts list…"]]
-const QUALITY_ID := 100
 
 var store: KitStore
 var file_menu: MenuButton
@@ -24,6 +23,8 @@ var cm_btn: Button
 var undo_btn: Button
 var redo_btn: Button
 var view_menu: MenuButton
+## Settings ▸ Quality (bound to the app's settings by main).
+var settings_menu: SettingsMenu
 var drummer_btn: Button
 var reach_btn: Button
 var measure_btn: Button
@@ -62,18 +63,9 @@ func _ready() -> void:
 	redo_btn = _button("Redo", "Redo (Ctrl+Shift+Z)", func() -> void: store.redo())
 	_sep()
 	var view_items: Array = VIEWS.duplicate()
-	view_menu = _menu("View", view_items, func(id: int) -> void:
-		if id == QUALITY_ID:
-			var pm := view_menu.get_popup()
-			var idx := pm.get_item_index(QUALITY_ID)
-			pm.set_item_checked(idx, not pm.is_item_checked(idx))
-			quality_changed.emit(pm.is_item_checked(idx))
-		else:
-			view_requested.emit(VIEWS[id][0]))
-	var pm := view_menu.get_popup()
-	pm.add_separator()
-	pm.add_check_item("High quality lighting", QUALITY_ID)
-	pm.set_item_checked(pm.get_item_index(QUALITY_ID), true)
+	view_menu = _menu("View", view_items, func(id: int) -> void: view_requested.emit(VIEWS[id][0]))
+	settings_menu = SettingsMenu.new()
+	_row.add_child(settings_menu)
 	drummer_btn = _toggle("Drummer", "Show a seated drummer at the throne", null, func() -> void: _setting("drummer.visible", drummer_btn.button_pressed))
 	reach_btn = _toggle("Reach", "Show the drummer's comfortable reach", null, func() -> void: _setting("drummer.show_reach", reach_btn.button_pressed))
 	_sep()
@@ -100,11 +92,6 @@ func refresh() -> void:
 	redo_btn.disabled = not store.can_redo()
 	drummer_btn.set_pressed_no_signal(doc["drummer"]["visible"])
 	reach_btn.set_pressed_no_signal(doc["drummer"]["show_reach"])
-
-
-func set_quality_checked(high: bool) -> void:
-	var pm := view_menu.get_popup()
-	pm.set_item_checked(pm.get_item_index(QUALITY_ID), high)
 
 
 ## Turns a feature's control on or off: "measure", "screenshot", "export_parts".
