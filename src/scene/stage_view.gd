@@ -44,7 +44,9 @@ var _floor_mat: ShaderMaterial
 var _marker: Node3D
 var _stage_root: Node3D
 var _spots: Array[SpotLight3D] = []
-var _high := true
+## Set by apply_effects for the reflection rig: re-render reflections every frame.
+var live_reflections := false
+var _shadows := {}
 var _mode := "floor"
 var _riser: MeshInstance3D
 var _riser_height := 0.0
@@ -112,7 +114,7 @@ func _init() -> void:
 		s.visible = false
 		add_child(s)
 		_spots.append(s)
-	set_quality(true)
+	apply_effects(AppSettings.DEFAULTS, "forward_plus")
 
 
 func mode() -> String:
@@ -173,19 +175,70 @@ func _build_riser(env: Dictionary) -> void:
 	_stage_root.add_child(_riser)
 
 
+## Today's single lighting switch: the four default effects all on or all off.
 func set_quality(high: bool) -> void:
-	_high = high
-	_env.sdfgi_enabled = false
-	_env.ssil_enabled = high
-	_env.ssao_enabled = high
-	_env.ssr_enabled = high
-	_env.glow_enabled = high
+	var fx := {}
+	for k in AppSettings.EFFECTS:
+		fx[k] = high and not AppSettings.HEAVY.has(k)
+	apply_effects(fx, "forward_plus")
+
+
+## Applies the Quality effect switches (AppSettings keys). Effects the renderer
+## can't do stay off. `viewport` takes the anti-aliasing and positional shadow
+## settings; the directional shadow settings are global to the renderer.
+func apply_effects(fx: Dictionary, renderer: String, viewport: Viewport = null) -> void:
+	var on := func(key: String) -> bool:
+		return bool(fx.get(key, AppSettings.DEFAULTS[key])) and QualityRules.renderer_supports(key, renderer)
+	var soft: bool = on.call("soft_shadows")
+	_sun.light_angular_distance = 0.6 if soft else 0.0
+	_sun.shadow_blur = 1.5 if soft else 1.0
+	for s in _spots:
+		s.light_size = 0.25 if soft else 0.0
+	_env.ssao_enabled = on.call("ambient_occlusion")
+	_env.ssil_enabled = on.call("ambient_occlusion")
+	_env.ssr_enabled = on.call("screen_reflections")
+	_env.glow_enabled = on.call("glow")
 	_env.glow_intensity = 0.25
 	_env.glow_bloom = 0.0
-	_sun.light_angular_distance = 0.6 if high else 0.0
-	_sun.shadow_blur = 1.5 if high else 1.0
-	for s in _spots:
-		s.light_size = 0.25 if high else 0.0
+	_env.sdfgi_enabled = on.call("bounced_light")
+	_env.sdfgi_min_cell_size = 0.05
+	_env.sdfgi_cascades = 4
+	_env.sdfgi_use_occlusion = true
+	var sharp: bool = on.call("sharper_shadows")
+	_shadows = {
+		"directional_atlas": 8192 if sharp else 4096,
+		"soft_quality": 5 if sharp else 4,
+		"positional_atlas": 8192 if sharp else 2048,
+		"sun_max_distance": 8.0 if sharp else 12.0,
+	}
+	RenderingServer.directional_shadow_atlas_set_size(_shadows["directional_atlas"], true)
+	RenderingServer.directional_soft_shadow_filter_set_quality(_shadows["soft_quality"])
+	RenderingServer.positional_soft_shadow_filter_set_quality(_shadows["soft_quality"])
+	_sun.directional_shadow_max_distance = _shadows["sun_max_distance"]
+	live_reflections = on.call("live_reflections")
+	if viewport != null:
+		var smooth: bool = on.call("smooth_edges")
+		viewport.msaa_3d = Viewport.MSAA_8X if smooth else Viewport.MSAA_4X
+		var smaa_ok := renderer == "forward_plus" or renderer == "mobile"
+		viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA if smooth and smaa_ok else Viewport.SCREEN_SPACE_AA_DISABLED
+		viewport.positional_shadow_atlas_size = _shadows["positional_atlas"]
+
+
+## The shadow settings last applied (the renderer's global values can't be read back).
+func shadow_settings() -> Dictionary:
+	return _shadows.duplicate()
+
+
+func environment() -> Environment:
+	return _env
+
+
+func sun() -> DirectionalLight3D:
+	return _sun
+
+
+func spots() -> Array[SpotLight3D]:
+	return _spots
 
 
 func _build_stage(env: Dictionary) -> void:
