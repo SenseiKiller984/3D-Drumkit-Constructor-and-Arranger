@@ -36,6 +36,8 @@ static func shell_opts(p: Dictionary) -> Dictionary:
 static func shell_material(shell: String, p: Dictionary) -> Material:
 	match shell:
 		"brass":
+			if Detail.high():
+				return Pbr.surface("brass")
 			var m := StandardMaterial3D.new()
 			m.albedo_color = Color(0.80, 0.64, 0.34)
 			m.metallic = 1.0
@@ -46,8 +48,10 @@ static func shell_material(shell: String, p: Dictionary) -> Material:
 		"aluminium":
 			return Materials.hardware("brushed")
 		"acrylic":
-			var a := StandardMaterial3D.new()
 			var c := color_of(p)
+			if Detail.high():
+				return Pbr.surface("acrylic", c)
+			var a := StandardMaterial3D.new()
 			a.albedo_color = Color(c.r, c.g, c.b, 0.45)
 			a.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			a.roughness = 0.05

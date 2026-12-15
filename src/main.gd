@@ -137,12 +137,27 @@ func apply_effects() -> void:
 	stage_view.apply_effects(app_settings.effects(), RenderingServer.get_current_rendering_method(), viewport)
 
 
+var _detail_requests := 0
+
+
 ## Switches model detail: every piece is rebuilt in place; the kit, undo
-## history, selection and camera are untouched.
+## history, selection and camera are untouched. The first switch to High
+## detail makes its texture maps first, saying so in the status bar; a newer
+## switch made meanwhile wins.
 func set_detail(level: String) -> void:
+	_detail_requests += 1
+	var request := _detail_requests
+	if level == Detail.HIGH and not SurfaceMaps.is_ready():
+		status_bar.show_activity("Preparing high detail…")
+		for i in 2:  # let the message paint before the work starts
+			await get_tree().process_frame
+		if request != _detail_requests:
+			return
+		SurfaceMaps.generate_all()
 	Detail.set_level(level)
 	kit_view.rebuild_all()
 	stage_view.apply(store.doc["environment"])
+	status_bar.show_activity("")
 
 
 static func parse_args(user_args: PackedStringArray) -> Dictionary:

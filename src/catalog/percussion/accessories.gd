@@ -76,7 +76,7 @@ func build(p: Dictionary) -> Node3D:
 	match id:
 		"cowbell":
 			var c := _cowbell(p)
-			var metal: StandardMaterial3D = Materials.hardware("black").duplicate()
+			var metal: StandardMaterial3D = (Pbr.surface("painted", Color(0.05, 0.05, 0.05)) if Detail.high() else Materials.hardware("black")).duplicate()
 			metal.cull_mode = BaseMaterial3D.CULL_DISABLED  # the open mouth shows the inside
 			var body := MeshKit.lathe_instance(PackedVector2Array([Vector2(c["mouth"], c["len"]), Vector2(c["back"], 0.0), Vector2(0.0, 0.0)]), metal, 4)
 			body.transform = Transform3D(Basis(Vector3.RIGHT, PI * 0.5) * Basis(Vector3.UP, PI * 0.25), Vector3(0, c["y"], c["z0"]))

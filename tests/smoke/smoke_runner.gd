@@ -371,8 +371,19 @@ static func _quality(main: Node) -> void:
 	var doc_json := JSON.stringify(store.doc)
 	var undo := store._undo.size()
 	var built: int = main.kit_view.rebuild_count
+	# Changing your mind before the first switch is done ends where you left it.
+	SurfaceMaps.clear_cache()
 	menu.choose(SettingsMenu.ID_HIGH)
-	await frames(main, 2)
+	menu.choose(SettingsMenu.ID_NORMAL)
+	await frames(main, 4)
+	check(not Detail.high(), "High then Normal at once ends in Normal")
+	built = main.kit_view.rebuild_count
+	var activity: Label = main.status_bar.activity_label
+	menu.choose(SettingsMenu.ID_HIGH)
+	check(activity.visible and activity.text == "Preparing high detail…", "the status bar says High detail is being prepared")
+	await frames(main, 4)
+	check(not activity.visible, "the message goes once High detail is ready")
+	check(SurfaceMaps.is_ready(), "texture maps made")
 	check(Detail.high(), "High detail on")
 	check(main.kit_view.rebuild_count - built == store.doc["items"].size(), "every piece rebuilt for High detail")
 	check(JSON.stringify(store.doc) == doc_json, "switching leaves the kit unchanged")

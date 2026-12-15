@@ -69,10 +69,11 @@ func build(p: Dictionary) -> Node3D:
 func _timpani(root: Node3D, p: Dictionary, hw: Material) -> void:
 	var r := _r(p)
 	var hh := Units.to_m(p["head_height"], "cm")
-	var copper := StandardMaterial3D.new()
-	copper.albedo_color = COPPER
-	copper.metallic = 0.9
-	copper.roughness = 0.3
+	var copper: StandardMaterial3D = Pbr.surface("copper") if Detail.high() else StandardMaterial3D.new()
+	if not Detail.high():
+		copper.albedo_color = COPPER
+		copper.metallic = 0.9
+		copper.roughness = 0.3
 	var bowl := PackedVector2Array([Vector2(r, hh - 0.01), Vector2(r * 0.97, hh - r * 0.18), Vector2(r * 0.86, hh - r * 0.38), Vector2(r * 0.62, hh - r * 0.53), Vector2(r * 0.25, hh - r * 0.6), Vector2(0.0, hh - r * 0.61)])
 	root.add_child(MeshKit.lathe_instance(bowl, copper, 48))
 	root.add_child(MeshKit.lathe_instance(PackedVector2Array([Vector2(0, hh + 0.0012), Vector2(r - 0.003, hh + 0.0012)]), Materials.head(p.get("top_head", "clear")), 48))

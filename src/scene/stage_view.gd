@@ -238,7 +238,8 @@ func _build_stage(env: Dictionary) -> void:
 	var w := float(st.get("width", 8.0))
 	var d := float(st.get("depth", 6.0))
 	var h := float(st.get("height", 0.6))
-	var deck := Materials.drum("wood_dark", Color(0.3, 0.2, 0.12))
+	# High detail materials are shared: change a copy.
+	var deck: StandardMaterial3D = Materials.drum("wood_dark", Color(0.3, 0.2, 0.12)).duplicate()
 	deck.albedo_color = Color(0.32, 0.25, 0.2)
 	deck.roughness = 0.55
 	deck.uv1_scale = Vector3(w * 3.0, d * 0.4, 1)

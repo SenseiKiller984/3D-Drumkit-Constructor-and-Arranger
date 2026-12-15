@@ -27,12 +27,18 @@ func build(p: Dictionary) -> Node3D:
 	var w := Units.to_m(p["width"], "cm")
 	var d := Units.to_m(p["depth"], "cm")
 	var c := DrumCommon.color_of(p)
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = c
-	mat.roughness = 1.0
-	var mat_dark := StandardMaterial3D.new()
-	mat_dark.albedo_color = c.darkened(0.35)
-	mat_dark.roughness = 1.0
+	var mat: StandardMaterial3D
+	var mat_dark: StandardMaterial3D
+	if Detail.high():
+		mat = Pbr.surface("carpet", c)
+		mat_dark = Pbr.surface("carpet", c.darkened(0.35))
+	else:
+		mat = StandardMaterial3D.new()
+		mat.albedo_color = c
+		mat.roughness = 1.0
+		mat_dark = StandardMaterial3D.new()
+		mat_dark.albedo_color = c.darkened(0.35)
+		mat_dark.roughness = 1.0
 	var body := MeshKit.box(Vector3(w - 0.08, 0.006, d - 0.08), mat)
 	body.position = Vector3(0, 0.003, 0)
 	root.add_child(body)
