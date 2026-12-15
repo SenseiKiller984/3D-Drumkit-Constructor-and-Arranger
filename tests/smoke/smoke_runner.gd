@@ -423,9 +423,11 @@ static func _quality(main: Node) -> void:
 	store.undo()
 	await frames(main, 1)
 	check(main.stage_view.mode() == "floor" and rig.panel_count() == 4, "back on the floor with its panels")
+	# choose() applies each switch at once. No frame is drawn between them:
+	# under software rendering each heavy effect made those frames cost several
+	# seconds, and _high_all_effects draws every effect on, catching errors.
 	for i in AppSettings.EFFECTS.size():
 		menu.choose(SettingsMenu.EFFECT_ID0 + i)
-		await frames(main, 1)
 	for k in AppSettings.EFFECTS:
 		if QualityRules.unavailable_reason(k, menu.renderer, "high") == "":
 			check(main.app_settings.get_value(k) != AppSettings.DEFAULTS[k], "effect switch toggles: " + k)
@@ -456,22 +458,22 @@ static func _high_all_effects(main: Node) -> void:
 			was.append(k)
 	main.app_settings.apply_args({"effects": "all"})
 	main.apply_effects()
-	await frames(main, 4)
+	await frames(main, 2)
 	check(Detail.high(), "still in High detail for the all-effects check")
 	for mode in ["floor", "stage"]:
 		if mode == "stage":
 			store.set_setting("environment.mode", "stage")
-			await frames(main, 4)
+			await frames(main, 2)
 		var want: Vector2i = main.viewport.size * 2
 		var shot: Image = await main.capture_view(2)
 		check(shot != null and shot.get_size() == want, "High detail, all effects: %s view captured at twice the size" % mode)
 		check(shot != null and _mean_luminance(shot) > 0.02, "High detail, all effects: %s view is not black" % mode)
 	store.undo()
-	await frames(main, 2)
+	await frames(main, 1)
 	check(main.stage_view.mode() == "floor", "back on the floor after the all-effects check")
 	main.app_settings.apply_args({"effects": ",".join(was)})
 	main.apply_effects()
-	await frames(main, 2)
+	await frames(main, 1)
 	OS.remove_logger(catcher)
 	check(catcher.errors.is_empty(), "no engine errors in High detail with every effect on: " + "; ".join(catcher.errors))
 	for k in AppSettings.EFFECTS:
