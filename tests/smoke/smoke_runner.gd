@@ -5,6 +5,23 @@ class_name SmokeRunner
 static var _failures: PackedStringArray = []
 
 
+## Collects engine and script errors while a section runs.
+class ErrorCatcher:
+	extends Logger
+	var errors: PackedStringArray = []
+	var mutex := Mutex.new()
+
+	func _log_error(function: String, file: String, line: int, code: String, rationale: String, _editor_notify: bool, error_type: int, _script_backtrace: Array[ScriptBacktrace]) -> void:
+		if error_type == ERROR_TYPE_WARNING:
+			return
+		mutex.lock()
+		errors.append("%s (%s:%d %s)" % [rationale if rationale != "" else code, file.get_file(), line, function])
+		mutex.unlock()
+
+	func _log_message(_message: String, _error: bool) -> void:
+		pass
+
+
 static func check(ok: bool, what: String) -> void:
 	if not ok:
 		_failures.append(what)
@@ -402,11 +419,7 @@ static func _quality(main: Node) -> void:
 	await frames(main, 2)
 	check(rig.panel_count() == main.stage_view.spot_positions().size(), "a glare disc per stage spot")
 	var shot: Image = await main.capture_view(1)
-	var lum := 0.0
-	for y in range(0, shot.get_height(), 16):
-		for x in range(0, shot.get_width(), 16):
-			lum += shot.get_pixel(x, y).get_luminance()
-	check(lum / (ceili(shot.get_height() / 16.0) * ceili(shot.get_width() / 16.0)) > 0.02, "High detail stage view is not black")
+	check(_mean_luminance(shot) > 0.02, "High detail stage view is not black")
 	store.undo()
 	await frames(main, 1)
 	check(main.stage_view.mode() == "floor" and rig.panel_count() == 4, "back on the floor with its panels")
@@ -421,9 +434,56 @@ static func _quality(main: Node) -> void:
 	await frames(main, 2)
 	for k in AppSettings.EFFECTS:
 		check(main.app_settings.get_value(k) == AppSettings.DEFAULTS[k], "effect switch back: " + k)
+	await _high_all_effects(main)
 	menu.choose(SettingsMenu.ID_NORMAL)
 	await frames(main, 2)
 	check(not Detail.high(), "back to Normal")
 	check(not main.reflection_rig.probe.visible, "no reflection probe in Normal")
 	var now_exists := FileAccess.file_exists(settings_path)
 	check(now_exists == existed and (not existed or FileAccess.get_modified_time(settings_path) == stamp), "the run never wrote the user's settings file")
+
+
+## High detail with every effect switch on, as `--effects=all` gives: the floor
+## and the stage render at twice the view size, are not black, and nothing logs
+## an engine error. The switches go back as they were afterwards.
+static func _high_all_effects(main: Node) -> void:
+	var catcher := ErrorCatcher.new()
+	OS.add_logger(catcher)
+	var store: KitStore = main.store
+	var was := PackedStringArray()
+	for k in AppSettings.EFFECTS:
+		if main.app_settings.get_value(k):
+			was.append(k)
+	main.app_settings.apply_args({"effects": "all"})
+	main.apply_effects()
+	await frames(main, 4)
+	check(Detail.high(), "still in High detail for the all-effects check")
+	for mode in ["floor", "stage"]:
+		if mode == "stage":
+			store.set_setting("environment.mode", "stage")
+			await frames(main, 4)
+		var want: Vector2i = main.viewport.size * 2
+		var shot: Image = await main.capture_view(2)
+		check(shot != null and shot.get_size() == want, "High detail, all effects: %s view captured at twice the size" % mode)
+		check(shot != null and _mean_luminance(shot) > 0.02, "High detail, all effects: %s view is not black" % mode)
+	store.undo()
+	await frames(main, 2)
+	check(main.stage_view.mode() == "floor", "back on the floor after the all-effects check")
+	main.app_settings.apply_args({"effects": ",".join(was)})
+	main.apply_effects()
+	await frames(main, 2)
+	OS.remove_logger(catcher)
+	check(catcher.errors.is_empty(), "no engine errors in High detail with every effect on: " + "; ".join(catcher.errors))
+	for k in AppSettings.EFFECTS:
+		check(main.app_settings.get_value(k) == was.has(k), "effect switch restored after the all-effects check: " + k)
+
+
+## Average brightness of an image, sampled every 16 pixels.
+static func _mean_luminance(img: Image) -> float:
+	var lum := 0.0
+	var n := 0
+	for y in range(0, img.get_height(), 16):
+		for x in range(0, img.get_width(), 16):
+			lum += img.get_pixel(x, y).get_luminance()
+			n += 1
+	return lum / maxi(n, 1)

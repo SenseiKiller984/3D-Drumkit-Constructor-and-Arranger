@@ -53,3 +53,26 @@ func test_high_switch_is_fast() -> void:
 		best = minf(best, (Time.get_ticks_usec() - t0) / 1000.0)
 	assert_true(best <= 3000.0, "switching the Metal kit took %.0f ms (budget 3000)" % best)
 	v.free()
+
+
+## The very first switch: texture maps, materials and shared parts are all
+## made from nothing, as on a fresh launch.
+func test_first_switch_with_textures_is_fast() -> void:
+	var s := KitStore.new(StarterKits.build("Metal double-kick"))
+	Detail.set_level("normal")
+	var v := KitView.new()
+	v.bind(s)
+	var best := INF
+	for run in 3:
+		Detail.set_level("normal")
+		v.rebuild_all()
+		SurfaceMaps.clear_cache()
+		Pbr._cache.clear()
+		MeshKit._shared_meshes.clear()
+		var t0 := Time.get_ticks_usec()
+		SurfaceMaps.generate_all()
+		Detail.set_level("high")
+		v.rebuild_all()
+		best = minf(best, (Time.get_ticks_usec() - t0) / 1000.0)
+	assert_true(best <= 3000.0, "first switch of the Metal kit took %.0f ms (budget 3000)" % best)
+	v.free()

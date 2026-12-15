@@ -139,6 +139,25 @@ func test_hihat_stand_detail() -> void:
 	h.free()
 
 
+## The bottom cymbal seat stands on a tilter post at the top of the tube: no
+## gap between the tube's top (h − 3 cm) and the seat's underside (h − 1.2 cm).
+func test_hihat_seat_sits_on_its_tube() -> void:
+	for over in [{"height": 70.0}, {"height": 110.0, "legs": "two"}, {"height": 90.0, "tilt": 15.0}]:
+		var s := _build("hihat_stand", over)
+		var h: float = over["height"] / 100.0
+		var posts := _tagged(s, "seat_post")
+		assert_eq(posts.size(), 1, "seat post at %s" % [over])
+		if posts.size() == 1:
+			var b := MeshKit.aabb_of_node(posts[0])
+			assert_true(b.position.y <= h - 0.03 + 0.001 and b.end.y >= h - 0.012 - 0.001, "seat post %.3f..%.3f spans the gap at %s" % [b.position.y, b.end.y, over])
+			assert_true(b.size.x >= 0.016 and b.size.x <= 0.03, "seat post is wider than the pull rod: %.3f" % b.size.x)
+			assert_true(absf(b.get_center().x) < 0.002 and absf(b.get_center().z) < 0.002, "seat post on the tube's axis")
+		s.free()
+	Detail.set_level("normal")
+	var n := _build("hihat_stand")
+	assert_eq(_tagged(n, "seat_post").size(), 0, "no seat post in Normal")
+	n.free()
+
 func test_throne_detail() -> void:
 	for seat in ["round", "saddle"]:
 		var t := _build("throne", {"seat": seat})

@@ -80,6 +80,60 @@ the right. With nothing selected, the same panel holds the kit's settings:
 floor or stage, drum riser, rug, the drummer's height, and free sizes (which
 allow values beyond what is sold and flags them in red).
 
+## Quality settings
+
+**Settings → Quality** in the toolbar chooses how the 3D view looks.
+
+- **Normal**: the models as they have always been, quick on any computer.
+  This is what the app starts with the first time.
+- **High detail**: much finer models (lugs and claws, threaded tension rods,
+  snare wires, lathed cymbals, pedal chains and springs, hi-hat clutches,
+  wing screws) with physically based surfaces. Chrome, brass and lacquer reflect like metal and
+  lacquer; heads, felt, rubber, wood and carpet stay matte. It is built to run
+  smoothly on a laptop. The first switch takes a moment while the app
+  prepares the surface textures; the status bar says "Preparing high
+  detail…" until it is ready.
+
+Switching changes nothing in your kit: sizes, positions, the selection and
+undo history stay as they are, and kit files never record the quality.
+
+Below the detail level are separate effect switches. The first four are on by
+default. The ones marked *heavy* are off by default; turn them on if you have
+a strong graphics card.
+
+| Switch | What it does |
+| --- | --- |
+| Soft shadows | Shadows with soft edges, like real lights |
+| Ambient occlusion | Soft shading in corners, under drums and where parts meet |
+| Screen reflections | Shiny surfaces reflect what is on screen |
+| Glow | A gentle glow around the brightest highlights |
+| Sharper shadows (*heavy*) | Crisper, more detailed shadows |
+| Live reflections (*heavy*) | Reflections follow every change as it happens (needs High detail) |
+| Bounced light (*heavy*) | Light bounces off the floor and drums onto everything nearby |
+| Extra-smooth edges (*heavy*) | Smoother edges on thin rods and rims |
+
+A switch the computer's graphics can't do (on the OpenGL fallback, for
+example) is greyed out, and its tooltip says why.
+
+Your choices are remembered on this computer, in `settings.cfg` in the app's
+data folder (`%APPDATA%\Godot\app_userdata\Drumkit Constructor` on Windows,
+`~/.local/share/godot/app_userdata/Drumkit Constructor` on Linux). They are
+not part of any kit file.
+
+To try a setting for one run without changing what is remembered, start the
+app with options after `--`:
+
+- `--detail=normal` or `--detail=high`
+- `--effects=all`, `--effects=none`, or a comma list such as
+  `--effects=soft_shadows,glow` (the names are `soft_shadows`,
+  `ambient_occlusion`, `screen_reflections`, `glow`, `sharper_shadows`,
+  `live_reflections`, `bounced_light`, `smooth_edges`)
+- `--quality=low`: every effect off
+
+For example: `./DrumkitConstructor.x86_64 -- --detail=high --effects=all`.
+While any of these options is given, changes made in the Settings menu last
+for that run only.
+
 ## Build from source
 
 You need [Godot 4.8](https://godotengine.org/download) (the standard build,

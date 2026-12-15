@@ -5,8 +5,33 @@ const EXTENSION := ".drumkit.json"
 const MIGRATIONS := {}  # version -> Callable(doc) -> doc, upgrading to version + 1
 
 
+## Decimal places a kit file keeps (a nanometre, a billionth of a degree).
+## Godot reads about one long number in eight back one step off in its last
+## digit; numbers rounded to this many places read back to the same rounding,
+## so saving an opened kit again gives the same file.
+const DECIMALS := 9
+
+
 static func serialize(doc: Dictionary) -> String:
-	return JSON.stringify(doc, "\t", true, true)
+	return JSON.stringify(_rounded(doc), "\t", true, true)
+
+
+## A copy of `v` with every float rounded to DECIMALS places.
+static func _rounded(v: Variant) -> Variant:
+	match typeof(v):
+		TYPE_FLOAT:
+			return String.num(v, DECIMALS).to_float()
+		TYPE_DICTIONARY:
+			var out := {}
+			for k in v:
+				out[k] = _rounded(v[k])
+			return out
+		TYPE_ARRAY:
+			var out := []
+			for e in v:
+				out.append(_rounded(e))
+			return out
+	return v
 
 
 ## {"doc": Dictionary, "notes": PackedStringArray} or {"error": String}.

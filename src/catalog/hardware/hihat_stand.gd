@@ -64,6 +64,14 @@ func build(p: Dictionary) -> Node3D:
 	var seat := MeshKit.cylinder(0.022, 0.012, hw, 16)
 	HardwareCommon.put_along(root, seat, Vector3(0, h - 0.006, 0), HardwareCommon.tilted_axis(p["tilt"], 0.0))
 	if Detail.high():
+		# The seat's tilter post stands on the top tube, its thumb screw to the side.
+		var post := MeshKit.tube(Vector3(0, h - 0.031, 0), Vector3(0, h - 0.0115, 0), 0.0095, hw, 24)
+		post.name = "SeatPost"
+		root.add_child(Detail.tag(post, "seat_post"))
+		var screw := MeshKit.tube(Vector3(0.009, h - 0.021, 0), Vector3(0.017, h - 0.021, 0), 0.0022, Pbr.threaded(finish), 10)
+		root.add_child(Detail.tiny(screw))
+		var thumb := MeshKit.tube(Vector3(0.017, h - 0.021, 0), Vector3(0.022, h - 0.021, 0), 0.0055, hw, 16)
+		root.add_child(Detail.tiny(thumb))
 		_high_pedal(root, finish, p.get("legs", "three") == "three", base_m, h)
 		return root
 	root.add_child(MeshKit.tube(Vector3(0, h - 0.03, 0), Vector3(0, h + 0.12, 0), 0.0035, hw, 8))
