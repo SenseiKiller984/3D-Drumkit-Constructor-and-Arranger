@@ -119,6 +119,7 @@ static func _interface(main: Node) -> void:
 	check(asked, "starter over a kit asks first")
 	var n_before: int = store.doc["items"].size()
 	main.apply_starter("Rock 5-piece")
+	check(main.file_actions.current_path == "", "a starter is a new kit: Save asks for a file instead of overwriting the open one")
 	store.undo()
 	check(store.doc["items"].size() == n_before, "undo brings the kit back after a starter")
 	# Autosave writes the kit.

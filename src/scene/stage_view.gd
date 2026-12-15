@@ -46,6 +46,8 @@ var _stage_root: Node3D
 var _spots: Array[SpotLight3D] = []
 var _high := true
 var _mode := "floor"
+var _riser: MeshInstance3D
+var _riser_height := 0.0
 
 
 func _init() -> void:
@@ -146,6 +148,29 @@ func apply(env: Dictionary) -> void:
 		_env.fog_enabled = true
 	for s in _spots:
 		s.visible = stage_on
+	_build_riser(env)
+
+
+## Top of the drawn riser in metres, or -1 when no riser is drawn.
+func riser_top() -> float:
+	if _riser == null or not is_instance_valid(_riser):
+		return -1.0
+	return _riser.position.y + _riser_height * 0.5
+
+
+## The riser, in floor and stage mode alike, on the base pieces use
+## (KitWorld.riser_base), so what stands on it sits on its top.
+func _build_riser(env: Dictionary) -> void:
+	_riser = null
+	var r: Dictionary = env.get("riser", {})
+	if not r.get("enabled", false):
+		return
+	var rw := float(r.get("width", 2.4))
+	var rd := float(r.get("depth", 2.4))
+	_riser_height = float(r.get("height", 0.4))
+	_riser = MeshKit.box(Vector3(rw, _riser_height, rd), Materials.plastic(Color(0.12, 0.12, 0.13), 0.9))
+	_riser.position = Vector3(float(r.get("x", 0.0)), KitWorld.riser_base(env) + _riser_height * 0.5, float(r.get("z", 0.0)))
+	_stage_root.add_child(_riser)
 
 
 func set_quality(high: bool) -> void:
@@ -183,14 +208,6 @@ func _build_stage(env: Dictionary) -> void:
 	var edge := MeshKit.box(Vector3(w, 0.012, 0.03), Materials.plastic(Color(0.85, 0.75, 0.3), 0.6))
 	edge.position = Vector3(0, h + 0.002, -d * 0.5 + 0.02)
 	_stage_root.add_child(edge)
-	var r: Dictionary = env.get("riser", {})
-	if r.get("enabled", false):
-		var rw := float(r.get("width", 2.4))
-		var rd := float(r.get("depth", 2.4))
-		var rh := float(r.get("height", 0.4))
-		var riser := MeshKit.box(Vector3(rw, rh, rd), Materials.plastic(Color(0.12, 0.12, 0.13), 0.9))
-		riser.position = Vector3(float(r.get("x", 0.0)), h + rh * 0.5, float(r.get("z", 0.0)))
-		_stage_root.add_child(riser)
 	var target := Vector3(0, h + 0.8, 0)
 	var spots := [Vector3(-3.2, h + 4.5, -4.0), Vector3(3.2, h + 4.5, -4.0), Vector3(0.6, h + 5.0, 3.5)]
 	var colours := [Color(1.0, 0.92, 0.82), Color(0.86, 0.9, 1.0), Color(1.0, 0.78, 0.6)]

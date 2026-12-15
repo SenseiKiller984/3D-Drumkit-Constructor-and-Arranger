@@ -31,6 +31,12 @@ var _choices: Array = []
 var _syncing := false
 var _flagged := false
 var _in_gesture := false
+## The text set_value last put in the box: leaving the box with it unchanged
+## is not an edit (it is rounded, so writing it back would move the value).
+var _shown_text := ""
+## True while the box is leaving the tree (a panel rebuild); its focus loss
+## then never writes back.
+var _leaving := false
 
 
 static func create(p_def: ParamDef, p_value: Variant, p_display: String, p_free_mode: bool) -> ParamField:
@@ -104,6 +110,7 @@ func set_value(v: Variant) -> void:
 			slider.set_value_no_signal(dv)
 			if not box.has_focus():
 				box.text = Units.trim(dv, _DECIMALS.get(display_unit(), 2))
+				_shown_text = box.text
 			_flagged = not def.in_range(v)
 			box.theme_type_variation = "FlaggedEdit" if _flagged else ""
 			box.tooltip_text = "Outside the usual range (%s)" % _range_text() if _flagged else ""
@@ -220,7 +227,12 @@ func _build_number() -> void:
 		_apply_text(t)
 		if box.is_inside_tree():
 			box.release_focus())
-	box.focus_exited.connect(func() -> void: _apply_text(box.text))
+	box.focus_exited.connect(func() -> void:
+		if not _leaving:
+			_apply_text(box.text))
+	# Children leave the tree before their parent, so watch the box itself.
+	box.tree_exiting.connect(func() -> void: _leaving = true)
+	box.tree_entered.connect(func() -> void: _leaving = false)
 	row.add_child(box)
 	_unit = Label.new()
 	_unit.text = unit_text()
@@ -245,6 +257,8 @@ func _build_number() -> void:
 
 
 func _apply_text(t: String) -> void:
+	if t.strip_edges() == _shown_text:
+		return
 	var s := t.strip_edges().trim_suffix(unit_text()).strip_edges()
 	if s.is_valid_float():
 		set_display_value(s.to_float())

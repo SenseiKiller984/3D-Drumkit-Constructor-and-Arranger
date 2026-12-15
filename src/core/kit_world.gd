@@ -8,11 +8,18 @@ static func surface_height(env: Dictionary, x: float, z: float) -> float:
 	var stage: Dictionary = env["stage"]
 	var riser: Dictionary = env["riser"]
 	if riser["enabled"] and _inside(x, z, riser["x"], riser["z"], riser["width"], riser["depth"]):
-		var base := 0.0
-		if on_stage_mode and _inside(riser["x"], riser["z"], 0.0, 0.0, stage["width"], stage["depth"]):
-			base = stage["height"]
-		return base + float(riser["height"])
+		return riser_base(env) + float(riser["height"])
 	if on_stage_mode and _inside(x, z, 0.0, 0.0, stage["width"], stage["depth"]):
+		return float(stage["height"])
+	return 0.0
+
+
+## Height the riser stands on: the stage deck when the stage is on and the
+## riser's centre is over it, else the hall floor.
+static func riser_base(env: Dictionary) -> float:
+	var stage: Dictionary = env["stage"]
+	var riser: Dictionary = env["riser"]
+	if env["mode"] == "stage" and _inside(riser["x"], riser["z"], 0.0, 0.0, stage["width"], stage["depth"]):
 		return float(stage["height"])
 	return 0.0
 

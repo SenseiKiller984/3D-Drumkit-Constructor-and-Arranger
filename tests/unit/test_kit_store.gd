@@ -99,6 +99,22 @@ func test_remove_cascades_and_undo_restores() -> void:
 	assert_eq(s.doc["items"].size(), 4)
 
 
+func test_removing_a_stand_notes_what_went_with_it() -> void:  # Review Focus 1
+	var s := KitStore.new(FixtureTypes.chain_doc())
+	var notes := []
+	s.notice.connect(func(t): notes.append(t))
+	s.remove(PackedStringArray(["post"]))
+	assert_eq(notes, ["3 pieces were removed because their mount went away."])
+	s.undo()
+	assert_eq(s.doc["items"].size(), 4, "one Undo brings everything back")
+	notes.clear()
+	var all := PackedStringArray()
+	for it in s.doc["items"]:
+		all.append(it["id"])
+	s.remove(all)
+	assert_eq(notes, [], "nothing to note when every piece was selected")
+
+
 func test_vanished_socket_removes_children_with_notice() -> void:
 	var s := KitStore.new(_rack_doc())
 	var notes := []

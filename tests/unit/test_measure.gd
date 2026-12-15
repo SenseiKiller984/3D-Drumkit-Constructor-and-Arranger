@@ -133,3 +133,17 @@ func test_dimension_lines_label_width_and_depth() -> void:
 	dl.show_rect(Rect2(), "cm")
 	assert_eq(dl.labels(), PackedStringArray())
 	dl.free()
+
+
+## Excel on Windows reads a CSV without a byte-order mark as ANSI and shows
+## "×" as "Ã—", so the saved CSV starts with the UTF-8 mark.
+func test_saved_csv_opens_as_utf8_in_spreadsheets() -> void:
+	var dlg := PartsListDialog.new()
+	dlg.fill(StarterKits.build("Rock 5-piece"))
+	var p := "user://test_parts.csv"
+	assert_eq(dlg.save_csv(p), OK)
+	var bytes := FileAccess.get_file_as_bytes(p)
+	assert_eq(Array(bytes.slice(0, 3)), [0xEF, 0xBB, 0xBF], "UTF-8 byte-order mark")
+	assert_eq(bytes.slice(3).get_string_from_utf8(), PartsList.to_csv(dlg.rows()))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
+	dlg.free()

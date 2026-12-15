@@ -78,18 +78,22 @@ func copy_to_clipboard() -> void:
 	toast_requested.emit("Parts list copied.")
 
 
+## UTF-8 with a byte-order mark, so spreadsheet apps (Excel on Windows) read
+## "×" and other non-ASCII labels correctly.
 func save_csv(path: String) -> Error:
-	return _write(path, PartsList.to_csv(_rows))
+	return _write(path, PartsList.to_csv(_rows), true)
 
 
 func save_text(path: String) -> Error:
 	return _write(path, PartsList.to_text(_rows, _kit_name))
 
 
-func _write(path: String, text: String) -> Error:
+func _write(path: String, text: String, bom := false) -> Error:
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
 		return FileAccess.get_open_error()
+	if bom:
+		f.store_buffer(PackedByteArray([0xEF, 0xBB, 0xBF]))
 	f.store_string(text)
 	f.close()
 	return OK

@@ -30,6 +30,8 @@ var _count_label: Label
 ## The kit's current warnings; those naming the selected piece are listed.
 var warnings: Array = []
 var _warn_box: VBoxContainer
+var _refreshing := false
+var _refresh_again := false
 
 
 func _ready() -> void:
@@ -100,11 +102,20 @@ func settings_panel() -> KitSettingsPanel:
 func refresh() -> void:
 	if store == null or _body == null:
 		return
+	if _refreshing:
+		# A store change from inside a refresh: run once more afterwards.
+		_refresh_again = true
+		return
+	_refreshing = true
 	var shape := _shape_now()
 	if shape != _shape:
 		_rebuild(shape)
 	else:
 		_update()
+	_refreshing = false
+	if _refresh_again:
+		_refresh_again = false
+		refresh()
 
 
 func _shape_now() -> String:

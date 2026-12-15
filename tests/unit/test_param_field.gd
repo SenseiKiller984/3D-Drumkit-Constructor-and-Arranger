@@ -123,3 +123,41 @@ func test_catalog_search_matches_name_and_description() -> void:
 	assert_true(CatalogPanel.matches(t, "FLOOR"))
 	assert_true(CatalogPanel.matches(t, t.description.substr(0, 12).to_upper()))
 	assert_false(CatalogPanel.matches(t, "zzz-not-there"))
+
+
+func _seat() -> ParamDef:
+	return ParamDef.number("seat_height", "Seat height", "cm", 46, 74, 56)
+
+
+func test_leaving_the_box_without_an_edit_emits_nothing() -> void:  # Review Focus 3
+	var f := ParamField.create(_seat(), 56.0, "in", false)
+	var got := _collect(f)
+	assert_eq(f.box.text, "22.05", "the box shows a rounded value")
+	f.box.focus_exited.emit()
+	assert_eq(got.size(), 0, "the rounded text is not written back")
+	assert_eq(f.value, 56.0)
+	f.free()
+
+
+func test_leaving_the_box_after_typing_applies_the_edit() -> void:
+	var f := ParamField.create(_seat(), 56.0, "in", false)
+	var got := _collect(f)
+	f.box.text = "23"
+	f.box.focus_exited.emit()
+	assert_eq(got.size(), 1)
+	assert_near(got[0], 58.42, 1e-6)
+	f.free()
+
+
+func test_a_box_removed_from_the_panel_emits_nothing() -> void:
+	var host := Node.new()
+	Engine.get_main_loop().root.add_child(host)
+	var f := ParamField.create(_seat(), 56.0, "in", false)
+	host.add_child(f)
+	var got := _collect(f)
+	f.box.text = "23"
+	host.remove_child(f)
+	f.box.focus_exited.emit()
+	assert_eq(got.size(), 0, "a field on its way out never writes back")
+	f.free()
+	host.free()

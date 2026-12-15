@@ -171,6 +171,41 @@ func test_tilted_cylinders_that_cross_overlap() -> void:
 	assert_eq(Overlap.check(d, KitWorld.compute(d)).size(), 1)
 
 
+func test_a_stand_pole_through_a_ride_overlaps() -> void:
+	var b := KitBuilder.new()
+	var ride := b.on_floor("straight_cymbal_stand", 0, -60, 0, {"tilt": 0.0})
+	b.on(ride, "top", "cymbal", {"kind": "ride", "size": 20.0})
+	b.on_floor("straight_cymbal_stand", 18, -60, 0, {"height": 185.0})
+	var d := b.doc("Pole through ride")
+	assert_eq(Overlap.check(d, KitWorld.compute(d)).size(), 1, "the second stand's upright passes through the ride")
+
+
+func test_crossing_booms_overlap() -> void:
+	var b := KitBuilder.new()
+	b.on_floor("boom_cymbal_stand", 30, -60, 0, {"height": 120.0, "boom_length": 60.0, "boom_angle": 90.0, "boom_direction": 60.0})
+	b.on_floor("boom_cymbal_stand", -30, -60, 0, {"height": 120.0, "boom_length": 60.0, "boom_angle": 90.0, "boom_direction": -60.0})
+	var d := b.doc("Crossed booms")
+	assert_eq(Overlap.check(d, KitWorld.compute(d)).size(), 1, "level booms at one height cross")
+
+
+func _disc() -> Dictionary:
+	return {"type": "cylinder", "center": Vector3(0, 1, 0), "axis": Vector3.UP, "radius": 0.25, "half_height": 0.005}
+
+
+func _tube(a: Vector3, b: Vector3) -> Dictionary:
+	return {"type": "capsule", "a": a, "b": b, "radius": 0.0125}
+
+
+## Placed so that no sample point lands on the crossing.
+func test_thin_shapes_overlap_exactly() -> void:
+	assert_true(Overlap.shapes_overlap(_disc(), _tube(Vector3(0.18, 0.1, 0), Vector3(0.18, 2, 0))), "pole through a disc")
+	assert_false(Overlap.shapes_overlap(_disc(), _tube(Vector3(0.28, 0, 0), Vector3(0.28, 2, 0))), "pole just outside the rim")
+	assert_true(Overlap.shapes_overlap(_disc(), _tube(Vector3(-1, 1.015, 0), Vector3(1, 1.015, 0))), "tube resting on the disc")
+	assert_false(Overlap.shapes_overlap(_disc(), _tube(Vector3(-1, 1.03, 0), Vector3(1, 1.03, 0))), "tube 1 cm above the disc")
+	assert_true(Overlap.shapes_overlap(_tube(Vector3(-0.3, 1, 0), Vector3(0.7, 1, 0)), _tube(Vector3(0, 1, -0.3), Vector3(0, 1, 0.7))), "tubes crossing")
+	assert_false(Overlap.shapes_overlap(_tube(Vector3(-0.5, 1, 0), Vector3(0.5, 1, 0)), _tube(Vector3(0, 1.05, -0.5), Vector3(0, 1.05, 0.5))), "tubes 5 cm apart")
+
+
 func test_background_pieces_never_overlap() -> void:
 	var b := KitBuilder.new()
 	b.on_floor("drum_rug", 0, 0)

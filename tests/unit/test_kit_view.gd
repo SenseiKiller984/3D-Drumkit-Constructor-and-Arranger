@@ -105,3 +105,25 @@ func _any_overlay(n: Node) -> bool:
 		if _any_overlay(c):
 			return true
 	return false
+
+
+## The drawn riser's top is where pieces on it stand, in floor and stage
+## mode, and also when the riser sits off the stage.
+func test_riser_is_drawn_where_pieces_stand() -> void:
+	var cases := [["floor", 0.0, 0.0], ["stage", 0.0, 0.0], ["stage", 6.0, 0.0]]
+	for c in cases:
+		var env: Dictionary = KitDoc.new_doc()["environment"]
+		env["mode"] = c[0]
+		env["riser"]["enabled"] = true
+		env["riser"]["x"] = c[1]
+		env["riser"]["z"] = c[2]
+		var sv := StageView.new()
+		sv.apply(env)
+		var top := sv.riser_top()
+		assert_near(top, KitWorld.surface_height(env, c[1], c[2]), 1e-6, "riser top, %s at x=%s" % [c[0], c[1]])
+		sv.free()
+	var off: Dictionary = KitDoc.new_doc()["environment"]
+	var sv2 := StageView.new()
+	sv2.apply(off)
+	assert_eq(sv2.riser_top(), -1.0, "no riser drawn when it is off")
+	sv2.free()

@@ -204,6 +204,12 @@ func remove(ids: PackedStringArray) -> void:
 	_snapshot()
 	doc["items"] = doc["items"].filter(func(it): return not gone.has(it["id"]))
 	changed.emit("items")
+	var carried := 0
+	for id in gone:
+		if not ids.has(id):
+			carried += 1
+	if carried > 0:
+		_notice_removed(carried)
 
 
 func set_locked(ids: PackedStringArray, locked: bool) -> void:
@@ -393,7 +399,10 @@ func _drop_children_without_socket(parent_id: String) -> void:
 	if gone.is_empty():
 		return
 	doc["items"] = doc["items"].filter(func(it): return not gone.has(it["id"]))
-	var n := gone.size()
+	_notice_removed(gone.size())
+
+
+func _notice_removed(n: int) -> void:
 	notice.emit("1 piece was removed because its mount went away." if n == 1 else "%d pieces were removed because their mount went away." % n)
 
 

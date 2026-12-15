@@ -1,7 +1,10 @@
 class_name Overlap
 ## Pieces that pass through each other, from their collision shapes (local
-## cylinders and capsules). Bounding spheres rule out far pairs; then sample
-## points of each shape are tested inside the other. A piece never overlaps
+## cylinders and capsules). Bounding spheres rule out far pairs. Tubes
+## (capsules) are tested exactly: against a tube by the distance between their
+## axes, against a cylinder by the distance to its axis within its height, so
+## thin tubes and discs cannot slip between sample points. Two cylinders test
+## sample points of each inside the other. A piece never overlaps
 ## the pieces it hangs from or that hang from it, and background pieces (the
 ## rug) never overlap anything.
 
@@ -72,6 +75,12 @@ static func shapes_overlap(a: Dictionary, b: Dictionary) -> bool:
 	var bb := bounds(b)
 	if (ba["center"] as Vector3).distance_to(bb["center"]) > float(ba["radius"]) + float(bb["radius"]):
 		return false
+	if a["type"] == "capsule" and b["type"] == "capsule":
+		return segment_distance(a["a"], a["b"], b["a"], b["b"]) <= float(a["radius"]) + float(b["radius"])
+	if a["type"] == "capsule":
+		return capsule_hits_cylinder(a, b)
+	if b["type"] == "capsule":
+		return capsule_hits_cylinder(b, a)
 	for p in samples(a):
 		if contains(b, p):
 			return true
@@ -148,6 +157,67 @@ static func contains(s: Dictionary, p: Vector3) -> bool:
 	if absf(along) > float(s["half_height"]):
 		return false
 	return (d - ax * along).length() <= float(s["radius"])
+
+
+## A tube against a cylinder: the part of the tube's axis within the
+## cylinder's height (widened by the tube's radius) must come within the two
+## radii of the cylinder's axis.
+static func capsule_hits_cylinder(cap: Dictionary, cyl: Dictionary) -> bool:
+	var c: Vector3 = cyl["center"]
+	var ax: Vector3 = cyl["axis"]
+	var h: float = cyl["half_height"]
+	var r: float = cap["radius"]
+	var a: Vector3 = cap["a"]
+	var b: Vector3 = cap["b"]
+	var ta := (a - c).dot(ax)
+	var tb := (b - c).dot(ax)
+	var lim := h + r
+	var s0 := 0.0
+	var s1 := 1.0
+	var dt := tb - ta
+	if absf(dt) < 1e-9:
+		if absf(ta) > lim:
+			return false
+	else:
+		var u0 := (-lim - ta) / dt
+		var u1 := (lim - ta) / dt
+		s0 = maxf(s0, minf(u0, u1))
+		s1 = minf(s1, maxf(u0, u1))
+		if s0 > s1:
+			return false
+	return segment_distance(a.lerp(b, s0), a.lerp(b, s1), c - ax * h, c + ax * h) <= float(cyl["radius"]) + r
+
+
+## Shortest distance between segments p1-q1 and p2-q2.
+static func segment_distance(p1: Vector3, q1: Vector3, p2: Vector3, q2: Vector3) -> float:
+	var d1 := q1 - p1
+	var d2 := q2 - p2
+	var r := p1 - p2
+	var a := d1.dot(d1)
+	var e := d2.dot(d2)
+	var f := d2.dot(r)
+	var s := 0.0
+	var t := 0.0
+	if a <= 1e-12 and e <= 1e-12:
+		return p1.distance_to(p2)
+	if a <= 1e-12:
+		t = clampf(f / e, 0.0, 1.0)
+	else:
+		var c := d1.dot(r)
+		if e <= 1e-12:
+			s = clampf(-c / a, 0.0, 1.0)
+		else:
+			var bb := d1.dot(d2)
+			var denom := a * e - bb * bb
+			s = clampf((bb * f - c * e) / denom, 0.0, 1.0) if denom > 1e-12 else 0.0
+			t = (bb * s + f) / e
+			if t < 0.0:
+				t = 0.0
+				s = clampf(-c / a, 0.0, 1.0)
+			elif t > 1.0:
+				t = 1.0
+				s = clampf((bb - c) / a, 0.0, 1.0)
+	return (p1 + d1 * s).distance_to(p2 + d2 * t)
 
 
 static func _perp(axis: Vector3) -> Array[Vector3]:

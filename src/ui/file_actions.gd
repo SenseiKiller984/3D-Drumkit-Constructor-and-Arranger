@@ -24,13 +24,20 @@ func new_kit() -> void:
 	toast_requested.emit("New empty kit. Undo brings the previous one back.")
 
 
-## Opens a kit file. Returns "" or the reason it couldn't be opened.
+## Forgets the open file (a starter was loaded): Save then asks for a file
+## instead of overwriting the one that was open.
+func forget_path() -> void:
+	_set_path("")
+
+
+## Opens a kit file as one undo step (Undo brings the previous kit back).
+## Returns "" or the reason it couldn't be opened.
 func open_path(path: String) -> String:
 	var r := KitFile.load_path(path)
 	if r.has("error"):
 		_report("Couldn't open %s" % path.get_file(), r["error"])
 		return r["error"]
-	store.load_doc(r["doc"])
+	store.replace_doc(r["doc"])
 	_set_path(path)
 	var notes: Array = r.get("notes", [])
 	if notes.is_empty():

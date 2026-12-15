@@ -103,3 +103,19 @@ func test_autosave_round_trip() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(a.path))
 	assert_eq(Autosave.restore(a.path), {})
 	a.free()
+
+
+func test_open_is_one_undo_step() -> void:
+	var p := "user://test_open_undo.drumkit.json"
+	assert_eq(KitFile.save(p, _sample_doc()), OK)
+	var unsaved := KitDoc.new_doc()
+	unsaved["name"] = "Unsaved work"
+	var s := KitStore.new(unsaved)
+	var fa := FileActions.new()
+	fa.bind(s)
+	assert_eq(fa.open_path(p), "")
+	assert_eq(s.doc["name"], "Sample")
+	assert_true(s.undo(), "Open can be undone")
+	assert_eq(s.doc["name"], "Unsaved work", "the previous kit comes back")
+	fa.free()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
