@@ -44,6 +44,19 @@ func test_metres_uv_mode() -> void:
 	assert_near(vmax, 1.0, 1e-4, "one repeat per 10 cm")
 
 
+## Threads keep the same pitch on every rod: v runs one repeat per centimetre
+## along the axis, whatever the rod's length.
+func test_rod_mesh_uv_runs_along_in_centimetres() -> void:
+	for length in [0.02, 0.05]:
+		var uv: PackedVector2Array = MeshKit.rod_mesh(length, 0.002).surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]
+		var lo := INF
+		var hi := -INF
+		for u in uv:
+			lo = minf(lo, u.y)
+			hi = maxf(hi, u.y)
+		assert_near(hi - lo, length / 0.01, 1e-4, "%.2f m rod" % length)
+
+
 func _tri(root: Node3D) -> int:
 	return KitStats.triangles([root] as Array[Node3D])
 

@@ -5,7 +5,8 @@ class_name MeshKit
 ## Surface of revolution around +Y. `profile` points are (radius, y), ordered so
 ## the surface's outside is on the left of travel (e.g. a top surface runs from
 ## the axis outward). uv_mode "radial": v = r / r_max; "length": v = distance along profile;
-## "metres": v = r / 0.1 (one texture repeat per 10 cm, the same on every size).
+## "metres": v = r / 0.1 (one texture repeat per 10 cm, the same on every size);
+## "axial": v = y / 0.01 (one repeat per centimetre along the axis, for threads).
 ## In High detail the mesh is smoother (Detail.segments) and carries tangents.
 static func lathe(profile: PackedVector2Array, segments: int = 48, uv_mode: String = "radial") -> ArrayMesh:
 	var verts := PackedVector3Array()
@@ -47,9 +48,9 @@ static func lathe(profile: PackedVector2Array, segments: int = 48, uv_mode: Stri
 			na = (seg_n[i - 1] + seg_n[i]).normalized()
 		if i < n - 2 and seg_n[i + 1].dot(seg_n[i]) > smooth:
 			nb = (seg_n[i + 1] + seg_n[i]).normalized()
-		var va := _lathe_v(uv_mode, a.x, r_max, walked, total)
+		var va := _lathe_v(uv_mode, a, r_max, walked, total)
 		walked += a.distance_to(b)
-		var vb := _lathe_v(uv_mode, b.x, r_max, walked, total)
+		var vb := _lathe_v(uv_mode, b, r_max, walked, total)
 		# Tangents run around the axis (+u), already at right angles to the
 		# normal; the sign makes the binormal follow +v (n × t · dp reduces to
 		# n.y·dx − n.x·dy, the same at every angle).
@@ -86,12 +87,14 @@ static func lathe(profile: PackedVector2Array, segments: int = 48, uv_mode: Stri
 	return mesh
 
 
-static func _lathe_v(uv_mode: String, r: float, r_max: float, walked: float, total: float) -> float:
+static func _lathe_v(uv_mode: String, p: Vector2, r_max: float, walked: float, total: float) -> float:
 	match uv_mode:
 		"radial":
-			return r / r_max
+			return p.x / r_max
 		"metres":
-			return r / 0.1
+			return p.x / 0.1
+		"axial":
+			return p.y / 0.01
 	return walked / total
 
 
@@ -99,6 +102,90 @@ static func lathe_instance(profile: PackedVector2Array, mat: Material, segments:
 	var mi := MeshInstance3D.new()
 	mi.mesh = lathe(profile, segments, uv_mode)
 	mi.material_override = mat
+	return mi
+
+
+## Closed lathe outline of a rectangle with rounded corners in the (radius, y)
+## plane: radii i..o, heights b..t, corner radius k (30° steps, so the lathe
+## shades the corners smooth). Clockwise, so its outside faces out.
+static func rounded_outline(i: float, o: float, b: float, t: float, k: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var corners := [[Vector2(o - k, t - k), 0.0], [Vector2(o - k, b + k), 90.0], [Vector2(i + k, b + k), 180.0], [Vector2(i + k, t - k), 270.0]]
+	for c in corners:
+		for step in 4:
+			var a := deg_to_rad(c[1] + step * 30.0)
+			out.append(c[0] + Vector2(sin(a), cos(a)) * k)
+	out.append(out[0])
+	return out
+
+
+## A flat oval disc along +Y, centred: half-widths ax (x) and az (z), with
+## true normals and tangents (a scaled cylinder's would skew once merged).
+static func oval_disc(ax: float, az: float, thick: float, mat: Material, segments: int = 32) -> MeshInstance3D:
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var tans := PackedFloat32Array()
+	var uvs := PackedVector2Array()
+	var idx := PackedInt32Array()
+	var ht := thick * 0.5
+	for cap in [1.0, -1.0]:
+		var base := verts.size()
+		verts.append(Vector3(0, cap * ht, 0))
+		uvs.append(Vector2(0.5, 0.5))
+		for s in segments + 1:
+			var a := TAU * float(s) / float(segments)
+			verts.append(Vector3(ax * cos(a), cap * ht, az * sin(a)))
+			uvs.append(Vector2(0.5 + 0.5 * cos(a), 0.5 + 0.5 * sin(a)))
+		for i in segments + 2:
+			norms.append(Vector3(0, cap, 0))
+			tans.append_array([1.0, 0.0, 0.0, 1.0])
+		for s in segments:
+			if cap > 0.0:
+				idx.append_array([base + 1 + s, base + 2 + s, base])
+			else:
+				idx.append_array([base + 2 + s, base + 1 + s, base])
+	var base := verts.size()
+	for s in segments + 1:
+		var a := TAU * float(s) / float(segments)
+		var n := Vector3(cos(a) / ax, 0, sin(a) / az).normalized()
+		var t := Vector3(-ax * sin(a), 0, az * cos(a)).normalized()
+		for y in [ht, -ht]:
+			verts.append(Vector3(ax * cos(a), y, az * sin(a)))
+			norms.append(n)
+			tans.append_array([t.x, t.y, t.z, 1.0])
+			uvs.append(Vector2(float(s) / float(segments), 0.0 if y > 0.0 else 1.0))
+	for s in segments:
+		var i0 := base + s * 2
+		idx.append_array([i0, i0 + 1, i0 + 2, i0 + 1, i0 + 3, i0 + 2])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_TANGENT] = tans
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	return mi
+
+
+## A solid rod along +Y, centred, with "axial" UVs (v = 1 per cm along it),
+## for threaded parts. Share one mesh between rods of the same size.
+static func rod_mesh(length: float, radius: float, segments: int = 8) -> ArrayMesh:
+	var hl := length * 0.5
+	return lathe(PackedVector2Array([Vector2(0, hl), Vector2(radius, hl), Vector2(radius, -hl), Vector2(0, -hl)]), segments, "axial")
+
+
+## `mesh`, built along +Y and centred, placed to run from a to b.
+static func along(mesh: Mesh, a: Vector3, b: Vector3, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	var dir := (b - a).normalized() if a.distance_to(b) > 1e-6 else Vector3.UP
+	mi.transform = Transform3D(Socket.frame(Vector3.ZERO, dir).basis, (a + b) * 0.5)
 	return mi
 
 

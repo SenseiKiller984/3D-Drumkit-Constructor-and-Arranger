@@ -40,6 +40,9 @@ func build(p: Dictionary) -> Node3D:
 		var ang := PI + TAU * k / 3.0 + PI / count
 		var dir := Vector3(sin(ang), 0, cos(ang))
 		var top := dir * (r + 0.022) + Vector3(0, cy + h * 0.25 + 0.03, 0)
+		if Detail.high():
+			_high_leg(root, r, ang, dir, cy + h * 0.25, top, dir * (r + 0.07) + Vector3(0, 0.012, 0), hw)
+			continue
 		var block := MeshKit.box(Vector3(0.03, 0.05, 0.025), hw)
 		block.transform = Transform3D(Basis(Vector3.UP, ang), dir * (r + 0.012) + Vector3(0, cy + h * 0.25, 0))
 		root.add_child(block)
@@ -49,6 +52,38 @@ func build(p: Dictionary) -> Node3D:
 		pad.position = foot
 		root.add_child(pad)
 	return root
+
+
+## High detail leg: a bracket (plate on a gasket, web, and a housing round the
+## leg), an eye bolt with a wing screw that clamps the leg, a capped leg, and
+## a rubber foot.
+func _high_leg(root: Node3D, r: float, ang: float, dir: Vector3, at_y: float, top: Vector3, foot: Vector3, hw: Material) -> void:
+	var face := Basis(Vector3.UP, ang)
+	var d := (foot - top).normalized()
+	var through := top.lerp(foot, (top.y - at_y) / (top.y - foot.y))  # where the leg passes the bracket
+	var bracket := Node3D.new()
+	bracket.name = "LegBracket"
+	var plate := MeshKit.box(Vector3(0.03, 0.05, 0.004), hw)
+	plate.transform = Transform3D(face, dir * (r + 0.0005) + Vector3(0, at_y, 0))
+	bracket.add_child(plate)
+	var gasket := MeshKit.box(Vector3(0.034, 0.054, 0.0008), Materials.rubber())
+	gasket.transform = Transform3D(face, dir * (r - 0.0011) + Vector3(0, at_y, 0))
+	bracket.add_child(gasket)
+	var web := MeshKit.box(Vector3(0.014, 0.04, 0.016), hw)
+	web.transform = Transform3D(face, dir * (r + 0.01) + Vector3(0, at_y, 0))
+	bracket.add_child(web)
+	bracket.add_child(MeshKit.tube(through - d * 0.0225, through + d * 0.0225, 0.0105, hw, 18))
+	root.add_child(Detail.tag(bracket, "leg_bracket"))
+	var bolt := Node3D.new()
+	bolt.name = "EyeBolt"
+	bolt.add_child(MeshKit.tube(through + dir * 0.0095, through + dir * 0.0185, 0.003, hw, 10))
+	var wing := MeshKit.box(Vector3(0.022, 0.009, 0.0025), hw)
+	wing.transform = Transform3D(face, through + dir * 0.0195)
+	bolt.add_child(wing)
+	root.add_child(Detail.tag(bolt, "eye_bolt"))
+	root.add_child(MeshKit.tube(top, foot - d * 0.03, 0.0055, hw, 10))
+	root.add_child(MeshKit.tube(top - d * 0.004, top + d * 0.002, 0.0062, Materials.plastic(Color(0.03, 0.03, 0.03), 0.6), 12))
+	root.add_child(Detail.tag(DrumCommon.rubber_foot(top, foot, 0.0055), "leg_foot"))
 
 
 func strike_points(p: Dictionary) -> Array[Dictionary]:

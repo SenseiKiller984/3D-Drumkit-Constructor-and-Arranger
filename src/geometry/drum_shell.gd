@@ -15,8 +15,11 @@ static func lug_count(diameter_in: float) -> int:
 
 ## opts: finish, color, hardware, top_head, bottom_head ("coated"|"clear"|"black"|"mesh"|"none"),
 ## hoops ("metal"|"wood"), lugs (bool), vent (bool), single (bool: no bottom head, hoop or
-## bottom lugs), shell_material (Material: replaces the finish, e.g. for metal shells).
+## bottom lugs), shell_material (Material: replaces the finish, e.g. for metal shells),
+## claws (bool, High detail: claw hooks and T-handle rods, as on a bass drum).
 static func build(diameter_in: float, depth_in: float, opts: Dictionary = {}) -> Node3D:
+	if Detail.high():
+		return DrumShellHigh.build(diameter_in, depth_in, opts)
 	var root := Node3D.new()
 	root.name = "DrumShell"
 	var r := Units.to_m(diameter_in, "in") * 0.5

@@ -83,6 +83,27 @@ static func hardware(finish: String) -> StandardMaterial3D:
 	return m
 
 
+## Threaded steel (tension rods, spindles, coiled snare wires) in a hardware
+## finish. Its threads run across v, so use it on MeshKit.rod_mesh parts.
+static func threaded(finish: String) -> StandardMaterial3D:
+	var key := "threaded:" + finish
+	if _cache.has(key):
+		return _cache[key]
+	var m: StandardMaterial3D
+	match finish:
+		"black":
+			m = _new(key, POWDER_BLACK, 0.45)
+		"brushed":
+			m = _new(key, STEEL, 0.3)
+			m.metallic = 1.0
+		_:
+			m = _new(key, CHROME, 0.12)
+			m.metallic = 1.0
+	_normal(m, "thread_normal", 1.0)
+	_cache[key] = m
+	return m
+
+
 static func cymbal(finish: String) -> StandardMaterial3D:
 	var key := "cymbal:" + finish
 	if _cache.has(key):

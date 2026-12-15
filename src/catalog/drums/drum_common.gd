@@ -126,6 +126,19 @@ static func single_head_params(finish_default := "lacquer", head_default := "coa
 	]
 
 
+## High detail rubber foot on a leg running from `from` to `foot`: a sleeve
+## over the leg's end and a rounded tip resting where Normal's ball rests.
+static func rubber_foot(from: Vector3, foot: Vector3, leg_r: float) -> Node3D:
+	var n := Node3D.new()
+	n.name = "Foot"
+	var d := (foot - from).normalized()
+	n.add_child(MeshKit.tube(foot - d * 0.035, foot, leg_r + 0.0028, Materials.rubber(), 14))
+	var tip := MeshKit.sphere(0.012, Materials.rubber(), 14)
+	tip.position = foot
+	n.add_child(tip)
+	return n
+
+
 ## Options for a single-headed DrumShell from a drum's params.
 static func single_opts(p: Dictionary) -> Dictionary:
 	var o := shell_opts(p)
