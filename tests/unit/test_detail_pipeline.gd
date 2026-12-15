@@ -122,6 +122,48 @@ func test_surface_grid_sweep_and_coil_face_outward() -> void:
 	assert_true(_faces_out(spring, axis) < tris / 20, "coil faces outward")
 
 
+func test_rounded_box_and_path_tube_face_outward() -> void:
+	Detail.set_level("high")
+	var size := Vector3(0.2, 0.1, 0.3)
+	var box := MeshKit.rounded_box(size, 0.01)
+	assert_vec_near(box.get_aabb().size, size, 1e-5)
+	assert_vec_near(box.get_aabb().position, -size * 0.5, 1e-5)
+	# Every vertex's normal points away from the inner box it is rounded off.
+	var inner := size * 0.5 - Vector3.ONE * 0.01
+	assert_eq(_faces_out(box, func(p: Vector3) -> Vector3: return p.clamp(-inner, inner) - (p - p.clamp(-inner, inner)).normalized() * 1e-6), 0, "rounded box")
+	# A bent rod through four points, including a straight-up run.
+	var pts := PackedVector3Array([Vector3(0, 0, 0), Vector3(0.2, 0, 0), Vector3(0.2, 0.3, 0), Vector3(0.2, 0.3, 0.2)])
+	var path := MeshKit.spline(pts, 8)
+	assert_eq(path.size(), 3 * 8 + 1)
+	assert_vec_near(path[0], pts[0], 1e-6)
+	assert_vec_near(path[8], pts[1], 1e-6)
+	assert_vec_near(path[path.size() - 1], pts[3], 1e-6)
+	var rod := MeshKit.tube_path(path, 0.005, 8)
+	var near := func(p: Vector3) -> Vector3:
+		var best := path[0]
+		for i in range(1, path.size()):
+			var q := Geometry3D.get_closest_point_to_segment(p, path[i - 1], path[i])
+			if q.distance_to(p) < best.distance_to(p):
+				best = q
+		return best
+	assert_eq(_faces_out(rod, near), 0, "path tube")
+	# No twist: each ring keeps its vertices about one wire radius from the path.
+	for v in rod.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array:
+		assert_true(absf((near.call(v) as Vector3).distance_to(v) - 0.005) < 0.0008, "ring radius at %s" % v)
+
+
+func test_arc_block_faces_outward() -> void:
+	Detail.set_level("high")
+	var m := MeshKit.arc_block(0.1, 0.11, -0.01, 0.01, 0.2, 1.0, 6)
+	# Normals point away from the block's middle line (radius 0.105, height 0).
+	var mid := func(p: Vector3) -> Vector3:
+		var a := clampf(atan2(p.x, p.z), 0.25, 0.95)
+		return Vector3(sin(a), 0, cos(a)) * 0.105
+	assert_eq(_faces_out(m, mid), 0, "arc block")
+	var b := m.get_aabb()
+	assert_true(b.end.y <= 0.0100001 and b.position.y >= -0.0100001, "height")
+
+
 func _tri(root: Node3D) -> int:
 	return KitStats.triangles([root] as Array[Node3D])
 

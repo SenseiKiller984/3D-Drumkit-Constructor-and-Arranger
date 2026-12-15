@@ -28,6 +28,8 @@ const DECK_SCALE := 0.9
 const GONG_DENT_SCALE := 5.0
 const GRIP_SCALE := 40.0  # four diamonds per repeat: 6 mm diamonds
 const VINYL_SCALE := 120.0
+const PAD_RUBBER_SCALE := 160.0
+const ROPE_SCALE := 400.0
 
 static var _cache: Dictionary = {}
 
@@ -199,8 +201,12 @@ static func rubber() -> StandardMaterial3D:
 
 ## Other surfaces: "shell_interior", "brass", "copper", "aluminium", "acrylic",
 ## "carpet", "deck", "cloth", "grip" (a pedal footboard's raised diamonds on
-## cast aluminium), "vinyl" (seat covers), "wood" (varnished), "painted".
-## `color` tints acrylic, carpet, vinyl, wood and paint.
+## cast aluminium), "vinyl" (seat covers), "wood" (varnished), "pad_rubber"
+## (an electronic pad's stippled playing rubber), "rope" (braided cord),
+## "screen" (a lit display behind glass), "led" (a lit indicator),
+## "binding" (a rug's edge tape),
+## "painted". `color` tints acrylic, carpet, vinyl, wood, rope, binding, LEDs
+## and paint.
 static func surface(kind: String, color := Color.WHITE) -> StandardMaterial3D:
 	var key := "surface:%s:%s" % [kind, color.to_html()]
 	if _cache.has(key):
@@ -249,6 +255,29 @@ static func surface(kind: String, color := Color.WHITE) -> StandardMaterial3D:
 			m = _new(key, color, 0.45)
 			m.albedo_texture = SurfaceMaps.get_map("wood_albedo")
 			_normal(m, "wood_normal", 0.4)
+		"pad_rubber":
+			m = _new(key, Color8(34, 34, 36), 0.9)
+			_normal(m, "orange_peel_normal", 0.8)
+			_triplanar(m, PAD_RUBBER_SCALE)
+		"rope":
+			m = _new(key, color, 0.95)
+			_normal(m, "cloth_normal", 1.0)
+			_triplanar(m, ROPE_SCALE)
+		"screen":
+			# Glossy glass over a dim lit panel.
+			m = _new(key, Color8(6, 10, 14), 0.06)
+			m.emission_enabled = true
+			m.emission = Color(0.12, 0.42, 0.62)
+			m.emission_energy_multiplier = 0.7
+		"led":
+			m = _new(key, color, 0.3)
+			m.emission_enabled = true
+			m.emission = color
+			m.emission_energy_multiplier = 1.5
+		"binding":
+			m = _new(key, color, 0.92)
+			_normal(m, "cloth_normal", 0.8)
+			_triplanar(m, CLOTH_SCALE)
 		_:  # "painted"
 			m = _new(key, color, 0.45)
 	_cache[key] = m

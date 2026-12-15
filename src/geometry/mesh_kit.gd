@@ -366,6 +366,275 @@ static func coil(coil_r: float, wire_r: float, height: float, turns: float, side
 	return sweep(path, wire_r, ceili(turns * 12.0), sides)
 
 
+## Radius of a lathe outline (radius, y) at height y: the first span that
+## reaches y, so draw the outside first.
+static func radius_at(profile: PackedVector2Array, y: float) -> float:
+	for i in profile.size() - 1:
+		var a := profile[i]
+		var b := profile[i + 1]
+		if (a.y - y) * (b.y - y) <= 0.0 and absf(a.y - b.y) > 1e-9:
+			return lerpf(a.x, b.x, (y - a.y) / (b.y - a.y))
+	return profile[0].x
+
+
+## A smooth curve through `pts` (centripetal Catmull-Rom, which neither loops
+## nor overshoots far): `per_span` points per span, passing through every
+## input point (pts[i] is out[i * per_span]).
+static func spline(pts: PackedVector3Array, per_span: int) -> PackedVector3Array:
+	var n := pts.size()
+	if n < 3 or per_span <= 1:
+		return pts
+	var out := PackedVector3Array()
+	for i in n - 1:
+		var p1 := pts[i]
+		var p2 := pts[i + 1]
+		var p0 := pts[i - 1] if i > 0 else p1 * 2.0 - p2
+		var p3 := pts[i + 2] if i + 2 < n else p2 * 2.0 - p1
+		for k in per_span:
+			out.append(_catmull(p0, p1, p2, p3, float(k) / per_span))
+	out.append(pts[n - 1])
+	return out
+
+
+## A lathe profile smoothed the same way (see spline).
+static func spline_2d(pts: PackedVector2Array, per_span: int) -> PackedVector2Array:
+	var p3 := PackedVector3Array()
+	for p in pts:
+		p3.append(Vector3(p.x, p.y, 0))
+	var out := PackedVector2Array()
+	for p in spline(p3, per_span):
+		out.append(Vector2(p.x, p.y))
+	return out
+
+
+static func _catmull(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, t: float) -> Vector3:
+	var t1 := maxf(sqrt(p0.distance_to(p1)), 1e-5)
+	var t2 := t1 + maxf(sqrt(p1.distance_to(p2)), 1e-5)
+	var t3 := t2 + maxf(sqrt(p2.distance_to(p3)), 1e-5)
+	var tt := lerpf(t1, t2, t)
+	var a1 := p0 * ((t1 - tt) / t1) + p1 * (tt / t1)
+	var a2 := p1 * ((t2 - tt) / (t2 - t1)) + p2 * ((tt - t1) / (t2 - t1))
+	var a3 := p2 * ((t3 - tt) / (t3 - t2)) + p3 * ((tt - t2) / (t3 - t2))
+	var b1 := a1 * ((t2 - tt) / t2) + a2 * (tt / t2)
+	var b2 := a2 * ((t3 - tt) / (t3 - t1)) + a3 * ((tt - t1) / (t3 - t1))
+	return b1 * ((t2 - tt) / (t2 - t1)) + b2 * ((tt - t1) / (t2 - t1))
+
+
+## A round tube of `radius` along the polyline `pts` (open ends). Each ring is
+## carried along from the one before it (parallel transport), so the tube
+## never twists, wherever the path turns.
+static func tube_path(pts: PackedVector3Array, radius: float, sides: int = 8) -> ArrayMesh:
+	var n := pts.size()
+	var k := Detail.segments(sides, radius, false)
+	var w := k + 1
+	var tg: Array[Vector3] = []
+	for i in n:
+		var d := pts[mini(i + 1, n - 1)] - pts[maxi(i - 1, 0)]
+		tg.append(d.normalized() if d.length() > 1e-9 else (tg[i - 1] if i > 0 else Vector3.UP))
+	var up := Vector3.UP if absf(tg[0].y) < 0.9 else Vector3.RIGHT
+	var nrm := up.cross(tg[0]).normalized()
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var tans := PackedFloat32Array()
+	var uvs := PackedVector2Array()
+	verts.resize(n * w)
+	norms.resize(n * w)
+	tans.resize(n * w * 4)
+	uvs.resize(n * w)
+	var walked := 0.0
+	for i in n:
+		if i > 0:
+			var axis := tg[i - 1].cross(tg[i])
+			if axis.length() > 1e-9:
+				nrm = nrm.rotated(axis.normalized(), tg[i - 1].angle_to(tg[i]))
+			nrm = (nrm - tg[i] * nrm.dot(tg[i])).normalized()
+			walked += pts[i - 1].distance_to(pts[i])
+		var bin := tg[i].cross(nrm)
+		for j in w:
+			var a := TAU * float(j) / float(k)
+			var dir := nrm * cos(a) + bin * sin(a)
+			var q := i * w + j
+			verts[q] = pts[i] + dir * radius
+			norms[q] = dir
+			# Tangent along the path; n × t runs back round the tube against v,
+			# so the sign is -1.
+			tans[q * 4] = tg[i].x
+			tans[q * 4 + 1] = tg[i].y
+			tans[q * 4 + 2] = tg[i].z
+			tans[q * 4 + 3] = -1.0
+			uvs[q] = Vector2(walked / 0.01, float(j) / float(k))
+	var idx := PackedInt32Array()
+	idx.resize((n - 1) * k * 6)
+	var c := 0
+	for i in n - 1:
+		for j in k:
+			var a0 := i * w + j
+			var u1 := a0 + w
+			# u runs along the path and v round it, so dP/du × dP/dv points in: flip.
+			for q in [a0, u1, a0 + 1, u1, u1 + 1, a0 + 1]:
+				idx[c] = q
+				c += 1
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_TANGENT] = tans
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+## A box of `size`, centred, with its edges and corners rounded to `radius`
+## (quarter-circles of `steps` steps): exact normals, flat faces.
+static func rounded_box(size: Vector3, radius: float, steps: int = 3) -> ArrayMesh:
+	var h := size * 0.5
+	var r := minf(radius, minf(h.x, minf(h.y, h.z)) * 0.999)
+	var inner := h - Vector3.ONE * r
+	# Grid lines along each axis: the flat span plus `steps` around each edge,
+	# spaced so the rounded part turns in equal angles.
+	var lines := func(half: float, in_: float) -> PackedFloat32Array:
+		var l := PackedFloat32Array()
+		for s in steps + 1:
+			l.append(-(in_ + r * tan(PI * 0.25 * float(steps - s) / steps)))
+		for s in steps + 1:
+			l.append(in_ + r * tan(PI * 0.25 * float(s) / steps))
+		return l
+	var lx: PackedFloat32Array = lines.call(h.x, inner.x)
+	var ly: PackedFloat32Array = lines.call(h.y, inner.y)
+	var lz: PackedFloat32Array = lines.call(h.z, inner.z)
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var tans := PackedFloat32Array()
+	var uvs := PackedVector2Array()
+	var idx := PackedInt32Array()
+	# Each face: its normal axis, then axes U and V with U × V = the normal.
+	var faces := [[Vector3.RIGHT, Vector3.UP, Vector3.BACK], [Vector3.LEFT, Vector3.BACK, Vector3.UP],
+		[Vector3.UP, Vector3.BACK, Vector3.RIGHT], [Vector3.DOWN, Vector3.RIGHT, Vector3.BACK],
+		[Vector3.BACK, Vector3.RIGHT, Vector3.UP], [Vector3.FORWARD, Vector3.UP, Vector3.RIGHT]]
+	var axis_lines := [lx, ly, lz]
+	for f in faces:
+		var nax: Vector3 = f[0]
+		var uax: Vector3 = f[1]
+		var vax: Vector3 = f[2]
+		var lu: PackedFloat32Array = axis_lines[_axis_of(uax)]
+		var lv: PackedFloat32Array = axis_lines[_axis_of(vax)]
+		var base := verts.size()
+		var face_d := absf(h[_axis_of(nax)])
+		for j in lv.size():
+			for i in lu.size():
+				var q := nax * face_d + uax * lu[i] + vax * lv[j]
+				var cl := q.clamp(-inner, inner)
+				var d := q - cl
+				var nn := d.normalized() if d.length() > 1e-9 else nax
+				verts.append(cl + nn * r)
+				norms.append(nn)
+				var t := uax - nn * uax.dot(nn)
+				t = t.normalized() if t.length() > 1e-6 else vax.cross(nn).normalized()
+				tans.append_array([t.x, t.y, t.z, 1.0])
+				uvs.append(Vector2(lu[i], lv[j]) / 0.1)
+		var row := lu.size()
+		for j in lv.size() - 1:
+			for i in row - 1:
+				var a := base + j * row + i
+				var c := a + row
+				idx.append_array([a, c, a + 1, a + 1, c, c + 1])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_TANGENT] = tans
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+## A block bent round +Y: radii r0..r1, heights y0..y1, from angle a0 to a1
+## (radians; angle 0 points to +Z, as sin, 0, cos), `steps` along the arc.
+## Hard edges; curved faces shade round.
+static func arc_block(r0: float, r1: float, y0: float, y1: float, a0: float, a1: float, steps: int = 8) -> ArrayMesh:
+	var quads: Array = []
+	var d := func(a: float) -> Vector3: return Vector3(sin(a), 0, cos(a))
+	for k in steps:
+		var aa := lerpf(a0, a1, float(k) / steps)
+		var ab := lerpf(a0, a1, float(k + 1) / steps)
+		var da: Vector3 = d.call(aa)
+		var db: Vector3 = d.call(ab)
+		var up := Vector3.UP
+		quads.append([da * r1 + up * y0, db * r1 + up * y0, db * r1 + up * y1, da * r1 + up * y1, da, db, db, da])
+		quads.append([da * r0 + up * y0, da * r0 + up * y1, db * r0 + up * y1, db * r0 + up * y0, -da, -da, -db, -db])
+		quads.append([da * r0 + up * y1, da * r1 + up * y1, db * r1 + up * y1, db * r0 + up * y1, up, up, up, up])
+		quads.append([da * r0 + up * y0, db * r0 + up * y0, db * r1 + up * y0, da * r1 + up * y0, -up, -up, -up, -up])
+	for e in [[a0, -1.0], [a1, 1.0]]:
+		var de: Vector3 = d.call(e[0])
+		var n := Vector3(de.z, 0, -de.x) * float(e[1])
+		quads.append([de * r0 + Vector3.UP * y0, de * r1 + Vector3.UP * y0, de * r1 + Vector3.UP * y1, de * r0 + Vector3.UP * y1, n, n, n, n])
+	return quads_mesh(quads)
+
+
+## A mesh of quads, each [p0, p1, p2, p3, n0, n1, n2, n3] round its edge; each
+## is wound so its front faces the way its normals point.
+static func quads_mesh(quads: Array) -> ArrayMesh:
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var tans := PackedFloat32Array()
+	var uvs := PackedVector2Array()
+	var idx := PackedInt32Array()
+	for q in quads:
+		var base := verts.size()
+		var n_avg: Vector3 = (q[4] as Vector3) + (q[5] as Vector3) + (q[6] as Vector3) + (q[7] as Vector3)
+		var along: Vector3 = (q[1] as Vector3) - (q[0] as Vector3)
+		for k in 4:
+			var n: Vector3 = (q[4 + k] as Vector3).normalized()
+			var t := (along - n * along.dot(n)).normalized()
+			verts.append(q[k])
+			norms.append(n)
+			tans.append_array([t.x, t.y, t.z, 1.0])
+		uvs.append_array([Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)])
+		var g := ((q[1] as Vector3) - (q[0] as Vector3)).cross((q[2] as Vector3) - (q[0] as Vector3))
+		if g.dot(n_avg) > 0.0:
+			idx.append_array([base, base + 2, base + 1, base, base + 3, base + 2])
+		else:
+			idx.append_array([base, base + 1, base + 2, base, base + 2, base + 3])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_TANGENT] = tans
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+static func _axis_of(v: Vector3) -> int:
+	return 0 if absf(v.x) > 0.5 else (1 if absf(v.y) > 0.5 else 2)
+
+
+## One shared mesh per key, made by `make` the first time it is asked for
+## (for High detail parts repeated many times: buttons, jingles, screws).
+static var _shared_meshes: Dictionary = {}
+
+
+static func shared(key: String, make: Callable) -> Mesh:
+	if not _shared_meshes.has(key):
+		_shared_meshes[key] = make.call()
+	return _shared_meshes[key]
+
+
+## A mesh instance of `mesh` with `mat`.
+static func instance(mesh: Mesh, mat: Material, xf := Transform3D.IDENTITY) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.transform = xf
+	return mi
+
+
 ## A solid rod along +Y, centred, with "axial" UVs (v = 1 per cm along it),
 ## for threaded parts. Share one mesh between rods of the same size.
 static func rod_mesh(length: float, radius: float, segments: int = 8) -> ArrayMesh:

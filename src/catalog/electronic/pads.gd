@@ -78,6 +78,19 @@ func build(p: Dictionary) -> Node3D:
 	var root := Node3D.new()
 	root.name = id.capitalize().replace(" ", "")
 	var hw := Materials.hardware(p.get("hardware", "chrome"))
+	if Detail.high():
+		match id:
+			"mesh_pad":
+				_high_mesh_pad(root, p, hw)
+			"cymbal_pad":
+				_high_cymbal_pad(root, p, hw)
+			"kick_trigger_pad":
+				_high_kick_pad(root, p, hw)
+			"multi_pad":
+				_high_multi_pad(root, p, hw)
+			"drum_module":
+				_high_module(root, p, hw)
+		return root
 	match id:
 		"mesh_pad":
 			var opts := {"single": true, "vent": false, "top_head": "mesh", "finish": "lacquer", "color": Color(0.07, 0.07, 0.08), "hardware": p.get("hardware", "chrome")}
@@ -152,6 +165,228 @@ func build(p: Dictionary) -> Node3D:
 			root.add_child(holder)
 			DrumCommon.add_centre_receiver(root, hw)
 	return root
+
+
+# --- High detail (spec §8.3 "Electronic pads") ------------------------------------
+
+## Matte black moulded plastic, the body of every pad and the module.
+func _body() -> Material:
+	return Pbr.plastic(Color(0.06, 0.06, 0.07), 0.6)
+
+
+## A 1/4" output jack set in a face at `at`, its mouth facing `out`: a hex nut
+## round a threaded bush, and the dark socket.
+func _jack(at: Vector3, out: Vector3) -> Node3D:
+	var n := Node3D.new()
+	n.name = "Jack"
+	n.transform = Socket.frame(at, out)
+	var nut := MeshKit.shared("jack_nut", func() -> Mesh:
+		return MeshKit.lathe(PackedVector2Array([Vector2(0.0042, 0.0025), Vector2(0.0072, 0.0025), Vector2(0.0072, 0.0), Vector2(0.0042, 0.0)]), 6))
+	n.add_child(MeshKit.instance(nut, Materials.hardware("chrome")))
+	var bush := MeshKit.shared("jack_bush", func() -> Mesh:
+		return MeshKit.lathe(PackedVector2Array([Vector2(0.0034, 0.004), Vector2(0.0048, 0.004), Vector2(0.0048, 0.0), Vector2(0.0034, 0.0),
+			Vector2(0.0034, 0.004)]), 16))
+	n.add_child(MeshKit.instance(bush, Materials.hardware("chrome")))
+	var mouth := MeshKit.shared("jack_mouth", func() -> Mesh:
+		return MeshKit.lathe(PackedVector2Array([Vector2(0, 0.002), Vector2(0.0034, 0.002), Vector2(0.0034, 0.0)]), 16))
+	n.add_child(MeshKit.instance(mouth, Pbr.plastic(Color(0.01, 0.01, 0.01), 0.9)))
+	return Detail.tiny(Detail.tag(n, "jack"))
+
+
+## A drum shell of matte plastic under a woven mesh head, its rubber rim cover
+## rounded over the hoop, and an output jack on its side.
+func _high_mesh_pad(root: Node3D, p: Dictionary, hw: Material) -> void:
+	var r := Units.to_m(p["diameter"], "in") * 0.5
+	var opts := {"single": true, "vent": false, "top_head": "mesh", "finish": "lacquer", "color": Color(0.07, 0.07, 0.08),
+		"hardware": p.get("hardware", "chrome"), "shell_material": Pbr.plastic(Color(0.07, 0.07, 0.08), 0.55)}
+	var shell := DrumShell.build(p["diameter"], Units.from_m(MESH_PAD_DEPTH, "in"), opts)
+	shell.position = Vector3(0, MESH_PAD_DEPTH * 0.5, 0)
+	root.add_child(shell)
+	var head := shell.find_child("TopHead", true, false) as Node3D
+	if head != null:
+		Detail.tag(head, "pad_surface")
+	if p.get("rim", true):
+		var rim := MeshKit.lathe_instance(MeshKit.rounded_outline(r - 0.003, r + 0.011, MESH_PAD_DEPTH - 0.003, MESH_PAD_DEPTH + 0.0105, 0.004), Materials.rubber(), 40)
+		rim.name = "RimCover"
+		root.add_child(Detail.tag(rim, "rim_cover"))
+	var base := MeshKit.lathe_instance(MeshKit.rounded_outline(0.0, 0.05, 0.0, 0.012, 0.003), _body(), 24)
+	root.add_child(base)
+	# At the back, between two lugs (lug counts are even, lugs sit half a step off).
+	root.add_child(_jack(Vector3(0, MESH_PAD_DEPTH * 0.35, -(r - 0.0016)), Vector3.FORWARD))
+	DrumCommon.add_centre_receiver(root, hw)
+
+
+## A rubber playing surface over the bell, bow and edge, a plastic underside,
+## a choke strip under the edge facing the player and the output jack below.
+func _high_cymbal_pad(root: Node3D, p: Dictionary, _hw: Material) -> void:
+	var r := Units.to_m(p["size"], "in") * 0.5
+	var top := MeshKit.spline_2d(PackedVector2Array([Vector2(0.008, 0.028), Vector2(r * 0.12, 0.0275), Vector2(r * 0.165, 0.024),
+		Vector2(r * 0.2, 0.0145), Vector2(r * 0.3, 0.0115), Vector2(r * 0.9, 0.0018), Vector2(r, 0.0)]), 5)
+	top.append_array(PackedVector2Array([Vector2(r + 0.0012, -0.0025), Vector2(r, -0.006), Vector2(r - 0.004, -0.0072)]))
+	var surface := MeshKit.lathe_instance(top, Pbr.surface("pad_rubber"), 48)
+	surface.name = "Rubber"
+	root.add_child(Detail.tag(surface, "pad_surface"))
+	var under := MeshKit.spline_2d(PackedVector2Array([Vector2(r - 0.004, -0.0072), Vector2(r * 0.6, -0.001),
+		Vector2(r * 0.2, 0.004), Vector2(r * 0.16, 0.016), Vector2(0.008, 0.018)]), 4)
+	root.add_child(MeshKit.lathe_instance(under, _body(), 48))
+	# The bell's hole, lined.
+	root.add_child(MeshKit.lathe_instance(PackedVector2Array([Vector2(0.008, 0.018), Vector2(0.008, 0.028)]), _body(), 16))
+	if p.get("choke", true):
+		var span := 0.12 / (r - 0.03)
+		var strip := MeshKit.instance(MeshKit.arc_block(r - 0.04, r - 0.02, -0.009, -0.003, -span * 0.5, span * 0.5, 10), Materials.rubber())
+		root.add_child(Detail.tag(strip, "choke_strip"))
+	# The output jack's housing hangs under the bow, a plug in it.
+	var housing := MeshKit.instance(MeshKit.rounded_box(Vector3(0.018, 0.009, 0.024), 0.002), _body(), MeshKit.at(Vector3(0, -0.0015, r * 0.5)))
+	root.add_child(housing)
+	root.add_child(_jack(Vector3(0, -0.006, r * 0.5), Vector3.DOWN))
+	var plug := MeshKit.lathe_instance(PackedVector2Array([Vector2(0, 0.0), Vector2(0.0055, 0.0), Vector2(0.0058, -0.004),
+		Vector2(0.0058, -0.011), Vector2(0.004, -0.016), Vector2(0.0035, -0.016)]), Materials.rubber(), 16)
+	plug.position = Vector3(0, -0.006, r * 0.5)
+	root.add_child(Detail.tag(plug, "cable_plug"))
+
+
+## A rounded tower with a round mesh target in a hoop, on a base plate the
+## pedal clamps to, braced from behind.
+func _high_kick_pad(root: Node3D, p: Dictionary, hw: Material) -> void:
+	var w := Units.to_m(p["width"], "cm")
+	var h := Units.to_m(p["height"], "cm")
+	var finish: String = p.get("hardware", "chrome")
+	root.add_child(MeshKit.instance(MeshKit.rounded_box(Vector3(w + 0.06, 0.02, 0.3), 0.004), hw, MeshKit.at(Vector3(0, 0.01, -0.12))))
+	var tower := MeshKit.instance(MeshKit.rounded_box(Vector3(w, h, 0.05), 0.01), _body(), MeshKit.at(Vector3(0, 0.02 + h * 0.5, -0.025)))
+	tower.name = "Tower"
+	root.add_child(tower)
+	var tr := w * 0.38
+	var face := Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0, 0.02 + h * 0.45, 0.0))
+	var target := MeshKit.lathe_instance(PackedVector2Array([Vector2(0, 0.0035), Vector2(tr - 0.003, 0.0035)]), Materials.head("mesh"), 48)
+	target.transform = face
+	target.name = "Target"
+	root.add_child(Detail.tag(target, "pad_surface"))
+	var hoop := MeshKit.lathe_instance(MeshKit.rounded_outline(tr - 0.004, tr + 0.003, 0.0, 0.006, 0.0018), hw, 48)
+	hoop.transform = face
+	root.add_child(hoop)
+	for i in 6:
+		var a := TAU * (i + 0.5) / 6.0
+		# An ear on the hoop; its bolt's head out front, the bolt going back
+		# into the tower.
+		var dir := Vector3(sin(a), 0, cos(a))
+		var ear := MeshKit.instance(MeshKit.shared("target_ear", func() -> Mesh:
+			return MeshKit.rounded_box(Vector3(0.01, 0.004, 0.012), 0.0015, 2)), hw,
+			face * Transform3D(Basis(Vector3.UP, a), dir * (tr + 0.007) + Vector3(0, 0.002, 0)))
+		root.add_child(ear)
+		root.add_child(StandKit.key_bolt(face * (dir * (tr + 0.009) + Vector3(0, 0.004, 0)), Vector3.FORWARD, finish))
+	for side in [1.0, -1.0]:
+		var hi := Vector3(side * (w * 0.5 - 0.02), 0.02 + h * 0.8, -0.05)
+		var lo := Vector3(side * (w * 0.5 - 0.02), 0.02, -0.25)
+		root.add_child(MeshKit.tube(hi, lo, 0.008, hw, 10))
+		var cap := MeshKit.instance(MeshKit.rounded_box(Vector3(0.026, 0.012, 0.03), 0.002), hw, MeshKit.at(lo + Vector3(0, 0.006, 0)))
+		root.add_child(cap)
+	root.add_child(_jack(Vector3(w * 0.5, 0.02 + h * 0.2, -0.025), Vector3.RIGHT))
+
+
+## A rounded case with rubber pads in a grid, a lit screen behind glass in a
+## bezel, buttons and knobs between screen and pads, and its jacks at the back.
+func _high_multi_pad(root: Node3D, p: Dictionary, hw: Material) -> void:
+	var w := Units.to_m(p["width"], "cm")
+	var d := Units.to_m(p["depth"], "cm")
+	var body := MeshKit.instance(MeshKit.rounded_box(Vector3(w, SLAB, d), 0.008), _body(), MeshKit.at(Vector3(0, SLAB * 0.5, 0)))
+	body.name = "Case"
+	root.add_child(body)
+	var grid := _grid(p)
+	var cw: float = grid["cw"]
+	var ch: float = grid["ch"]
+	var pad_mesh := MeshKit.rounded_box(Vector3(cw - 0.01, 0.006, ch - 0.01), 0.0025, 2)
+	for cell in grid["cells"]:
+		var pad := MeshKit.instance(pad_mesh, Pbr.surface("pad_rubber"), MeshKit.at(Vector3(cell.x, SLAB + 0.003, cell.y)))
+		root.add_child(Detail.tag(pad, "pad_surface"))
+	_screen(root, Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), Vector3(0, SLAB, -d * 0.43)), Vector2(w * 0.4, d * 0.12), "pad_display")
+	var top := Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), Vector3.ZERO)
+	for i in 6:
+		var x := (i - 2.5) * w * 0.07
+		_button(root, Transform3D(top.basis, Vector3(x, SLAB, -d * 0.3)), i % 3 == 0)
+	for side in [-1.0, 1.0]:
+		_knob(root, Transform3D(top.basis, Vector3(side * (w * 0.2 + 0.035), SLAB, -d * 0.43)), hw)
+	for i in 2:
+		root.add_child(_jack(Vector3((i - 0.5) * 0.03, SLAB * 0.5, -d * 0.5), Vector3.FORWARD))
+	DrumCommon.add_centre_receiver(root, hw, Vector2(0.12, 0.1))
+
+
+## A sound module: a rounded case, a satin front panel, the lit display behind
+## glass in a bezel, knobs, two rows of buttons (some lit), jacks on its side,
+## on a holder plate screwed to its back.
+func _high_module(root: Node3D, p: Dictionary, hw: Material) -> void:
+	var w := Units.to_m(p["width"], "cm")
+	var h := Units.to_m(p["height"], "cm")
+	var tilt := Transform3D(Basis(Vector3.RIGHT, -MODULE_TILT), Vector3(0, 0.02, 0))
+	var case := MeshKit.instance(MeshKit.rounded_box(Vector3(w, h, 0.07), 0.01), _body(), tilt * MeshKit.at(Vector3(0, h * 0.5, 0)))
+	case.name = "Case"
+	root.add_child(case)
+	var panel := MeshKit.instance(MeshKit.rounded_box(Vector3(w - 0.012, h - 0.012, 0.003), 0.004, 2), Pbr.plastic(Color(0.13, 0.13, 0.14), 0.35),
+		tilt * MeshKit.at(Vector3(0, h * 0.5, 0.0345)))
+	panel.name = "FrontPanel"
+	root.add_child(panel)
+	var front := 0.036
+	_screen(root, tilt * MeshKit.at(Vector3(0, h * 0.68, front)), Vector2(w * 0.45, h * 0.3), "module_display")
+	for i in 4:
+		_knob(root, tilt * MeshKit.at(Vector3(-w * 0.3 + i * w * 0.2, h * 0.25, front)), hw)
+	for i in 8:
+		_button(root, tilt * MeshKit.at(Vector3(-w * 0.35 + i * w * 0.1, h * 0.45, front)), i % 3 == 1)
+	for side in [-1.0, 1.0]:
+		for k in 2:
+			_button(root, tilt * MeshKit.at(Vector3(side * w * 0.33, h * (0.62 + k * 0.12), front)), false)
+	for i in 3:
+		root.add_child(_jack(tilt * Vector3(w * 0.5, h * (0.25 + i * 0.2), 0.0), tilt.basis * Vector3.RIGHT))
+	var holder := MeshKit.instance(MeshKit.rounded_box(Vector3(w * 0.6, 0.02, 0.09), 0.003), hw, MeshKit.at(Vector3(0, 0.01, 0)))
+	holder.name = "Holder"
+	root.add_child(holder)
+	var screw := MeshKit.shared("holder_screw", func() -> Mesh:
+		return MeshKit.lathe(PackedVector2Array([Vector2(0, 0.002), Vector2(0.0022, 0.0016), Vector2(0.0028, 0.0), Vector2(0, 0.0)]), 12))
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			root.add_child(Detail.tiny(MeshKit.instance(screw, hw, MeshKit.at(Vector3(sx * w * 0.25, 0.02, sz * 0.032)))))
+	DrumCommon.add_centre_receiver(root, hw)
+
+
+## A display of `size` on a face: frame `xf` puts the face's outward normal
+## along its +Z. A glossy bezel round a lit panel behind glass.
+func _screen(root: Node3D, xf: Transform3D, size: Vector2, tag: String) -> void:
+	var bezel := MeshKit.instance(MeshKit.rounded_box(Vector3(size.x + 0.008, size.y + 0.008, 0.002), 0.002, 2),
+		Pbr.plastic(Color(0.02, 0.02, 0.022), 0.15), xf * MeshKit.at(Vector3(0, 0, 0.001)))
+	root.add_child(bezel)
+	var glass := MeshKit.instance(MeshKit.rounded_box(Vector3(size.x, size.y, 0.001), 0.0008, 1), Pbr.surface("screen"),
+		xf * MeshKit.at(Vector3(0, 0, 0.0021)))
+	glass.name = "Display"
+	root.add_child(Detail.tag(glass, tag))
+
+
+## A rubber button standing out of a face (frame as for _screen); `lit` adds
+## its LED above it.
+func _button(root: Node3D, xf: Transform3D, lit: bool) -> void:
+	var mesh := MeshKit.shared("module_button", func() -> Mesh: return MeshKit.rounded_box(Vector3(0.011, 0.007, 0.004), 0.0015, 2))
+	root.add_child(Detail.tiny(Detail.tag(MeshKit.instance(mesh, Pbr.plastic(Color(0.22, 0.22, 0.24), 0.7), xf * MeshKit.at(Vector3(0, 0, 0.0015))), "module_button")))
+	if lit:
+		var led := MeshKit.shared("module_led", func() -> Mesh: return MeshKit.rounded_box(Vector3(0.003, 0.0015, 0.001), 0.0005, 1))
+		root.add_child(Detail.tiny(MeshKit.instance(led, Pbr.surface("led", Color(1.0, 0.25, 0.12)), xf * MeshKit.at(Vector3(0, 0.0065, 0.0005)))))
+
+
+## A knob on a face (frame as for _screen): a fluted skirt, a metal cap and a
+## white pointer line.
+func _knob(root: Node3D, xf: Transform3D, hw: Material) -> void:
+	var n := Node3D.new()
+	n.name = "Knob"
+	n.transform = xf * Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3.ZERO)
+	var skirt := MeshKit.shared("knob_skirt", func() -> Mesh:
+		return MeshKit.lathe(PackedVector2Array([Vector2(0.0058, 0.012), Vector2(0.0066, 0.0115), Vector2(0.0072, 0.004),
+			Vector2(0.0088, 0.0032), Vector2(0.0088, 0.0), Vector2(0.0, 0.0)]), 20))
+	n.add_child(MeshKit.instance(skirt, Pbr.plastic(Color(0.05, 0.05, 0.055), 0.45)))
+	var cap := MeshKit.shared("knob_cap", func() -> Mesh:
+		return MeshKit.lathe(PackedVector2Array([Vector2(0, 0.0122), Vector2(0.0058, 0.0122), Vector2(0.0058, 0.0115)]), 20))
+	n.add_child(MeshKit.instance(cap, hw))
+	var line := MeshKit.shared("knob_line", func() -> Mesh:
+		var b := BoxMesh.new()
+		b.size = Vector3(0.0008, 0.0004, 0.0045)
+		return b)
+	n.add_child(Detail.tiny(MeshKit.instance(line, Pbr.plastic(Color(0.95, 0.95, 0.95), 0.5), MeshKit.at(Vector3(0, 0.0124, 0.0028)))))
+	root.add_child(Detail.tag(n, "module_knob"))
 
 
 ## Pad centres (x, z) on the multi-pad's top, in a grid of near-square cells.
