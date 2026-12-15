@@ -163,3 +163,59 @@ func test_highlight_survives_detail_switch() -> void:
 		all_on = all_on and (mi as MeshInstance3D).material_overlay != null
 	assert_true(all_on, "every mesh of the selected piece keeps its highlight")
 	v.free()
+
+
+func _pick_of(v: KitView, id: String) -> StaticBody3D:
+	for c in v.node_for(id).get_children():
+		if c is StaticBody3D:
+			return c
+	return null
+
+
+## Triangles in a pick body's shapes.
+func _pick_triangles(body: StaticBody3D) -> int:
+	var n := 0
+	for c in body.get_children():
+		n += (c as CollisionShape3D).shape.get_faces().size() / 3
+	return n
+
+
+func _normal_triangles(type: String, params: Dictionary) -> int:
+	var level := Detail.level
+	Detail.set_level("normal")
+	var root := PartRegistry.get_type(type).build(params)
+	Detail.set_level(level)
+	var n := KitStats.triangles([root] as Array[Node3D])
+	root.free()
+	return n
+
+
+func test_detail_switch_reuses_pick_shapes() -> void:
+	var s := KitStore.new(StarterKits.build("Rock 5-piece"))
+	var v := KitView.new()
+	v.bind(s)
+	var kick := _first_of_type(s.doc, "kick_drum")
+	var body := _pick_of(v, kick)
+	Detail.set_level("high")
+	v.rebuild_all()
+	assert_eq(_pick_of(v, kick), body, "the same pick body moves to the High piece")
+	assert_true(body.get_child_count() > 0, "with its shapes")
+	assert_eq(v.item_id_from(body), kick)
+	v.free()
+
+
+func test_high_picks_use_the_normal_model_after_flush() -> void:
+	Detail.set_level("high")
+	var s := KitStore.new(StarterKits.build("Rock 5-piece"))
+	var v := KitView.new()
+	v.bind(s)
+	var snare := _first_of_type(s.doc, "snare_drum")
+	s.update_params(snare, {"depth": 6.5})
+	var body := _pick_of(v, snare)
+	assert_true(body != null, "an edited High piece has a pick body at once")
+	assert_eq(v.item_id_from(body), snare)
+	v.flush_picks()
+	var it := KitDoc.find_item(s.doc, snare)
+	assert_eq(_pick_triangles(_pick_of(v, snare)), _normal_triangles("snare_drum", it["params"]), "picking uses the Normal model")
+	assert_eq(_pick_triangles(_pick_of(v, _first_of_type(s.doc, "kick_drum"))), _normal_triangles("kick_drum", KitDoc.find_item(s.doc, _first_of_type(s.doc, "kick_drum"))["params"]), "pieces built in High too")
+	v.free()

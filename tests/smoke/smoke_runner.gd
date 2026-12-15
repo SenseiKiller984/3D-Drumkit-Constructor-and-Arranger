@@ -378,6 +378,12 @@ static func _quality(main: Node) -> void:
 	check(JSON.stringify(store.doc) == doc_json, "switching leaves the kit unchanged")
 	check(store._undo.size() == undo, "switching leaves undo history unchanged")
 	check(main.selection == PackedStringArray([kick]), "switching keeps the selection")
+	check(_point_on(main, kick) != null, "a High piece can be picked after the switch")
+	store.update_params(kick, {"depth": 16})
+	check(main.kit_view.picks_pending() > 0, "an edited High piece waits for its picking shapes")
+	check(_point_on(main, kick) != null, "an edited High piece can be picked at once")
+	store.undo()
+	check(JSON.stringify(store.doc) == doc_json, "undo restores the kick")
 	for i in AppSettings.EFFECTS.size():
 		menu.choose(SettingsMenu.EFFECT_ID0 + i)
 		await frames(main, 1)

@@ -207,6 +207,7 @@ func _refresh_ring() -> void:
 # --- picking -----------------------------------------------------------------
 
 func pick(screen: Vector2, mask: int) -> Dictionary:
+	kit_view.flush_picks()
 	var cam := rig.camera()
 	var from := cam.project_ray_origin(screen)
 	var q := PhysicsRayQueryParameters3D.create(from, from + cam.project_ray_normal(screen) * 500.0, mask)

@@ -4,12 +4,16 @@ class_name MeshKit
 
 ## Surface of revolution around +Y. `profile` points are (radius, y), ordered so
 ## the surface's outside is on the left of travel (e.g. a top surface runs from
-## the axis outward). uv_mode "radial": v = r / r_max; "length": v = distance along profile.
+## the axis outward). uv_mode "radial": v = r / r_max; "length": v = distance along profile;
+## "metres": v = r / 0.1 (one texture repeat per 10 cm, the same on every size).
+## In High detail the mesh is smoother (Detail.segments) and carries tangents.
 static func lathe(profile: PackedVector2Array, segments: int = 48, uv_mode: String = "radial") -> ArrayMesh:
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
 	var uvs := PackedVector2Array()
 	var idx := PackedInt32Array()
+	var tans := PackedFloat32Array()
+	var with_tangents := Detail.high()
 	var n := profile.size()
 	if n < 2:
 		return ArrayMesh.new()
@@ -21,10 +25,17 @@ static func lathe(profile: PackedVector2Array, segments: int = 48, uv_mode: Stri
 			total += profile[i - 1].distance_to(profile[i])
 	r_max = maxf(r_max, 1e-6)
 	total = maxf(total, 1e-6)
+	segments = Detail.segments(segments, r_max)
 	var seg_n: Array[Vector2] = []
 	for i in n - 1:
 		var d := profile[i + 1] - profile[i]
 		seg_n.append(Vector2(-d.y, d.x).normalized() if d.length() > 1e-9 else Vector2.UP)
+	var cs := PackedFloat32Array()
+	var sns := PackedFloat32Array()
+	for s in segments + 1:
+		var ang := TAU * float(s) / float(segments)
+		cs.append(cos(ang))
+		sns.append(sin(ang))
 	var smooth := cos(deg_to_rad(40.0))
 	var walked := 0.0
 	for i in n - 1:
@@ -36,21 +47,29 @@ static func lathe(profile: PackedVector2Array, segments: int = 48, uv_mode: Stri
 			na = (seg_n[i - 1] + seg_n[i]).normalized()
 		if i < n - 2 and seg_n[i + 1].dot(seg_n[i]) > smooth:
 			nb = (seg_n[i + 1] + seg_n[i]).normalized()
-		var va := a.x / r_max if uv_mode == "radial" else walked / total
+		var va := _lathe_v(uv_mode, a.x, r_max, walked, total)
 		walked += a.distance_to(b)
-		var vb := b.x / r_max if uv_mode == "radial" else walked / total
+		var vb := _lathe_v(uv_mode, b.x, r_max, walked, total)
+		# Tangents run around the axis (+u), already at right angles to the
+		# normal; the sign makes the binormal follow +v (n × t · dp reduces to
+		# n.y·dx − n.x·dy, the same at every angle).
+		var dx := b.x - a.x
+		var dy := b.y - a.y
+		var wa := 1.0 if (vb - va) * (na.y * dx - na.x * dy) >= 0.0 else -1.0
+		var wb := 1.0 if (vb - va) * (nb.y * dx - nb.x * dy) >= 0.0 else -1.0
 		var base := verts.size()
 		for s in segments + 1:
-			var ang := TAU * float(s) / float(segments)
-			var c := cos(ang)
-			var sn := sin(ang)
+			var c := cs[s]
+			var sn := sns[s]
 			var u := float(s) / float(segments)
 			verts.append(Vector3(a.x * c, a.y, a.x * sn))
-			norms.append(Vector3(na.x * c, na.y, na.x * sn).normalized())
+			norms.append(Vector3(na.x * c, na.y, na.x * sn))
 			uvs.append(Vector2(u, va))
 			verts.append(Vector3(b.x * c, b.y, b.x * sn))
-			norms.append(Vector3(nb.x * c, nb.y, nb.x * sn).normalized())
+			norms.append(Vector3(nb.x * c, nb.y, nb.x * sn))
 			uvs.append(Vector2(u, vb))
+			if with_tangents:
+				tans.append_array([-sn, 0.0, c, wa, -sn, 0.0, c, wb])
 		for s in segments:
 			var i0 := base + s * 2
 			idx.append_array([i0, i0 + 1, i0 + 2, i0 + 1, i0 + 3, i0 + 2])
@@ -60,9 +79,20 @@ static func lathe(profile: PackedVector2Array, segments: int = 48, uv_mode: Stri
 	arrays[Mesh.ARRAY_NORMAL] = norms
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	arrays[Mesh.ARRAY_INDEX] = idx
+	if with_tangents:
+		arrays[Mesh.ARRAY_TANGENT] = tans
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
+
+
+static func _lathe_v(uv_mode: String, r: float, r_max: float, walked: float, total: float) -> float:
+	match uv_mode:
+		"radial":
+			return r / r_max
+		"metres":
+			return r / 0.1
+	return walked / total
 
 
 static func lathe_instance(profile: PackedVector2Array, mat: Material, segments: int = 48, uv_mode: String = "radial") -> MeshInstance3D:
@@ -80,7 +110,7 @@ static func tube(a: Vector3, b: Vector3, radius: float, mat: Material, segments:
 	cm.top_radius = radius
 	cm.bottom_radius = radius
 	cm.height = maxf(length, 1e-4)
-	cm.radial_segments = segments
+	cm.radial_segments = Detail.segments(segments, radius, false)
 	cm.rings = 1
 	mi.mesh = cm
 	mi.material_override = mat
@@ -95,7 +125,7 @@ static func cylinder(radius: float, height: float, mat: Material, segments: int 
 	cm.top_radius = radius
 	cm.bottom_radius = radius
 	cm.height = height
-	cm.radial_segments = segments
+	cm.radial_segments = Detail.segments(segments, radius)
 	cm.rings = 1
 	mi.mesh = cm
 	mi.material_override = mat
@@ -108,8 +138,8 @@ static func ring(radius: float, tube_radius: float, mat: Material, segments: int
 	var tm := TorusMesh.new()
 	tm.inner_radius = radius - tube_radius
 	tm.outer_radius = radius + tube_radius
-	tm.rings = segments
-	tm.ring_segments = 8
+	tm.rings = Detail.segments(segments, radius)
+	tm.ring_segments = Detail.segments(8, tube_radius, false)
 	mi.mesh = tm
 	mi.material_override = mat
 	return mi
@@ -129,8 +159,9 @@ static func sphere(radius: float, mat: Material, segments: int = 16) -> MeshInst
 	var sm := SphereMesh.new()
 	sm.radius = radius
 	sm.height = radius * 2.0
-	sm.radial_segments = segments
-	sm.rings = maxi(4, segments / 2)
+	var seg := Detail.segments(segments, radius)
+	sm.radial_segments = seg
+	sm.rings = maxi(4, seg / 2)
 	mi.mesh = sm
 	mi.material_override = mat
 	return mi
@@ -141,8 +172,8 @@ static func capsule(radius: float, height: float, mat: Material) -> MeshInstance
 	var cm := CapsuleMesh.new()
 	cm.radius = radius
 	cm.height = maxf(height, radius * 2.0)
-	cm.radial_segments = 12
-	cm.rings = 4
+	cm.radial_segments = Detail.segments(12, radius, false)
+	cm.rings = 8 if Detail.high() else 4
 	mi.mesh = cm
 	mi.material_override = mat
 	return mi

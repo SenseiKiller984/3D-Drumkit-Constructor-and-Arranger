@@ -28,7 +28,8 @@ static func compute(doc: Dictionary, world: Dictionary) -> Rect2:
 static func local_box(t: PartType, params: Dictionary) -> AABB:
 	var key := (t.id + JSON.stringify(params, "", true)).hash()
 	if not _boxes.has(key):
-		var n := t.build(params)
+		# Planning ignores the detail level: always measure the Normal model.
+		var n := Detail.build_normal(t, params)
 		_boxes[key] = MeshKit.aabb_of(n)
 		n.free()
 	return _boxes[key]

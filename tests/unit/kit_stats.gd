@@ -3,14 +3,45 @@ extends RefCounted
 ## Test helper: builds a starter kit's pieces and measures what they draw.
 
 
-## Every item of the starter kit, built on its own (no world transforms).
+## Every item of the starter kit, built on its own (no world transforms) and,
+## in High detail, merged the way KitView merges it.
 static func build_kit(kit_name: String) -> Array[Node3D]:
 	var out: Array[Node3D] = []
 	for it in StarterKits.build(kit_name)["items"]:
 		var t := PartRegistry.get_type(it["type"])
 		if t != null:
-			out.append(t.build(it["params"]))
+			out.append(build_piece(t, it["params"]))
 	return out
+
+
+static func build_piece(t: PartType, p: Dictionary) -> Node3D:
+	var n := t.build(p)
+	if Detail.high():
+		var merged := MeshMerge.merge(n)
+		n.free()
+		return merged
+	return n
+
+
+## Defaults, all-min and all-max parameter sets of a part type.
+static func param_sets(t: PartType) -> Array:
+	var lo := {}
+	var hi := {}
+	for d in t.params:
+		match d.kind:
+			"number":
+				lo[d.key] = d.min_value
+				hi[d.key] = d.max_value
+			"enum":
+				lo[d.key] = d.options[0][0]
+				hi[d.key] = d.options[-1][0]
+			"bool":
+				lo[d.key] = false
+				hi[d.key] = true
+			_:
+				lo[d.key] = d.default_value
+				hi[d.key] = d.default_value
+	return [["defaults", t.defaults()], ["min", lo], ["max", hi]]
 
 
 static func mesh_count(roots: Array[Node3D]) -> int:

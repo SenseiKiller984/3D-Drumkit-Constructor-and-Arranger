@@ -3,9 +3,14 @@ extends Node3D
 ## The kit in 3D: one node per item, built from its part type. An item's
 ## meshes are rebuilt only when its type or params change; every change
 ## re-places all items from KitWorld. Each item node carries a StaticBody3D
-## (collision layer 2) for picking.
+## (collision layer 2) for picking, shaped like the Normal model at either
+## detail level: a detail switch keeps the bodies, and in High detail an
+## edited piece gets its shapes a moment later (PICK_DELAY) or at the next
+## flush_picks(), so dragging a slider stays smooth.
 
 const PICK_LAYER := 2
+## Seconds after the last edit before a High piece's picking shapes are built.
+const PICK_DELAY := 0.15
 const KINDS := ["selected", "warning", "hover"]
 
 var rebuild_count := 0
@@ -15,6 +20,9 @@ var _hashes := {}  # id -> int
 var _world := {"xforms": {}, "orphans": PackedStringArray()}
 var _highlight := {"selected": PackedStringArray(), "warning": PackedStringArray(), "hover": PackedStringArray()}
 var _overlay_cache := {}
+var _pick_keys := {}  # id -> hash of the type and params its pick shapes were made from
+var _pick_pending := {}  # id -> true: High pieces whose pick body has no shapes yet
+var _pick_timer: Timer
 
 
 func bind(store: KitStore) -> void:
@@ -103,6 +111,8 @@ func sync() -> void:
 			_dispose(_nodes[id])
 			_nodes.erase(id)
 			_hashes.erase(id)
+			_pick_keys.erase(id)
+			_pick_pending.erase(id)
 	_sync_cables(doc)
 	if drummer == null:
 		drummer = DrummerView.new()
@@ -141,16 +151,36 @@ func _sync_cables(doc: Dictionary) -> void:
 
 
 func _rebuild(id: String, it: Dictionary) -> void:
+	var key := (str(it["type"]) + JSON.stringify(it["params"], "", true)).hash()
+	var pick: StaticBody3D = null
 	if _nodes.has(id):
+		if _pick_keys.get(id) == key and not _pick_pending.has(id):
+			pick = (_nodes[id] as Node).get_node_or_null("Pick")
+			if pick != null:
+				pick.get_parent().remove_child(pick)
 		_dispose(_nodes[id])
+	_pick_keys.erase(id)
+	_pick_pending.erase(id)
 	var holder := Node3D.new()
 	holder.name = "Item_" + id
 	var t := PartRegistry.get_type(it["type"])
 	if t != null:
 		var mesh_root := t.build(it["params"])
+		if pick == null:
+			pick = _pick_body(id, null if Detail.high() else mesh_root)
+			if Detail.high():
+				_pick_pending[id] = true
+				_schedule_picks()
+		if Detail.high():
+			var merged := MeshMerge.merge(mesh_root)
+			mesh_root.free()
+			mesh_root = merged
 		mesh_root.name = "Mesh"
 		holder.add_child(mesh_root)
-		holder.add_child(_pick_body(id, mesh_root))
+		holder.add_child(pick)
+		_pick_keys[id] = key
+	elif pick != null:
+		pick.free()
 	add_child(holder)
 	_nodes[id] = holder
 	rebuild_count += 1
@@ -164,18 +194,63 @@ func _dispose(n: Node) -> void:
 	n.free()
 
 
+## A pick body for an item, with shapes from `mesh_root` (none when null).
 func _pick_body(id: String, mesh_root: Node3D) -> StaticBody3D:
 	var body := StaticBody3D.new()
 	body.name = "Pick"
 	body.collision_layer = 1 << (PICK_LAYER - 1)
 	body.collision_mask = 0
 	body.set_meta("item_id", id)
-	_add_shapes(body, mesh_root, mesh_root.transform)
+	if mesh_root != null:
+		_add_shapes(body, mesh_root, mesh_root.transform)
 	return body
 
 
+## Gives every High piece still waiting its picking shapes, made from its
+## Normal model. Called before any ray is cast at the kit.
+func flush_picks() -> void:
+	if _pick_timer != null:
+		_pick_timer.stop()
+	for id in _pick_pending.keys():
+		var holder: Node3D = _nodes.get(id, null)
+		var it := KitDoc.find_item(_store.doc, id) if _store != null else {}
+		var t := PartRegistry.get_type(it["type"]) if not it.is_empty() else null
+		if holder == null or t == null:
+			continue
+		# A body that enters the world with its shapes is hit by rays at once;
+		# shapes added to a body already there only count after a physics step.
+		var root := Detail.build_normal(t, it["params"])
+		var body := _pick_body(id, root)
+		root.free()
+		var old := holder.get_node_or_null("Pick")
+		if old != null:
+			holder.remove_child(old)
+			old.free()
+		holder.add_child(body)
+	_pick_pending.clear()
+
+
+## Number of pieces whose picking shapes are not built yet.
+func picks_pending() -> int:
+	return _pick_pending.size()
+
+
+## Restarts the wait before flush_picks() runs by itself.
+func _schedule_picks() -> void:
+	if not is_inside_tree():
+		return
+	if _pick_timer == null:
+		_pick_timer = Timer.new()
+		_pick_timer.name = "PickTimer"
+		_pick_timer.one_shot = true
+		_pick_timer.wait_time = PICK_DELAY
+		_pick_timer.timeout.connect(flush_picks)
+		add_child(_pick_timer)
+	_pick_timer.start()
+
+
 func _add_shapes(body: StaticBody3D, n: Node, xf: Transform3D) -> void:
-	if n is MeshInstance3D and (n as MeshInstance3D).mesh != null:
+	if n is MeshInstance3D and (n as MeshInstance3D).mesh != null and not n.get_meta("detail_tiny", false):
 		var mesh: Mesh = (n as MeshInstance3D).mesh
 		var shape := CollisionShape3D.new()
 		shape.shape = mesh.create_trimesh_shape()
