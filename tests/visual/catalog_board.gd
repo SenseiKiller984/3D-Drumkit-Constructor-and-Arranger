@@ -29,6 +29,7 @@ func _initialize() -> void:
 	root.add_child(world)
 	var x := 0.0
 	var tallest := 0.3
+	var lowest := INF
 	for t in types:
 		var n := t.build(t.defaults())
 		if high:
@@ -40,8 +41,11 @@ func _initialize() -> void:
 		world.add_child(n)
 		x += b.size.x + 0.25
 		tallest = maxf(tallest, n.position.y + b.end.y)
+		lowest = minf(lowest, n.position.y + b.position.y)
 	var width := maxf(x - 0.25, 0.5)
-	var centre := Vector3(width * 0.5, tallest * 0.4, 0)
+	# Aim 40% up the pieces' height, so a raised piece alone (a hi-hat top) stays in frame.
+	lowest = minf(lowest, tallest)
+	var centre := Vector3(width * 0.5, lowest + (tallest - lowest) * 0.4, 0)
 	var dist := (maxf(width * 0.95, tallest * 1.6) + 0.4) / maxf(zoom, 0.1)
 	var eye: Vector3 = centre + VIEWS.get(view, VIEWS["front"]) * dist
 	if view == "low":

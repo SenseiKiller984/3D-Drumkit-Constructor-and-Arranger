@@ -5,7 +5,8 @@ class_name MeshKit
 ## Surface of revolution around +Y. `profile` points are (radius, y), ordered so
 ## the surface's outside is on the left of travel (e.g. a top surface runs from
 ## the axis outward). uv_mode "radial": v = r / r_max; "length": v = distance along profile;
-## "metres": v = r / 0.1 (one texture repeat per 10 cm, the same on every size);
+## "metres": v = r / 0.1 (one texture repeat per 10 cm, the same on every size)
+## and u in whole repeats of about 10 cm around the widest circle;
 ## "axial": v = y / 0.01 (one repeat per centimetre along the axis, for threads).
 ## In High detail the mesh is smoother (Detail.segments) and carries tangents.
 static func lathe(profile: PackedVector2Array, segments: int = 48, uv_mode: String = "radial") -> ArrayMesh:
@@ -37,6 +38,7 @@ static func lathe(profile: PackedVector2Array, segments: int = 48, uv_mode: Stri
 		var ang := TAU * float(s) / float(segments)
 		cs.append(cos(ang))
 		sns.append(sin(ang))
+	var u_repeats := maxf(1.0, roundf(TAU * r_max / 0.1)) if uv_mode == "metres" else 1.0
 	var smooth := cos(deg_to_rad(40.0))
 	var walked := 0.0
 	for i in n - 1:
@@ -62,7 +64,7 @@ static func lathe(profile: PackedVector2Array, segments: int = 48, uv_mode: Stri
 		for s in segments + 1:
 			var c := cs[s]
 			var sn := sns[s]
-			var u := float(s) / float(segments)
+			var u := float(s) / float(segments) * u_repeats
 			verts.append(Vector3(a.x * c, a.y, a.x * sn))
 			norms.append(Vector3(na.x * c, na.y, na.x * sn))
 			uvs.append(Vector2(u, va))

@@ -25,6 +25,7 @@ const FELT_SCALE := 60.0
 const CARPET_SCALE := 40.0
 const CLOTH_SCALE := 200.0
 const DECK_SCALE := 0.9
+const GONG_DENT_SCALE := 5.0
 
 static var _cache: Dictionary = {}
 
@@ -116,6 +117,28 @@ static func cymbal(finish: String) -> StandardMaterial3D:
 	# the shine across the grooves, from bell to edge.
 	m.anisotropy_enabled = true
 	m.anisotropy = v[4]
+	if v[2] == "lathe_normal":
+		# The lathe map is 128 × 512 for a 10 cm repeat across the grooves;
+		# around ("metres" UVs, 10 cm a repeat) it repeats 4× to keep texels square.
+		m.uv1_scale = Vector3(4, 1, 1)
+	if v[5]:
+		m.roughness_texture = SurfaceMaps.get_map("patina_roughness")
+		m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+	_cache[key] = m
+	return m
+
+
+## A hammered gong in a cymbal finish's bronze: dents mapped by position, so
+## they are the same size on every gong.
+static func gong(finish: String) -> StandardMaterial3D:
+	var key := "gong:" + finish
+	if _cache.has(key):
+		return _cache[key]
+	var v: Array = CYMBALS.get(finish, CYMBALS["traditional"])
+	var m := _new(key, v[0], v[1])
+	m.metallic = 1.0
+	_normal(m, "hammer_normal", 0.9)
+	_triplanar(m, GONG_DENT_SCALE)
 	if v[5]:
 		m.roughness_texture = SurfaceMaps.get_map("patina_roughness")
 		m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED

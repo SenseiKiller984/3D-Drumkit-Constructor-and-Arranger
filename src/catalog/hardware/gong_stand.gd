@@ -51,6 +51,18 @@ func build(p: Dictionary) -> Node3D:
 		cap.position = Vector3(sx * w, h, 0)
 		root.add_child(cap)
 	root.add_child(MeshKit.tube(Vector3(-w, h, 0), Vector3(w, h, 0), POST_R, hw, 14))
+	if Detail.high():
+		# Two hooks on top of the bar keep the gong's cord loops in place.
+		for sx in [-1.0, 1.0]:
+			var hook_n := Node3D.new()
+			hook_n.name = "Hook"
+			var foot := Vector3(sx * 0.03, h + POST_R - 0.002, 0)
+			hook_n.add_child(MeshKit.tube(foot, foot + Vector3(0, 0.009, 0), 0.0016, hw, 8))
+			var curl := MeshKit.ring(0.004, 0.0016, hw, 14)
+			curl.transform = Transform3D(Basis(Vector3.BACK, PI / 2.0), foot + Vector3(0, 0.013, 0.0))
+			hook_n.add_child(curl)
+			root.add_child(Detail.tag(hook_n, "gong_hook"))
+		return root
 	var hook := MeshKit.ring(0.018, 0.003, hw, 16)
 	hook.transform = Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3(0, h - 0.01, 0))
 	root.add_child(hook)

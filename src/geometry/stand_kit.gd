@@ -79,6 +79,9 @@ static func tilter(finish: String) -> Node3D:
 	var ratchet := MeshKit.cylinder(0.015, 0.014, mat, 16)
 	ratchet.transform = Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3.ZERO)
 	root.add_child(ratchet)
+	if Detail.high():
+		_high_seat(root, finish, mat)
+		return root
 	root.add_child(MeshKit.tube(Vector3.ZERO, Vector3(0, TILTER_POST + 0.035, 0), 0.0035, mat, 8))
 	var cup := MeshKit.cylinder(0.02, 0.004, mat, 16)
 	cup.position = Vector3(0, TILTER_POST - 0.01, 0)
@@ -87,6 +90,23 @@ static func tilter(finish: String) -> Node3D:
 	felt.position = Vector3(0, TILTER_POST - 0.004, 0)
 	root.add_child(felt)
 	return root
+
+
+## High detail cymbal seat: a threaded post, a cup washer, a felt and the
+## plastic sleeve the cymbal's hole sits on.
+static func _high_seat(root: Node3D, finish: String, mat: Material) -> void:
+	var post_top := Vector3(0, TILTER_POST + 0.035, 0)
+	root.add_child(MeshKit.along(MeshKit.rod_mesh(post_top.y, 0.0035, 10), Vector3.ZERO, post_top, Pbr.threaded(finish)))
+	var y0 := TILTER_POST - 0.012
+	var cup := MeshKit.lathe_instance(PackedVector2Array([Vector2(0.0045, y0 + 0.0012), Vector2(0.013, y0 + 0.0012),
+		Vector2(0.0185, y0 + 0.0035), Vector2(0.0195, y0 + 0.004), Vector2(0.0205, y0 + 0.0035), Vector2(0.0195, y0 + 0.0024),
+		Vector2(0.0135, y0), Vector2(0.0045, y0), Vector2(0.0045, y0 + 0.0012)]), mat, 32)
+	cup.name = "CupWasher"
+	root.add_child(Detail.tiny(Detail.tag(cup, "cup_washer")))
+	root.add_child(CymbalMesh.felt(TILTER_POST - 0.0105, TILTER_POST))
+	var sleeve := MeshKit.tube(Vector3(0, TILTER_POST - 0.002, 0), Vector3(0, TILTER_POST + 0.02, 0), 0.0048, Materials.plastic(Color(0.08, 0.08, 0.08), 0.5), 16)
+	sleeve.name = "Sleeve"
+	root.add_child(Detail.tag(sleeve, "sleeve"))
 
 
 ## A boom arm along +Y from its clamp at the origin.
