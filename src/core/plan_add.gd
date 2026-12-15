@@ -193,6 +193,22 @@ static func _used_along(doc: Dictionary, parent_id: String, socket_id: String) -
 ## Clamp (+ arm) (+ piece) on a free stretch of one of the selection's tubes,
 ## or on `spot` ({socket, along}) when given. The arm faces the drummer, or
 ## `facing` (a level direction) when given.
+## The specs that put `type_id` on tube `socket_id` of `parent_id` at
+## `along` the way the app does: a clamp (turned so its arm stands up on a
+## level tube), then an arm if the piece needs one, facing `facing` (a world
+## direction; zero = toward the drummer). Empty if it cannot go there.
+static func clamp_chain(doc: Dictionary, type_id: String, parent_id: String, socket_id: String, along: float, facing: Vector3 = Vector3.ZERO, clamp_type: String = "multi_clamp") -> Array:
+	var t := PartRegistry.get_type(type_id)
+	var sel := KitDoc.find_item(doc, parent_id)
+	var stype := PartRegistry.get_type(sel.get("type", ""))
+	if t == null or stype == null:
+		return []
+	var s := stype.socket(sel["params"], socket_id)
+	if s == null or not s.is_tube():
+		return []
+	return _via_clamp(doc, t, sel, stype, clamp_type, {"socket": s, "along": along}, facing)
+
+
 static func _via_clamp(doc: Dictionary, t: PartType, sel: Dictionary, stype: PartType, clamp_type: String, spot: Dictionary = {}, facing: Vector3 = Vector3.ZERO) -> Array:
 	var ct := PartRegistry.get_type(clamp_type)
 	if ct == null:
