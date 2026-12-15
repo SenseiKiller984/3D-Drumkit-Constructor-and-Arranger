@@ -56,7 +56,9 @@ var _day_sky: ProceduralSkyMaterial
 var _hall_sky: ProceduralSkyMaterial
 
 
-func _init() -> void:
+## `renderer` is the rendering method the default effects are first set up
+## for; empty means the one running, so no unsupported effect is ever on.
+func _init(renderer: String = "") -> void:
 	name = "StageView"
 	_env_node = WorldEnvironment.new()
 	_env = Environment.new()
@@ -125,7 +127,7 @@ func _init() -> void:
 		s.visible = false
 		add_child(s)
 		_spots.append(s)
-	apply_effects(AppSettings.DEFAULTS, "forward_plus")
+	apply_effects(AppSettings.DEFAULTS, renderer if renderer != "" else RenderingServer.get_current_rendering_method())
 
 
 func mode() -> String:
