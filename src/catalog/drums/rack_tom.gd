@@ -1,0 +1,78 @@
+class_name RackTom
+extends PartType
+## Rack tom, centred on its origin with the batter head up. Its bracket is on
+## the -Z side; the tom arm's rod runs up from just below the bottom hoop into
+## the bracket, so the mount point (the arm's elbow end) is under the bracket.
+
+
+const ROD_GAP := 0.03  # how far below the bottom hoop the tom arm's elbow sits
+
+
+func _init() -> void:
+	id = "rack_tom"
+	name = "Rack tom"
+	category = "drums"
+	subcategory = "Toms"
+	description = "Mounted tom on a tom post. Sizes 6–18 in; single-headed makes a concert tom."
+	mounts_on = PackedStringArray([Socket.TOM_POST])
+	default_holder = "tom_stand"
+	params = [
+		ParamDef.number("diameter", "Diameter", "in", 6, 18, 12).in_group("Size"),
+		ParamDef.number("depth", "Depth", "in", 5, 16, 9).in_group("Size"),
+		ParamDef.boolean("single_headed", "Single-headed (concert tom)", false),
+	]
+	params.append_array(DrumCommon.finish_params("coated", "clear"))
+
+
+func _radius(p: Dictionary) -> float:
+	return Units.to_m(p["diameter"], "in") * 0.5
+
+
+## Where the arm's rod ends, below the bracket, in the tom's own space.
+func rod_end(p: Dictionary) -> Vector3:
+	return Vector3(0, -(Units.to_m(p["depth"], "in") * 0.5 + ROD_GAP), -(_radius(p) + 0.03))
+
+
+func mount_offset(p: Dictionary) -> Transform3D:
+	return Transform3D(Basis(), -rod_end(p))
+
+
+func build(p: Dictionary) -> Node3D:
+	var root := Node3D.new()
+	root.name = "RackTom"
+	var r := _radius(p)
+	var opts := DrumCommon.shell_opts(p)
+	opts["single"] = p.get("single_headed", false)
+	root.add_child(DrumShell.build(p["diameter"], p["depth"], opts))
+	var hw := Materials.hardware(p.get("hardware", "chrome"))
+	var bracket := MeshKit.box(Vector3(0.045, 0.06, 0.02), hw)
+	bracket.position = Vector3(0, 0, -(r + 0.012))
+	root.add_child(bracket)
+	var receiver := MeshKit.cylinder(0.011, 0.06, hw, 16)
+	receiver.position = Vector3(0, 0, -(r + 0.03))
+	root.add_child(receiver)
+	root.add_child(MeshKit.tube(Vector3(0, 0, -(r + 0.02)), Vector3(0, 0, -(r + 0.03)), 0.008, hw, 10))
+	add_rod(root, rod_end(p), 0.03, hw)
+	return root
+
+
+## The tom arm's rod from `end` up into a receiver whose centre is `end`
+## raised to y = 0, with a memory lock under the receiver.
+static func add_rod(root: Node3D, end: Vector3, receiver_half: float, hw: Material) -> void:
+	var top := Vector3(end.x, 0.0, end.z)
+	root.add_child(MeshKit.tube(end, top, 0.0085, hw, 10))
+	var lock := MeshKit.cylinder(0.014, 0.012, hw, 14)
+	lock.position = top - Vector3(0, receiver_half + 0.008, 0)
+	root.add_child(lock)
+
+
+func strike_points(p: Dictionary) -> Array[Dictionary]:
+	return [DrumCommon.batter_strike(Vector3(0, Units.to_m(p["depth"], "in") * 0.5, 0), _radius(p))]
+
+
+func collision_shapes(p: Dictionary) -> Array[Dictionary]:
+	return [DrumCommon.upright_cylinder(Vector3.ZERO, _radius(p) + 0.015, Units.to_m(p["depth"], "in") * 0.5 + 0.008)]
+
+
+func parts_label(p: Dictionary, display: String) -> String:
+	return DrumCommon.label("Concert tom" if p.get("single_headed", false) else "Rack tom", p, display)

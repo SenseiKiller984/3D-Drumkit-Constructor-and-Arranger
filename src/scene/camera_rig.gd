@@ -1,0 +1,169 @@
+class_name CameraRig
+extends Node3D
+## Orbit camera around a target. Presets: "drummer" (from the throne, looking
+## -Z), "front" (audience), "side" (from the drummer's right) and "top"
+## (orthographic floor plan). Presets tween over 0.35 s.
+
+const TWEEN_TIME := 0.35
+const PRESETS := ["drummer", "front", "side", "top"]
+
+var target := Vector3(0, 0.7, -0.3)
+var yaw := 200.0  # degrees about +Y; 0 = camera behind the target on +Z, looking -Z
+var pitch := -20.0  # degrees; negative looks down
+var distance := 3.2
+var ortho := false
+var ortho_size := 3.0
+var fov := 40.0
+## The last preset applied ("" before the first).
+var preset := ""
+var _cam: Camera3D
+var _tween: Tween
+
+
+func _init() -> void:
+	name = "CameraRig"
+	_cam = Camera3D.new()
+	_cam.name = "Camera"
+	_cam.near = 0.02
+	_cam.far = 200.0
+	add_child(_cam)
+	_apply()
+
+
+func camera() -> Camera3D:
+	return _cam
+
+
+func _basis() -> Basis:
+	return Basis.from_euler(Vector3(deg_to_rad(pitch), deg_to_rad(yaw), 0))
+
+
+func _apply() -> void:
+	var b := _basis()
+	_cam.transform = Transform3D(b, target + b * Vector3(0, 0, distance))
+	if ortho:
+		_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+		_cam.size = ortho_size
+	else:
+		_cam.projection = Camera3D.PROJECTION_PERSPECTIVE
+		_cam.fov = fov
+
+
+func _stop_tween() -> void:
+	if _tween != null and _tween.is_valid():
+		_tween.kill()
+	_tween = null
+
+
+func orbit(delta: Vector2) -> void:
+	_stop_tween()
+	if ortho:
+		ortho = false
+		distance = maxf(ortho_size * 1.4, 1.0)
+	yaw = fposmod(yaw - delta.x * 0.3, 360.0)
+	pitch = clampf(pitch - delta.y * 0.3, -89.5, -2.0)
+	_apply()
+
+
+func pan(delta: Vector2) -> void:
+	_stop_tween()
+	var vh := 720.0
+	if _cam.get_viewport() != null:
+		vh = maxf(_cam.get_viewport().get_visible_rect().size.y, 1.0)
+	var per_px := (ortho_size / vh) if ortho else (2.0 * distance * tan(deg_to_rad(fov) * 0.5) / vh)
+	var b := _basis()
+	target += (-b.x * delta.x + b.y * delta.y) * per_px
+	_apply()
+
+
+func zoom(factor: float) -> void:
+	_stop_tween()
+	if ortho:
+		ortho_size = clampf(ortho_size * factor, 0.3, 40.0)
+	else:
+		distance = clampf(distance * factor, 0.25, 40.0)
+	_apply()
+
+
+## Moves to a named preset. `kit_box` frames the outside views; `eye` is the
+## drummer's eye position for "drummer".
+func apply_preset(name_: String, kit_box: AABB, eye: Vector3, instant: bool = false) -> void:
+	preset = name_
+	var box := kit_box
+	if box.size.length() < 0.1:
+		box = AABB(Vector3(-1, 0, -1.2), Vector3(2, 1.5, 2))
+	var centre := box.get_center()
+	var to := {"ortho": false, "fov": 40.0, "ortho_size": ortho_size}
+	match preset:
+		"drummer":
+			to["fov"] = 62.0
+			to["yaw"] = 0.0
+			to["pitch"] = -24.0
+			to["distance"] = 1.2
+			to["target"] = eye + Basis.from_euler(Vector3(deg_to_rad(-24.0), 0, 0)) * Vector3(0, 0, -1.2)
+		"side":
+			to["yaw"] = 90.0
+			to["pitch"] = -12.0
+			to["target"] = centre
+			to["distance"] = _fit_distance(box.size.z, box.size.y, box.size.x)
+		"top":
+			to["ortho"] = true
+			to["yaw"] = 0.0
+			to["pitch"] = -89.9
+			to["target"] = Vector3(centre.x, 0.0, centre.z)
+			to["distance"] = box.size.y + 4.0
+			var aspect := 16.0 / 9.0
+			if _cam.get_viewport() != null:
+				var vs := _cam.get_viewport().get_visible_rect().size
+				aspect = vs.x / maxf(vs.y, 1.0)
+			to["ortho_size"] = maxf(box.size.z, box.size.x / aspect) * 1.2
+		_:
+			to["yaw"] = 180.0
+			to["pitch"] = -16.0
+			to["target"] = centre
+			to["distance"] = _fit_distance(box.size.x, box.size.y, box.size.z)
+	_stop_tween()
+	if instant or not is_inside_tree():
+		_set_state(to)
+		return
+	var from := {"target": target, "yaw": yaw, "pitch": pitch, "distance": distance, "fov": fov, "ortho_size": ortho_size}
+	if not to["ortho"]:
+		ortho = false
+	# Turn the short way round.
+	var dy: float = wrapf(float(to["yaw"]) - yaw, -180.0, 180.0)
+	to["yaw"] = yaw + dy
+	_tween = create_tween()
+	_tween.tween_method(func(t: float) -> void:
+		var e := ease(t, -2.0)
+		target = (from["target"] as Vector3).lerp(to["target"], e)
+		yaw = lerpf(from["yaw"], to["yaw"], e)
+		pitch = lerpf(from["pitch"], to["pitch"], e)
+		distance = lerpf(from["distance"], to["distance"], e)
+		fov = lerpf(from["fov"], to["fov"], e)
+		ortho_size = lerpf(from["ortho_size"], to["ortho_size"], e)
+		_apply(), 0.0, 1.0, TWEEN_TIME)
+	_tween.finished.connect(func() -> void: _set_state(to))
+
+
+## Distance at which a box `width` × `height` (seen face on, `depth` deep) fills
+## the view with 20 % to spare, at the default 40° vertical field of view.
+func _fit_distance(width: float, height: float, depth: float) -> float:
+	var aspect := 16.0 / 9.0
+	if _cam.get_viewport() != null:
+		var vs := _cam.get_viewport().get_visible_rect().size
+		aspect = vs.x / maxf(vs.y, 1.0)
+	var half_v := tan(deg_to_rad(40.0) * 0.5)
+	var dv := height * 0.6 / half_v
+	var dh := width * 0.6 / (half_v * aspect)
+	return maxf(dv, dh) + depth * 0.5
+
+
+func _set_state(s: Dictionary) -> void:
+	target = s["target"]
+	yaw = fposmod(float(s["yaw"]), 360.0)
+	pitch = s["pitch"]
+	distance = s["distance"]
+	fov = s["fov"]
+	ortho = s["ortho"]
+	ortho_size = s["ortho_size"]
+	_apply()

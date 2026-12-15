@@ -1,0 +1,33 @@
+class_name Catalog
+## Registers every part type with PartRegistry. Safe to call more than once.
+
+
+static func _types() -> Array[PartType]:
+	return [
+		KickDrum.new(), SnareDrum.new(), RackTom.new(), FloorTom.new(),
+		Cymbal.new(), HihatCymbals.new(), CymbalStack.new(),
+		Throne.new(), KickPedal.new(), HihatStand.new(),
+		CymbalStand.new("straight_cymbal_stand"), CymbalStand.new("boom_cymbal_stand"),
+		SnareStand.new(), TomStand.new("tom_stand"), TomStand.new("double_tom_stand"),
+		TomArm.new(), DoubleTomHolder.new(), CymbalArm.new(), MultiClamp.new(),
+		DrumRack.new(), CymbalStand.new("mini_boom_stand"), CymbalStand.new("low_profile_stand"),
+		CymbalStand.new("flat_base_stand"), HoopClamp.new(), PercussionArm.new(), CymbalStacker.new(),
+		ClosedHihatArm.new(), RemoteHihat.new("remote_hihat_pedal"), RemoteHihat.new("remote_hihat_top"),
+		GongStand.new(), Gong.new(), PercussionStand.new(),
+		GongDrum.new(), TubeToms.new(), RotoTom.new(), Timbales.new(),
+		HandDrum.new("bongos"), HandDrum.new("conga"), HandDrum.new("djembe"),
+		HandDrum.new("cajon"), HandDrum.new("frame_drum"), HandDrum.new("darbuka"),
+		OrchestralDrum.new("timpani"), OrchestralDrum.new("concert_bass_drum"),
+		PercussionAccessory.new("cowbell"), PercussionAccessory.new("jam_block"),
+		PercussionAccessory.new("tambourine"), PercussionAccessory.new("bar_chimes"),
+		PercussionAccessory.new("triangle"),
+		ElectronicPad.new("mesh_pad"), ElectronicPad.new("cymbal_pad"), ElectronicPad.new("kick_trigger_pad"),
+		ElectronicPad.new("multi_pad"), ElectronicPad.new("drum_module"),
+		DrumRug.new(),
+	]
+
+
+static func register_all() -> void:
+	for t in _types():
+		if PartRegistry.get_type(t.id) == null:
+			PartRegistry.register(t)

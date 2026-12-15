@@ -1,0 +1,296 @@
+class_name PlanAdd
+## Works out what to create when the user adds a part from the catalog.
+## With a stand, rack or other tube selected, pieces that need an arm get one
+## on a clamp: the clamp turns upright on a level tube, the arm turns toward
+## the drummer, and each new clamp goes to a free stretch of tube.
+## With a bass drum selected, a tom goes on the shell mount (switching it on)
+## or on a hoop clamp; routes() lists the choices so the user can pick.
+
+## The arm a piece needs when its own mount kind isn't on the selection.
+const ARM_FOR := {
+	Socket.TOM_POST: "tom_arm",
+	Socket.CYMBAL_POST: "cymbal_arm",
+	Socket.PERCUSSION_POST: "percussion_arm",
+	Socket.HIHAT: "closed_hihat_arm",
+}
+## Arms whose piece hangs back toward their +Z (the drummer); the others reach
+## toward their -Z, so they turn their -Z toward the drummer.
+const ARMS_FACING_DRUMMER := ["tom_arm"]
+const ALONG_CHOICES := [0.6, 0.3, 0.85, 0.45, 0.15, 0.75, 0.95, 0.05]
+const LEVEL_TUBE := 0.7  # |axis · up| below this counts as a level tube
+## Bass drum types and the param that switches on their shell tom mount.
+const SHELL_MOUNT_PARAM := {"kick_drum": "tom_mount"}
+## What goes on an empty shell mount to hold toms.
+const SHELL_HOLDER := "double_tom_holder"
+## Spots on a bass drum hoop (0 = top, 1 = side): near the top first.
+const HOOP_ALONG := [0.45, 0.25, 0.65]
+const HOOP_SOCKETS := ["hoop_left", "hoop_right"]
+const ROUTE_LABELS := {
+	"shell": "On the bass drum's shell mount",
+	"hoop": "On a clamp on the bass drum hoop",
+}
+
+
+## The ways a piece can go on the selection when there is a choice to make:
+## [{id, label}], or [] when there is one way or none.
+static func routes(doc: Dictionary, type_id: String, selected_id: String) -> Array:
+	var t := PartRegistry.get_type(type_id)
+	var sel := KitDoc.find_item(doc, selected_id) if selected_id != "" else {}
+	if t == null or sel.is_empty() or not _needs_kick_route(t, sel):
+		return []
+	var out := []
+	if not _shell_plan(doc, t, sel).is_empty():
+		out.append({"id": "shell", "label": ROUTE_LABELS["shell"]})
+	if not _hoop_plan(doc, t, sel).is_empty():
+		out.append({"id": "hoop", "label": ROUTE_LABELS["hoop"]})
+	return out
+
+
+## A piece that sits on a tom post, added with a bass drum selected.
+static func _needs_kick_route(t: PartType, sel: Dictionary) -> bool:
+	return SHELL_MOUNT_PARAM.has(sel["type"]) and t.mounts_on.has(Socket.TOM_POST) and not t.is_floor()
+
+
+## Returns {"specs": [new item spec, ...], "updates": {id: param patch}} or
+## {"error": reason}. `route` picks one of routes(); "" takes the first.
+static func plan(doc: Dictionary, type_id: String, selected_id: String, at: Vector2, clamp_type: String = "multi_clamp", route: String = "") -> Dictionary:
+	var t := PartRegistry.get_type(type_id)
+	if t == null:
+		return {"error": "Unknown part."}
+	if t.is_floor():
+		return {"specs": [_floor_spec("r0", type_id, at)]}
+	var sel := KitDoc.find_item(doc, selected_id) if selected_id != "" else {}
+	if not sel.is_empty():
+		var stype := PartRegistry.get_type(sel["type"])
+		if stype != null:
+			for s in stype.sockets(sel["params"]):
+				if t.mounts_on.has(s.kind) and MountRules.can_mount(doc, type_id, "", selected_id, s.id) == "":
+					return {"specs": [{"ref": "r0", "type": type_id, "params": {}, "placement": KitDoc.mount_placement(selected_id, s.id, 0.5, 0.0)}]}
+			if _needs_kick_route(t, sel):
+				var shell := _shell_plan(doc, t, sel) if route != "hoop" else {}
+				if not shell.is_empty():
+					return shell
+				var hoop := _hoop_plan(doc, t, sel) if route != "shell" else []
+				if not hoop.is_empty():
+					return {"specs": hoop}
+			elif SHELL_MOUNT_PARAM.has(sel["type"]):
+				var on_hoop := _hoop_plan(doc, t, sel)
+				if not on_hoop.is_empty():
+					return {"specs": on_hoop}
+			var via_clamp := _via_clamp(doc, t, sel, stype, clamp_type)
+			if not via_clamp.is_empty():
+				return {"specs": via_clamp}
+	if t.default_holder != "":
+		var holder := PartRegistry.get_type(t.default_holder)
+		if holder != null:
+			for s in holder.sockets(holder.defaults()):
+				if t.mounts_on.has(s.kind):
+					return {"specs": [_floor_spec("r0", t.default_holder, at), {"ref": "r1", "type": type_id, "params": {}, "placement": _mount_ref("r0", s.id)}]}
+	return {"error": "Select a stand or mount for the %s first." % t.name.to_lower()}
+
+
+## The spin (degrees) that turns a piece mounted on a socket with world pose
+## `socket_world` so its local +Z points as near `target` as it can.
+static func spin_toward(socket_world: Transform3D, target: Vector3) -> float:
+	var u := socket_world.basis.orthonormalized().inverse() * target
+	if Vector2(u.x, u.z).length() < 1e-4:
+		return 0.0
+	return rad_to_deg(atan2(u.x, u.z))
+
+
+## A piece on a bass drum's shell mount: on a free post of the holder already
+## there, or on a new holder (switching the mount on if it is off). {} if full.
+static func _shell_plan(doc: Dictionary, t: PartType, sel: Dictionary) -> Dictionary:
+	var stype := PartRegistry.get_type(sel["type"])
+	var key: String = SHELL_MOUNT_PARAM[sel["type"]]
+	var params: Dictionary = sel["params"].duplicate()
+	params[key] = true
+	var world := KitWorld.compute(doc)
+	if not world["xforms"].has(sel["id"]):
+		return {}
+	var facing := _kick_facing(world, sel["id"])
+	for s in stype.sockets(params):
+		if s.kind != Socket.BASS_DRUM_MOUNT:
+			continue
+		var holder := _child_on(doc, sel["id"], s.id)
+		if not holder.is_empty():
+			var ht := PartRegistry.get_type(holder["type"])
+			if ht == null or not world["xforms"].has(holder["id"]):
+				return {}
+			for hs in ht.sockets(holder["params"]):
+				if t.mounts_on.has(hs.kind) and MountRules.can_mount(doc, t.id, "", holder["id"], hs.id) == "":
+					var post: Transform3D = world["xforms"][holder["id"]] * hs.pose(0.5)
+					var spin := spin_toward(post, facing)
+					return {"specs": [{"ref": "r0", "type": t.id, "params": {}, "placement": KitDoc.mount_placement(holder["id"], hs.id, 0.5, spin)}]}
+			return {}
+		var nt := PartRegistry.get_type(SHELL_HOLDER)
+		if nt == null:
+			return {}
+		var mount: Transform3D = world["xforms"][sel["id"]] * s.pose(0.5)
+		var hspin := spin_toward(mount, facing)
+		var hp := nt.defaults()
+		var hworld := mount * Transform3D(Basis(Vector3.UP, deg_to_rad(hspin))) * nt.mount_offset(hp)
+		for hs in nt.sockets(hp):
+			if t.mounts_on.has(hs.kind):
+				var post := hworld * hs.pose(0.5)
+				var tspin := spin_toward(post, facing)
+				var updates := {} if sel["params"].get(key, false) else {sel["id"]: {key: true}}
+				return {"specs": [
+					{"ref": "r0", "type": SHELL_HOLDER, "params": {}, "placement": KitDoc.mount_placement(sel["id"], s.id, 0.5, hspin)},
+					{"ref": "r1", "type": t.id, "params": {}, "placement": _mount_ref("r0", hs.id, tspin)},
+				], "updates": updates}
+	return {}
+
+
+## A hoop clamp (+ arm) (+ piece) near the top of a bass drum hoop, on the
+## side with fewer pieces (left first). [] if there is no room.
+static func _hoop_plan(doc: Dictionary, t: PartType, sel: Dictionary) -> Array:
+	var stype := PartRegistry.get_type(sel["type"])
+	var best := {}
+	var best_count := 1 << 30
+	for sid in HOOP_SOCKETS:
+		var s := stype.socket(sel["params"], sid)
+		if s == null:
+			continue
+		var used := _used_along(doc, sel["id"], sid)
+		if used.size() >= best_count:
+			continue
+		for a in HOOP_ALONG:
+			if used.all(func(u: float) -> bool: return absf(u - a) >= 0.12):
+				best = {"socket": s, "along": a}
+				best_count = used.size()
+				break
+	if best.is_empty():
+		return []
+	return _via_clamp(doc, t, sel, stype, "hoop_clamp", best, _kick_facing(KitWorld.compute(doc), sel["id"]))
+
+
+## Level direction a bass drum's batter head faces (toward its drummer):
+## toms on it hang straight back that way, side by side.
+static func _kick_facing(world: Dictionary, kick_id: String) -> Vector3:
+	var z: Vector3 = (world["xforms"].get(kick_id, Transform3D.IDENTITY) as Transform3D).basis.z
+	z.y = 0.0
+	return z.normalized() if z.length() > 1e-4 else Vector3(0, 0, 1)
+
+
+static func _child_on(doc: Dictionary, parent_id: String, socket_id: String) -> Dictionary:
+	for it in doc["items"]:
+		var p: Dictionary = it["placement"]
+		if p["kind"] == "mount" and p["parent"] == parent_id and p["socket"] == socket_id:
+			return it
+	return {}
+
+
+static func _used_along(doc: Dictionary, parent_id: String, socket_id: String) -> Array[float]:
+	var used: Array[float] = []
+	for it in doc["items"]:
+		var p: Dictionary = it["placement"]
+		if p["kind"] == "mount" and p["parent"] == parent_id and p["socket"] == socket_id:
+			used.append(float(p["along"]))
+	return used
+
+
+## Clamp (+ arm) (+ piece) on a free stretch of one of the selection's tubes,
+## or on `spot` ({socket, along}) when given. The arm faces the drummer, or
+## `facing` (a level direction) when given.
+## The specs that put `type_id` on tube `socket_id` of `parent_id` at
+## `along` the way the app does: a clamp (turned so its arm stands up on a
+## level tube), then an arm if the piece needs one, facing `facing` (a world
+## direction; zero = toward the drummer). Empty if it cannot go there.
+static func clamp_chain(doc: Dictionary, type_id: String, parent_id: String, socket_id: String, along: float, facing: Vector3 = Vector3.ZERO, clamp_type: String = "multi_clamp") -> Array:
+	var t := PartRegistry.get_type(type_id)
+	var sel := KitDoc.find_item(doc, parent_id)
+	var stype := PartRegistry.get_type(sel.get("type", ""))
+	if t == null or stype == null:
+		return []
+	var s := stype.socket(sel["params"], socket_id)
+	if s == null or not s.is_tube():
+		return []
+	return _via_clamp(doc, t, sel, stype, clamp_type, {"socket": s, "along": along}, facing)
+
+
+static func _via_clamp(doc: Dictionary, t: PartType, sel: Dictionary, stype: PartType, clamp_type: String, spot: Dictionary = {}, facing: Vector3 = Vector3.ZERO) -> Array:
+	var ct := PartRegistry.get_type(clamp_type)
+	if ct == null:
+		return []
+	var arm_type := ""
+	if not t.mounts_on.has(Socket.CLAMP_OUT):
+		for k in t.mounts_on:
+			if ARM_FOR.has(k) and PartRegistry.get_type(ARM_FOR[k]) != null:
+				arm_type = ARM_FOR[k]
+				break
+		if arm_type == "":
+			return []
+	if spot.is_empty():
+		spot = _free_spot(doc, sel, stype)
+	if spot.is_empty():
+		return []
+	var world := KitWorld.compute(doc)
+	var base: Transform3D = world["xforms"].get(sel["id"], Transform3D.IDENTITY)
+	var s: Socket = spot["socket"]
+	var along: float = spot["along"]
+	var pose := base * s.pose(along)
+	var clamp_params := {}
+	var clamp_spin := 0.0
+	var tube_up := pose.basis.y.normalized().dot(Vector3.UP)
+	var angle_def := ct.param("out_angle")
+	if absf(tube_up) < LEVEL_TUBE and angle_def != null:
+		# Turn the clamp so its out side faces up, then angle the arm off the
+		# tube until it stands straight up (as far as the clamp allows).
+		clamp_params = {"out_angle": clampf(rad_to_deg(acos(clampf(tube_up, -1.0, 1.0))), angle_def.min_value, angle_def.max_value)}
+		clamp_spin = spin_toward(pose, Vector3.UP)
+	var specs := [{"ref": "r0", "type": clamp_type, "params": clamp_params, "placement": KitDoc.mount_placement(sel["id"], s.id, along, clamp_spin)}]
+	var cp := ParamDef.sanitize(ct.params, clamp_params, false)
+	var clamp_world := pose * Transform3D(Basis(Vector3.UP, deg_to_rad(clamp_spin))) * ct.mount_offset(cp)
+	var out_socket := ct.socket(cp, "out")
+	var out_pose := clamp_world * (out_socket.pose(0.0) if out_socket != null else Transform3D.IDENTITY)
+	var to_drummer := facing if facing != Vector3.ZERO else _toward_drummer(doc, world, out_pose.origin)
+	var first_type := t.id if arm_type == "" else arm_type
+	var target := to_drummer if ARMS_FACING_DRUMMER.has(first_type) else -to_drummer
+	var arm_spin := spin_toward(out_pose, target) if ARM_FOR.values().has(first_type) else 0.0
+	specs.append({"ref": "r1", "type": first_type, "params": {}, "placement": _mount_ref("r0", "out", arm_spin)})
+	if arm_type != "":
+		var at := PartRegistry.get_type(arm_type)
+		for a in at.sockets(at.defaults()):
+			if t.mounts_on.has(a.kind):
+				specs.append({"ref": "r2", "type": t.id, "params": {}, "placement": _mount_ref("r1", a.id)})
+				break
+	return specs
+
+
+## The tube socket and `along` with the most room: the tube with the fewest
+## pieces on it, at the first preset spot at least 12 % from the others.
+static func _free_spot(doc: Dictionary, sel: Dictionary, stype: PartType) -> Dictionary:
+	var best := {}
+	var best_count := 1 << 30
+	for s in stype.sockets(sel["params"]):
+		if not s.is_tube():
+			continue
+		var used := _used_along(doc, sel["id"], s.id)
+		if used.size() >= best_count:
+			continue
+		for a in ALONG_CHOICES:
+			if used.all(func(u: float) -> bool: return absf(u - a) >= 0.12):
+				best = {"socket": s, "along": a}
+				best_count = used.size()
+				break
+	return best
+
+
+## Level unit vector from `from` toward the first throne (or +Z without one).
+static func _toward_drummer(doc: Dictionary, world: Dictionary, from: Vector3) -> Vector3:
+	var throne := KitDoc.first_throne(doc)
+	if not throne.is_empty() and world["xforms"].has(throne["id"]):
+		var d: Vector3 = (world["xforms"][throne["id"]] as Transform3D).origin - from
+		d.y = 0.0
+		if d.length() > 0.05:
+			return d.normalized()
+	return Vector3(0, 0, 1)
+
+
+static func _floor_spec(ref: String, type_id: String, at: Vector2) -> Dictionary:
+	return {"ref": ref, "type": type_id, "params": {}, "placement": KitDoc.floor_placement(at.x, at.y)}
+
+
+static func _mount_ref(parent_ref: String, socket: String, spin: float = 0.0) -> Dictionary:
+	return {"kind": "mount", "parent_ref": parent_ref, "socket": socket, "along": 0.5, "spin": spin}

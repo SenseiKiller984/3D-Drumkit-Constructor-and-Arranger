@@ -1,0 +1,418 @@
+class_name PropertiesPanel
+extends PanelContainer
+## Right panel. Nothing selected: kit settings. One piece: its parameters,
+## position or mount, and Duplicate/Delete/Lock. Several: count, Duplicate,
+## Delete and Rotate ±15°. The layout is rebuilt only when its shape changes
+## (selection, type, units, free mode, mount); otherwise values refresh in
+## place, so a slider keeps working while the store updates under it.
+
+signal select_requested(ids: PackedStringArray)
+signal toast_requested(text: String)
+signal add_rug_requested
+
+const WIDTH := 300
+const POSITION_RANGE_CM := 1500.0
+
+var store: KitStore
+var selection := PackedStringArray()
+## "param:<key>", "x", "z", "rot_y", "along", "spin" -> ParamField
+var fields := {}
+var _body: VBoxContainer
+var _shape := ""
+var _settings: KitSettingsPanel
+var _title: Label
+var _subtitle: Label
+var _lock_btn: Button
+var _socket_opt: OptionButton
+var _socket_ids: Array = []
+var _parent_label: Label
+var _count_label: Label
+## The kit's current warnings; those naming the selected piece are listed.
+var warnings: Array = []
+var _warn_box: VBoxContainer
+var _refreshing := false
+var _refresh_again := false
+
+
+func _ready() -> void:
+	name = "Properties"
+	theme_type_variation = "SidePanel"
+	custom_minimum_size.x = WIDTH
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	add_child(scroll)
+	var margin := MarginContainer.new()
+	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	margin.add_theme_constant_override("margin_right", 8)
+	scroll.add_child(margin)
+	_body = VBoxContainer.new()
+	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	margin.add_child(_body)
+
+
+func bind(p_store: KitStore) -> void:
+	store = p_store
+	refresh()
+
+
+func set_warnings(list: Array) -> void:
+	warnings = list
+	_fill_warnings()
+
+
+## The "⚠ …" lines shown for the selected piece.
+func warning_lines() -> PackedStringArray:
+	var out := PackedStringArray()
+	if _warn_box != null and is_instance_valid(_warn_box):
+		for c in _warn_box.get_children():
+			out.append((c as Label).text)
+	return out
+
+
+func _fill_warnings() -> void:
+	if _warn_box == null or not is_instance_valid(_warn_box):
+		return
+	for c in _warn_box.get_children():
+		_warn_box.remove_child(c)
+		c.queue_free()
+	if selection.size() == 1:
+		for w in KitWarnings.for_item(warnings, selection[0]):
+			var l := Label.new()
+			l.text = "⚠ " + str(w["message"])
+			l.theme_type_variation = "WarnLabel"
+			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			_warn_box.add_child(l)
+	_warn_box.visible = _warn_box.get_child_count() > 0
+
+
+func show_selection(ids: PackedStringArray) -> void:
+	selection = ids
+	refresh()
+
+
+## The field for one of the selected piece's parameters.
+func field(key: String) -> ParamField:
+	return fields.get("param:" + key)
+
+
+func settings_panel() -> KitSettingsPanel:
+	return _settings
+
+
+func refresh() -> void:
+	if store == null or _body == null:
+		return
+	if _refreshing:
+		# A store change from inside a refresh: run once more afterwards.
+		_refresh_again = true
+		return
+	_refreshing = true
+	var shape := _shape_now()
+	if shape != _shape:
+		_rebuild(shape)
+	else:
+		_update()
+	_refreshing = false
+	if _refresh_again:
+		_refresh_again = false
+		refresh()
+
+
+func _shape_now() -> String:
+	var doc := store.doc
+	if selection.is_empty():
+		return KitSettingsPanel.shape_of(doc)
+	if selection.size() > 1:
+		return "multi|" + ",".join(selection)
+	var it := KitDoc.find_item(doc, selection[0])
+	if it.is_empty():
+		return "missing"
+	var p: Dictionary = it["placement"]
+	var s := "one|%s|%s|%s|%s|%s" % [it["id"], it["type"], doc["units"], doc["free_mode"], p["kind"]]
+	if p["kind"] == "mount":
+		s += "|%s|%s" % [p["parent"], p["socket"]]
+	return s
+
+
+func _rebuild(shape: String) -> void:
+	_shape = shape
+	for c in _body.get_children():
+		_body.remove_child(c)
+		c.queue_free()
+	fields.clear()
+	_settings = null
+	_socket_opt = null
+	_warn_box = null
+	if selection.is_empty():
+		_settings = KitSettingsPanel.new()
+		_body.add_child(_settings)
+		_settings.build(store)
+		_settings.add_rug_requested.connect(func() -> void: add_rug_requested.emit())
+	elif selection.size() > 1:
+		_build_multi()
+	else:
+		var it := KitDoc.find_item(store.doc, selection[0])
+		if not it.is_empty():
+			_build_single(it)
+	_update()
+
+
+func _update() -> void:
+	if _settings != null:
+		_settings.refresh()
+		return
+	if selection.size() > 1:
+		_update_multi()
+		return
+	var it := KitDoc.find_item(store.doc, selection[0]) if selection.size() == 1 else {}
+	if it.is_empty():
+		return
+	var t := PartRegistry.get_type(it["type"])
+	if t == null:
+		return
+	_title.text = t.parts_label(it["params"], store.doc["units"])
+	var sub := t.name if t.name != _title.text else ""
+	if it["locked"]:
+		sub += ("  ·  " if sub != "" else "") + "Locked"
+	_subtitle.text = sub
+	_subtitle.visible = sub != ""
+	for d in t.params:
+		var f: ParamField = fields.get("param:" + d.key)
+		if f == null:
+			continue
+		if d.kind == "ref":
+			f.set_choices(_ref_choices(d))
+		f.set_value(it["params"][d.key])
+	var p: Dictionary = it["placement"]
+	if p["kind"] == "floor":
+		fields["x"].set_value(float(p["x"]) * 100.0)
+		fields["z"].set_value(float(p["z"]) * 100.0)
+		fields["rot_y"].set_value(float(p["rot_y"]))
+		for k in ["x", "z", "rot_y"]:
+			fields[k].set_editable(not it["locked"])
+	else:
+		var parent := KitDoc.find_item(store.doc, p["parent"])
+		var pt := PartRegistry.get_type(parent.get("type", ""))
+		_parent_label.text = pt.parts_label(parent["params"], store.doc["units"]) if pt != null else "?"
+		_fill_sockets(it, parent, pt)
+		if fields.has("along"):
+			fields["along"].set_value(float(p["along"]) * 100.0)
+		fields["spin"].set_value(float(p["spin"]))
+	_lock_btn.text = "Unlock" if it["locked"] else "Lock"
+	_lock_btn.set_pressed_no_signal(it["locked"])
+	_fill_warnings()
+
+
+# --- one piece -----------------------------------------------------------
+
+func _build_single(it: Dictionary) -> void:
+	var t := PartRegistry.get_type(it["type"])
+	if t == null:
+		_label("Unknown part '%s'." % it["type"], "WarnLabel")
+		return
+	var id: String = it["id"]
+	_title = _label("", "TitleLabel")
+	_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_subtitle = _label("", "DimLabel")
+	_warn_box = VBoxContainer.new()
+	_warn_box.name = "Warnings"
+	_body.add_child(_warn_box)
+	var groups: Array[String] = []
+	for d in t.params:
+		if not groups.has(d.group):
+			groups.append(d.group)
+	for g in groups:
+		_section(g if g != "" else "Setup")
+		for d in t.params:
+			if d.group != g:
+				continue
+			var key := d.key
+			var f := ParamField.create(d, it["params"][key], store.doc["units"], store.doc["free_mode"])
+			f.bind_to(store, func(v: Variant) -> void: store.update_params(id, {key: v}))
+			fields["param:" + key] = f
+			_body.add_child(f)
+	var p: Dictionary = it["placement"]
+	if p["kind"] == "floor":
+		_section("Position")
+		_place_field("x", "Left / right", "cm", -POSITION_RANGE_CM, POSITION_RANGE_CM, id)
+		_place_field("z", "Front / back", "cm", -POSITION_RANGE_CM, POSITION_RANGE_CM, id)
+		_place_field("rot_y", "Rotation", "deg", -180.0, 180.0, id)
+	else:
+		_section("Mount")
+		var row := HBoxContainer.new()
+		var l := Label.new()
+		l.text = "On"
+		row.add_child(l)
+		_parent_label = Label.new()
+		_parent_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_parent_label.clip_text = true
+		_parent_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		row.add_child(_parent_label)
+		var sel := Button.new()
+		sel.text = "Select"
+		sel.tooltip_text = "Select the piece this is mounted on."
+		sel.pressed.connect(func() -> void: select_requested.emit(PackedStringArray([p["parent"]])))
+		row.add_child(sel)
+		_body.add_child(row)
+		var srow := HBoxContainer.new()
+		var sl := Label.new()
+		sl.text = "Mount point"
+		sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		srow.add_child(sl)
+		_socket_opt = OptionButton.new()
+		_socket_opt.custom_minimum_size.x = ParamField.CONTROL_WIDTH
+		_socket_opt.clip_text = true
+		_socket_opt.item_selected.connect(func(i: int) -> void: _choose_socket(id, i))
+		srow.add_child(_socket_opt)
+		_body.add_child(srow)
+		var parent := KitDoc.find_item(store.doc, p["parent"])
+		var pt := PartRegistry.get_type(parent.get("type", ""))
+		var s := pt.socket(parent["params"], p["socket"]) if pt != null else null
+		if s != null and s.is_tube():
+			_place_field("along", "Position on tube", "%", 0.0, 100.0, id)
+		_place_field("spin", "Turn", "deg", -180.0, 180.0, id)
+	_section("")
+	var buttons := HBoxContainer.new()
+	_body.add_child(buttons)
+	_action(buttons, "Duplicate", "Copy this piece and everything on it.", func() -> void: _duplicate())
+	_action(buttons, "Delete", "Remove this piece and everything on it.", func() -> void: _delete())
+	_lock_btn = _action(buttons, "Lock", "A locked piece can't be moved.", func() -> void:
+		var cur := KitDoc.find_item(store.doc, id)
+		store.set_locked(PackedStringArray([id]), not cur.get("locked", false)))
+	_lock_btn.toggle_mode = true
+	if t.description != "":
+		var desc := _label(t.description, "DimLabel")
+		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		desc.add_theme_font_size_override("font_size", 12)
+
+
+func _place_field(key: String, label: String, unit: String, lo: float, hi: float, id: String) -> void:
+	var d := ParamDef.number(key, label, unit, lo, hi, 0.0)
+	var f := ParamField.create(d, 0.0, store.doc["units"], false)
+	f.bind_to(store, func(v: Variant) -> void: _apply_place(id, key, float(v)))
+	fields[key] = f
+	_body.add_child(f)
+
+
+func _apply_place(id: String, key: String, v: float) -> void:
+	var it := KitDoc.find_item(store.doc, id)
+	if it.is_empty():
+		return
+	var p: Dictionary = it["placement"].duplicate()
+	match key:
+		"x", "z":
+			p[key] = v / 100.0
+		"along":
+			p[key] = v / 100.0
+		_:
+			p[key] = v
+	var reason := store.set_placement(id, p)
+	if reason != "":
+		toast_requested.emit(reason)
+
+
+func _fill_sockets(it: Dictionary, parent: Dictionary, pt: PartType) -> void:
+	if _socket_opt == null:
+		return
+	_socket_opt.clear()
+	_socket_ids.clear()
+	var t := PartRegistry.get_type(it["type"])
+	if pt == null or t == null:
+		return
+	var cur: String = it["placement"]["socket"]
+	for s in pt.sockets(parent["params"]):
+		if not t.mounts_on.has(s.kind):
+			continue
+		if s.id != cur and MountRules.can_mount(store.doc, it["type"], it["id"], parent["id"], s.id) != "":
+			continue
+		_socket_ids.append(s.id)
+		_socket_opt.add_item(s.label if s.label != "" else s.id)
+	_socket_opt.select(_socket_ids.find(cur))
+
+
+func _choose_socket(id: String, i: int) -> void:
+	if i < 0 or i >= _socket_ids.size():
+		return
+	var it := KitDoc.find_item(store.doc, id)
+	if it.is_empty() or it["placement"]["socket"] == _socket_ids[i]:
+		return
+	var p: Dictionary = it["placement"].duplicate()
+	p["socket"] = _socket_ids[i]
+	var reason := store.set_placement(id, p)
+	if reason != "":
+		toast_requested.emit(reason)
+		refresh()
+
+
+func _ref_choices(d: ParamDef) -> Array:
+	var out := [["", "None"]]
+	for other in store.doc["items"]:
+		if d.ref_types.has(other["type"]):
+			var ot := PartRegistry.get_type(other["type"])
+			out.append([other["id"], ot.parts_label(other["params"], store.doc["units"]) if ot != null else other["id"]])
+	return out
+
+
+# --- several pieces ------------------------------------------------------
+
+func _build_multi() -> void:
+	_count_label = _label("", "TitleLabel")
+	_label("Floor pieces turn around their shared centre.", "DimLabel").autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_section("")
+	var row := HBoxContainer.new()
+	_body.add_child(row)
+	_action(row, "Duplicate", "Copy the selected pieces.", func() -> void: _duplicate())
+	_action(row, "Delete", "Remove the selected pieces.", func() -> void: _delete())
+	var turn := HBoxContainer.new()
+	_body.add_child(turn)
+	_action(turn, "Rotate -15°", "Turn clockwise as seen from above.", func() -> void: _rotate(-15.0))
+	_action(turn, "Rotate +15°", "Turn anticlockwise as seen from above.", func() -> void: _rotate(15.0))
+
+
+func _update_multi() -> void:
+	if _count_label != null:
+		_count_label.text = "%d pieces selected" % selection.size()
+
+
+func _rotate(degrees: float) -> void:
+	if Interaction.floor_ids(store.doc, selection).is_empty():
+		toast_requested.emit("Only pieces standing on the floor can be turned.")
+		return
+	store.rotate_floor(selection, degrees, Interaction.selection_centre(store.doc, selection))
+
+
+func _duplicate() -> void:
+	var ids := store.duplicate_items(selection)
+	if ids.size() > 0:
+		select_requested.emit(ids)
+
+
+func _delete() -> void:
+	store.remove(selection)
+	select_requested.emit(PackedStringArray())
+
+
+# --- widgets -------------------------------------------------------------
+
+func _label(text: String, variation: String = "") -> Label:
+	var l := Label.new()
+	l.text = text
+	l.theme_type_variation = variation
+	_body.add_child(l)
+	return l
+
+
+func _section(text: String) -> void:
+	_body.add_child(HSeparator.new())
+	if text != "":
+		_label(text.to_upper(), "SectionLabel")
+
+
+func _action(row: HBoxContainer, text: String, tip: String, on_press: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.tooltip_text = tip
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.pressed.connect(on_press)
+	row.add_child(b)
+	return b

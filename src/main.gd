@@ -1,0 +1,505 @@
+extends Control
+## App shell. Toolbar on top, catalog left, the 3D view (a SubViewport with
+## its own World3D holding StageView, KitView and CameraRig) in the centre,
+## properties right, status bar below, all driven by one KitStore.
+## Command line (after `--`): --screenshot=<png> --kit=<starter> --view=<preset>
+## --stage --quality=low --select=<part type> --drummer --reach --parts
+## --measure=x1,y1,z1,x2,y2,z2 (metres) --smoke
+
+signal selection_changed(ids: PackedStringArray)
+
+const APP_NAME := "Drumkit Constructor & Arranger"
+const MIN_WINDOW := Vector2i(1280, 720)
+const TOAST_SECONDS := 3.5
+const WARNING_DELAY := 0.15
+
+var store: KitStore
+var view_container: SubViewportContainer
+var viewport: SubViewport
+var stage_view: StageView
+var kit_view: KitView
+var camera_rig: CameraRig
+var toolbar: Toolbar
+var catalog: CatalogPanel
+var properties: PropertiesPanel
+var status_bar: StatusBar
+var file_actions: FileActions
+var autosave: Autosave
+var interaction: Interaction
+var measure_tool: MeasureTool
+var dimension_lines: DimensionLines
+var parts_dialog: PartsListDialog
+var footprint := Rect2()
+## The selected item ids (owned by Interaction).
+var selection: PackedStringArray:
+	get:
+		return interaction.selection if interaction != null else PackedStringArray()
+var args := {}
+## The most recent toast text (the smoke run checks it).
+var last_toast := ""
+
+## Asks where a piece goes when there is more than one way (e.g. a tom on a
+## bass drum: shell mount or hoop clamp).
+var route_menu: PopupMenu
+var _route_choices: Array = []
+var _route_add := {}
+var _toast: PanelContainer
+## The kit's planning warnings, recomputed 150 ms after the last change.
+var warnings: Array = []
+var _warn_timer: Timer
+var _toast_label: Label
+var _toast_tween: Tween
+
+
+func _ready() -> void:
+	Catalog.register_all()
+	args = parse_args(OS.get_cmdline_user_args())
+	get_window().min_size = MIN_WINDOW
+	get_window().theme = UiTheme.build()
+	_build_layout()
+	store = KitStore.new(_initial_doc())
+	if args.has("stage"):
+		store.doc["environment"]["mode"] = "stage"
+	if args.has("drummer") or args.has("reach"):
+		store.doc["drummer"]["visible"] = true
+		store.doc["drummer"]["show_reach"] = args.has("reach")
+	store.changed.connect(_on_store_changed)
+	store.notice.connect(show_toast)
+	if args.get("quality", "high") == "low":
+		stage_view.set_quality(false)
+		toolbar.set_quality_checked(false)
+	kit_view.bind(store)
+	interaction = Interaction.new()
+	interaction.name = "Interaction"
+	add_child(interaction)
+	interaction.setup(store, kit_view, camera_rig, view_container, viewport, view_container.get_parent())
+	interaction.measure = measure_tool
+	toolbar.bind(store)
+	properties.bind(store)
+	file_actions.bind(store)
+	_wire()
+	_on_store_changed("load")
+	refresh_warnings()
+	status_bar.show_file("")
+	autosave = Autosave.new()
+	autosave.name = "Autosave"
+	if args.has("smoke"):
+		autosave.path = "user://smoke-autosave.drumkit.json"
+	add_child(autosave)
+	if not args.has("screenshot"):
+		autosave.attach(store)
+	await get_tree().process_frame
+	set_view(String(args.get("view", "front")), true)
+	if args.has("select"):
+		for it in store.doc["items"]:
+			if it["type"] == args["select"]:
+				select(PackedStringArray([it["id"]]))
+				break
+	if args.has("measure"):
+		var v := String(args["measure"]).split_floats(",")
+		if v.size() == 6:
+			measure_tool.click(Vector3(v[0], v[1], v[2]))
+			measure_tool.click(Vector3(v[3], v[4], v[5]))
+	if args.has("parts"):
+		open_parts_list()
+	if args.has("screenshot"):
+		await _screenshot(args["screenshot"])
+	elif args.has("smoke"):
+		var runner: GDScript = load("res://tests/smoke/smoke_runner.gd")
+		var ok: bool = await runner.run(self)
+		get_tree().quit(0 if ok else 1)
+
+
+static func parse_args(user_args: PackedStringArray) -> Dictionary:
+	var out := {}
+	for a in user_args:
+		if not a.begins_with("--"):
+			continue
+		var kv := a.substr(2).split("=", true, 1)
+		out[kv[0]] = kv[1].trim_prefix("\"").trim_suffix("\"") if kv.size() > 1 else true
+	return out
+
+
+## A named starter for scripted runs; otherwise the autosave, or the rock kit
+## on first launch.
+func _initial_doc() -> Dictionary:
+	if args.has("kit") or args.has("screenshot") or args.has("smoke"):
+		var kit := String(args.get("kit", "Rock 5-piece"))
+		return StarterKits.build(kit if StarterKits.names().has(kit) else "Rock 5-piece")
+	var saved := Autosave.restore()
+	return saved if not saved.is_empty() else StarterKits.build("Rock 5-piece")
+
+
+# --- layout --------------------------------------------------------------
+
+func _build_layout() -> void:
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	var bg := ColorRect.new()
+	bg.color = UiTheme.BG
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(bg)
+	var layout := VBoxContainer.new()
+	layout.name = "Layout"
+	layout.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layout.add_theme_constant_override("separation", 0)
+	add_child(layout)
+	toolbar = Toolbar.new()
+	layout.add_child(toolbar)
+	var middle := HBoxContainer.new()
+	middle.name = "Middle"
+	middle.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	middle.add_theme_constant_override("separation", 0)
+	layout.add_child(middle)
+	catalog = CatalogPanel.new()
+	middle.add_child(catalog)
+	var area := Control.new()
+	area.name = "ViewArea"
+	area.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	area.clip_contents = true
+	middle.add_child(area)
+	_build_view(area)
+	_build_toast(area)
+	properties = PropertiesPanel.new()
+	middle.add_child(properties)
+	status_bar = StatusBar.new()
+	layout.add_child(status_bar)
+	file_actions = FileActions.new()
+	file_actions.name = "FileActions"
+	add_child(file_actions)
+
+
+func _build_view(area: Control) -> void:
+	view_container = SubViewportContainer.new()
+	view_container.name = "View"
+	view_container.stretch = true
+	view_container.set_anchors_preset(Control.PRESET_FULL_RECT)
+	view_container.mouse_filter = Control.MOUSE_FILTER_STOP
+	view_container.set_drag_forwarding(Callable(), _can_drop, _drop)
+	area.add_child(view_container)
+	viewport = SubViewport.new()
+	viewport.name = "Viewport"
+	viewport.own_world_3d = true
+	viewport.msaa_3d = Viewport.MSAA_4X
+	viewport.handle_input_locally = false
+	view_container.add_child(viewport)
+	stage_view = StageView.new()
+	viewport.add_child(stage_view)
+	kit_view = KitView.new()
+	kit_view.name = "KitView"
+	viewport.add_child(kit_view)
+	camera_rig = CameraRig.new()
+	viewport.add_child(camera_rig)
+	camera_rig.camera().current = true
+	measure_tool = MeasureTool.new()
+	viewport.add_child(measure_tool)
+	dimension_lines = DimensionLines.new()
+	dimension_lines.visible = false
+	viewport.add_child(dimension_lines)
+
+
+func _build_toast(area: Control) -> void:
+	_toast = PanelContainer.new()
+	_toast.name = "Toast"
+	_toast.theme_type_variation = "ToastPanel"
+	_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toast.visible = false
+	_toast_label = Label.new()
+	_toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toast.add_child(_toast_label)
+	area.add_child(_toast)
+	_toast.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 24)
+	_toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_toast.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	route_menu = PopupMenu.new()
+	route_menu.name = "RouteMenu"
+	route_menu.id_pressed.connect(choose_route)
+	add_child(route_menu)
+
+
+func _wire() -> void:
+	catalog.add_requested.connect(func(type_id: String) -> void: add_part(type_id, view_centre_on_floor()))
+	catalog.starter_requested.connect(load_starter)
+	properties.select_requested.connect(select)
+	properties.toast_requested.connect(show_toast)
+	properties.add_rug_requested.connect(func() -> void: add_part("drum_rug", Vector2(0, -0.2)))
+	file_actions.toast_requested.connect(show_toast)
+	file_actions.path_changed.connect(func(p: String) -> void: status_bar.show_file(p))
+	interaction.selection_changed.connect(_on_selection_changed)
+	interaction.toast_requested.connect(show_toast)
+	interaction.view_requested.connect(func(preset: String) -> void: set_view(preset))
+	toolbar.view_requested.connect(func(preset: String) -> void: set_view(preset))
+	toolbar.quality_changed.connect(func(high: bool) -> void: stage_view.set_quality(high))
+	toolbar.file_action.connect(_on_file_action)
+	toolbar.measure_toggled.connect(func(on: bool) -> void:
+		measure_tool.set_active(on)
+		if on:
+			show_toast("Click two points to measure between them. Esc clears."))
+	toolbar.screenshot_requested.connect(take_screenshot)
+	status_bar.parts_list_pressed.connect(open_parts_list)
+	parts_dialog = PartsListDialog.new()
+	parts_dialog.toast_requested.connect(show_toast)
+	add_child(parts_dialog)
+	status_bar.warning_chosen.connect(select)
+	_warn_timer = Timer.new()
+	_warn_timer.name = "WarningTimer"
+	_warn_timer.one_shot = true
+	_warn_timer.wait_time = WARNING_DELAY
+	_warn_timer.timeout.connect(refresh_warnings)
+	add_child(_warn_timer)
+
+
+func _on_file_action(action: String) -> void:
+	match action:
+		"new":
+			file_actions.new_kit()
+			select(PackedStringArray())
+		"open":
+			file_actions.open_dialog()
+		"save":
+			file_actions.save()
+		"save_as":
+			file_actions.save_as_dialog()
+		"export_parts":
+			open_parts_list()
+
+
+# --- store and selection -------------------------------------------------
+
+func _on_store_changed(reason: String) -> void:
+	if reason in ["settings", "load", "undo", "redo"]:
+		stage_view.apply(store.doc["environment"])
+	var kept := PackedStringArray()
+	var sel := selection
+	for id in sel:
+		if KitDoc.index_of(store.doc, id) >= 0:
+			kept.append(id)
+	if kept.size() != sel.size():
+		select(kept)
+	toolbar.refresh()
+	properties.refresh()
+	status_bar.show_doc(store.doc)
+	if _warn_timer != null:
+		_warn_timer.start()
+	get_window().title = "%s — %s" % [store.doc["name"], APP_NAME]
+
+
+## Recomputes the warnings and the footprint now and shows them: warnings in
+## the status bar, the properties panel and as a tint on the pieces they name;
+## the footprint in the status bar and as the top view's dimension lines.
+func refresh_warnings() -> void:
+	if _warn_timer != null:
+		_warn_timer.stop()
+	var world := KitWorld.compute(store.doc)
+	footprint = Footprint.compute(store.doc, world)
+	status_bar.show_footprint(Footprint.label(footprint, store.doc["units"]))
+	dimension_lines.show_rect(footprint, store.doc["units"])
+	measure_tool.set_units(store.doc["units"])
+	warnings = KitWarnings.compute(store.doc, world)
+	status_bar.show_warning_list(warnings)
+	properties.set_warnings(warnings)
+	kit_view.set_highlight(KitWarnings.ids_of(warnings), "warning")
+
+
+func _process(_delta: float) -> void:
+	if dimension_lines != null:
+		dimension_lines.visible = camera_rig.ortho
+
+
+func open_parts_list() -> void:
+	parts_dialog.show_for(store.doc)
+
+
+## Writes the parts list as CSV without asking (scripted runs).
+func export_parts_csv(path: String) -> Error:
+	parts_dialog.fill(store.doc)
+	return parts_dialog.save_csv(path)
+
+
+## The 3D view rendered at `scale` times its size for one frame, without
+## selection or warning highlights.
+func capture_view(scale: int = 2) -> Image:
+	var saved := {}
+	for k in KitView.KINDS:
+		saved[k] = kit_view.highlighted(k)
+	kit_view.set_highlight(PackedStringArray(), "")
+	var ring_was := interaction.ring.visible
+	interaction.ring.visible = false
+	var size := viewport.size
+	view_container.stretch = false
+	viewport.size = size * scale
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var img := viewport.get_texture().get_image()
+	viewport.size = size
+	view_container.stretch = true
+	interaction.ring.visible = ring_was
+	for k in saved:
+		kit_view.set_highlight(saved[k], k)
+	return img
+
+
+## Renders the view at twice its size and asks where to save the PNG.
+func take_screenshot() -> void:
+	var img: Image = await capture_view(2)
+	FileActions.export_dialog(self, "Save screenshot", "*.png ; PNG image", FileActions.safe_name(store.doc["name"]) + ".png", func(path: String) -> void:
+		var p := path if path.to_lower().ends_with(".png") else path + ".png"
+		var err := img.save_png(p)
+		show_toast("Saved %s." % p.get_file() if err == OK else "Couldn't save the screenshot (%s)." % error_string(err)))
+
+
+func select(ids: PackedStringArray) -> void:
+	interaction.select(ids)
+
+
+func _on_selection_changed(ids: PackedStringArray) -> void:
+	kit_view.set_highlight(ids, "selected")
+	properties.show_selection(ids)
+	selection_changed.emit(ids)
+
+
+## Adds a part from the catalog at a floor point, onto the selected piece if
+## it fits there. When it can go on in more than one way and no `route` is
+## given, a menu asks first. A refusal shows as a toast.
+func add_part(type_id: String, at: Vector2, route: String = "") -> void:
+	var sel := selection[0] if selection.size() == 1 else ""
+	if route == "":
+		var choices := PlanAdd.routes(store.doc, type_id, sel)
+		if choices.size() > 1:
+			_ask_route(type_id, at, choices)
+			return
+	var plan := PlanAdd.plan(store.doc, type_id, sel, at, "multi_clamp", route)
+	if plan.has("error"):
+		show_toast(plan["error"])
+		return
+	var ids := store.add_items(plan["specs"], plan.get("updates", {}))
+	if ids.size() > 0:
+		select(PackedStringArray([ids[ids.size() - 1]]))
+
+
+func _ask_route(type_id: String, at: Vector2, choices: Array) -> void:
+	var t := PartRegistry.get_type(type_id)
+	_route_choices = choices
+	_route_add = {"type": type_id, "at": at}
+	route_menu.clear()
+	route_menu.add_separator("Where should the %s go?" % (t.name.to_lower() if t != null else "piece"))
+	for i in choices.size():
+		route_menu.add_item(choices[i]["label"], i)
+	route_menu.reset_size()
+	route_menu.position = Vector2i(get_viewport().get_mouse_position()) + Vector2i(8, 8)
+	route_menu.popup()
+
+
+## Picks choice `index` of the open route menu (also used by the smoke run).
+func choose_route(index: int) -> void:
+	route_menu.hide()
+	if index < 0 or index >= _route_choices.size() or _route_add.is_empty():
+		return
+	var add := _route_add
+	_route_add = {}
+	add_part(add["type"], add["at"], _route_choices[index]["id"])
+
+
+## Loads a starter kit, asking first when the current kit has pieces.
+func load_starter(kit_name: String) -> void:
+	if store.doc["items"].is_empty():
+		apply_starter(kit_name)
+		return
+	var d := ConfirmationDialog.new()
+	d.title = "Load %s" % kit_name
+	d.dialog_text = "Replace the current kit? (You can undo this.)"
+	d.ok_button_text = "Replace"
+	d.confirmed.connect(func() -> void:
+		apply_starter(kit_name)
+		d.queue_free())
+	d.canceled.connect(d.queue_free)
+	add_child(d)
+	d.popup_centered()
+
+
+## Swaps in a starter's pieces and name; units, environment and drummer
+## settings stay as they are. One undo step. The starter is a new kit, so the
+## open file is forgotten and Save asks where to save it.
+func apply_starter(kit_name: String) -> void:
+	var doc := StarterKits.build(kit_name)
+	for key in ["units", "free_mode", "environment", "drummer"]:
+		var v: Variant = store.doc[key]
+		doc[key] = v.duplicate(true) if v is Dictionary else v
+	store.replace_doc(doc)
+	file_actions.forget_path()
+	select(PackedStringArray())
+	set_view(camera_rig.preset if camera_rig.preset != "" else "front")
+
+
+func show_toast(text: String) -> void:
+	last_toast = text
+	_toast_label.text = text
+	_toast.visible = true
+	_toast.modulate.a = 1.0
+	_toast.reset_size()
+	_toast.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 24)
+	if _toast_tween != null:
+		_toast_tween.kill()
+	_toast_tween = create_tween()
+	_toast_tween.tween_interval(TOAST_SECONDS)
+	_toast_tween.tween_property(_toast, "modulate:a", 0.0, 0.4)
+	_toast_tween.tween_callback(func() -> void: _toast.visible = false)
+
+
+# --- 3D view -------------------------------------------------------------
+
+## World bounds of everything in the kit.
+func kit_box() -> AABB:
+	return kit_view.items_box()
+
+
+## The seated drummer's eye on the first throne, from the drummer height
+## setting (the figure's own eye when it is shown).
+func drummer_eye() -> Vector3:
+	var body := BodyDims.for_kit(store.doc, KitWorld.compute(store.doc))
+	return body["eye"] if not body.is_empty() else Vector3(0, 1.25, 0.35)
+
+
+func set_view(preset: String, instant: bool = false) -> void:
+	var box := kit_box()
+	if preset == "top" and box.size != Vector3.ZERO:
+		box = box.grow(DimensionLines.MARGIN)
+	camera_rig.apply_preset(preset, box, drummer_eye(), instant)
+
+
+## Where a point of the 3D view meets the floor (or stage deck), as (x, z).
+func floor_point(screen: Vector2) -> Vector2:
+	var cam := camera_rig.camera()
+	var env: Dictionary = store.doc["environment"]
+	var y := float(env["stage"]["height"]) if env["mode"] == "stage" else 0.0
+	var hit: Variant = Plane(Vector3.UP, y).intersects_ray(cam.project_ray_origin(screen), cam.project_ray_normal(screen))
+	if hit == null:
+		return Vector2(camera_rig.target.x, camera_rig.target.z)
+	return Vector2((hit as Vector3).x, (hit as Vector3).z)
+
+
+func view_centre_on_floor() -> Vector2:
+	return floor_point(Vector2(viewport.size) / 2.0)
+
+
+func _can_drop(_at: Vector2, data: Variant) -> bool:
+	return data is Dictionary and data.get("kind", "") == CatalogPanel.DRAG_KIND
+
+
+## Dropped on a piece, the part goes onto that piece if it can.
+func _drop(at: Vector2, data: Variant) -> void:
+	var target := interaction.item_at(at)
+	if target != "":
+		select(PackedStringArray([target]))
+	add_part(data["type"], floor_point(at))
+
+
+func _screenshot(path: String) -> void:
+	for i in 2:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	var err := img.save_png(path)
+	print("screenshot saved: %s (%s)" % [path, error_string(err)])
+	get_tree().quit(0 if err == OK else 1)

@@ -1,0 +1,89 @@
+class_name HihatStand
+extends PartType
+## Hi-hat stand: footboard toward +Z, legs behind, pull rod up the main tube to
+## the cymbal seat at `height`.
+
+
+func _init() -> void:
+	id = "hihat_stand"
+	name = "Hi-hat stand"
+	category = "hardware"
+	subcategory = "Hi-hat stands"
+	description = "Pedal-operated hi-hat stand, two or three legs, seat 70–110 cm high."
+	mounts_on = PackedStringArray(["floor"])
+	params = [
+		ParamDef.choice("legs", "Legs", [["two", "Two legs"], ["three", "Three legs"]], "three"),
+		ParamDef.number("height", "Seat height", "cm", 70, 110, 90),
+		ParamDef.number("tilt", "Seat tilt", "deg", 0, 15, 0),
+		ParamDef.number("leg_rotation", "Leg rotation", "deg", -180, 180, 0).in_group("Legs").mirrored("negate"),
+		ParamDef.number("leg_spread", "Leg spread", "cm", 40, 60, 50).in_group("Legs"),
+		ParamDef.choice("braced", "Legs", [["single", "Single-braced"], ["double", "Double-braced"]], "double").in_group("Legs"),
+		HardwareCommon.finish_param(),
+	]
+
+
+const BASE_CM := 32.0
+const FOOTBOARD := Vector3(0, 0.05, 0.25)
+
+
+func sockets(p: Dictionary) -> Array[Socket]:
+	var h := Units.to_m(p["height"], "cm")
+	return [
+		Socket.at("top", Socket.HIHAT, "Hi-hat seat", Vector3(0, h, 0), HardwareCommon.tilted_axis(p["tilt"], 0.0)),
+		HardwareCommon.main_tube(Units.to_m(BASE_CM, "cm"), h - 0.1),
+	]
+
+
+func build(p: Dictionary) -> Node3D:
+	var root := Node3D.new()
+	root.name = "HihatStand"
+	var finish: String = p.get("hardware", "chrome")
+	var hw := Materials.hardware(finish)
+	var h := Units.to_m(p["height"], "cm")
+	var base_m := Units.to_m(BASE_CM, "cm")
+	var rot := float(p.get("leg_rotation", 0.0))
+	if p.get("legs", "three") == "three":
+		# Legs at 180° ± 120°, so the footboard sits between the two front legs.
+		HardwareCommon.base_and_tubes(root, p, BASE_CM, h - 0.03, 2, 180.0 + rot)
+	else:
+		var tubes := StandKit.telescoping((h - 0.03 - 0.05) * 100.0, finish, 2)
+		tubes.position = Vector3(0, 0.05, 0)
+		root.add_child(tubes)
+		var spread := Units.to_m(p.get("leg_spread", 50.0), "cm") * 0.5
+		for sx in [-1.0, 1.0]:
+			var ang := deg_to_rad(180.0 + rot + sx * 55.0)
+			var foot := Vector3(sin(ang), 0, cos(ang)) * spread + Vector3(0, 0.012, 0)
+			root.add_child(MeshKit.tube(Vector3(0, base_m, 0), foot, 0.0065, hw, 8))
+			var pad := MeshKit.cylinder(0.013, 0.012, Materials.rubber(), 12)
+			pad.position = Vector3(foot.x, 0.006, foot.z)
+			root.add_child(pad)
+	# Seat, tilt screw, and the pull rod above it.
+	var seat := MeshKit.cylinder(0.022, 0.012, hw, 16)
+	HardwareCommon.put_along(root, seat, Vector3(0, h - 0.006, 0), HardwareCommon.tilted_axis(p["tilt"], 0.0))
+	root.add_child(MeshKit.tube(Vector3(0, h - 0.03, 0), Vector3(0, h + 0.12, 0), 0.0035, hw, 8))
+	# Pedal: base plate, footboard and the linkage up to the tube.
+	var dark := Materials.hardware("black")
+	var plate := MeshKit.box(Vector3(0.1, 0.008, 0.34), dark)
+	plate.position = Vector3(0, 0.004, 0.17)
+	root.add_child(plate)
+	var board := MeshKit.box(Vector3(0.09, 0.008, 0.24), Materials.hardware("brushed"))
+	board.transform = Transform3D(Basis(Vector3.RIGHT, deg_to_rad(14)), Vector3(0, 0.055, 0.22))
+	root.add_child(board)
+	root.add_child(MeshKit.tube(Vector3(0, 0.07, 0.1), Vector3(0, 0.12, 0.0), 0.004, hw, 8))
+	return root
+
+
+func strike_points(_p: Dictionary) -> Array[Dictionary]:
+	return [{"id": "foot", "label": "Footboard", "limb": "foot", "pos": FOOTBOARD, "normal": Vector3.UP, "ring": 0.0}]
+
+
+func collision_shapes(p: Dictionary) -> Array[Dictionary]:
+	var h := Units.to_m(p["height"], "cm")
+	return [
+		{"type": "capsule", "a": Vector3(0, 0.35, 0), "b": Vector3(0, h, 0), "radius": 0.03},
+		{"type": "capsule", "a": Vector3(0, 0.03, 0.04), "b": Vector3(0, 0.03, 0.3), "radius": 0.05},
+	]
+
+
+func parts_label(p: Dictionary, _display: String) -> String:
+	return "Hi-hat stand, %s legs" % ("two" if p.get("legs", "three") == "two" else "three")

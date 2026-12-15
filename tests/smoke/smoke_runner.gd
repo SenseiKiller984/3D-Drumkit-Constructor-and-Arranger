@@ -1,0 +1,349 @@
+class_name SmokeRunner
+## Drives the running app (main.gd) end to end. Prints "SMOKE OK" and returns
+## true when every check passes; prints each failure otherwise.
+
+static var _failures: PackedStringArray = []
+
+
+static func check(ok: bool, what: String) -> void:
+	if not ok:
+		_failures.append(what)
+		printerr("SMOKE FAIL: ", what)
+
+
+static func frames(main: Node, n: int = 2) -> void:
+	for i in n:
+		await main.get_tree().process_frame
+
+
+static func run(main: Node) -> bool:
+	_failures = PackedStringArray()
+	await frames(main)
+	var store: KitStore = main.store
+	var view: KitView = main.kit_view
+	# Every piece of the starter kit is in the 3D view, where KitWorld puts it.
+	var xf: Dictionary = view.latest_world()["xforms"]
+	for it in store.doc["items"]:
+		var n := view.node_for(it["id"])
+		check(n != null and n.is_inside_tree(), "node for " + it["type"])
+		if n != null and xf.has(it["id"]):
+			check(n.global_transform.origin.distance_to((xf[it["id"]] as Transform3D).origin) < 1e-4, "placement of " + it["type"])
+	# Camera presets.
+	for preset in CameraRig.PRESETS:
+		main.set_view(preset, true)
+		await frames(main, 1)
+		check(main.camera_rig.camera().current, "camera current after " + preset)
+	check(main.camera_rig.camera().projection == Camera3D.PROJECTION_ORTHOGONAL, "top view is orthographic")
+	# Stage on and off, with undo.
+	store.set_setting("environment.mode", "stage")
+	await frames(main, 1)
+	check(main.stage_view.mode() == "stage", "stage mode shown")
+	store.undo()
+	await frames(main, 1)
+	check(main.stage_view.mode() == "floor", "undo returns to floor")
+	await _interface(main)
+	await _hands_on(main)
+	await _warnings(main)
+	await _measure_and_lists(main)
+	if _failures.is_empty():
+		print("SMOKE OK")
+		return true
+	print("SMOKE FAILED: %d check(s)" % _failures.size())
+	return false
+
+
+static func _first(store: KitStore, type_id: String) -> String:
+	for it in store.doc["items"]:
+		if it["type"] == type_id:
+			return it["id"]
+	return ""
+
+
+static func _count(store: KitStore, type_id: String) -> int:
+	return store.doc["items"].filter(func(it): return it["type"] == type_id).size()
+
+
+## Panels: edit through the properties panel, add from the catalog, save and
+## reopen a file.
+static func _interface(main: Node) -> void:
+	var store: KitStore = main.store
+	# Snare depth through its ParamField, then undo.
+	var snare := _first(store, "snare_drum")
+	main.select(PackedStringArray([snare]))
+	await frames(main, 1)
+	var depth: ParamField = main.properties.field("depth")
+	check(depth != null, "snare depth field shown")
+	if depth != null:
+		depth.set_display_value(6.5)
+		await frames(main, 1)
+		check(is_equal_approx(KitDoc.find_item(store.doc, snare)["params"]["depth"], 6.5), "depth set to 6.5")
+		check(main.properties.field("depth") == depth, "field kept while editing")
+		store.undo()
+		await frames(main, 1)
+		check(is_equal_approx(KitDoc.find_item(store.doc, snare)["params"]["depth"], 5.5), "undo restores depth 5.5")
+		check(is_equal_approx(depth.value, 5.5), "field shows the restored depth")
+	# A crash with nothing selected brings its boom stand.
+	main.select(PackedStringArray())
+	await frames(main, 1)
+	check(main.properties.settings_panel() != null, "kit settings shown with nothing selected")
+	var stands := _count(store, "boom_cymbal_stand")
+	var cymbals := _count(store, "cymbal")
+	var entry: Button = main.catalog.entry_for("cymbal")
+	check(entry != null, "catalog lists cymbals")
+	if entry != null:
+		entry.pressed.emit()
+		await frames(main, 1)
+	check(_count(store, "boom_cymbal_stand") == stands + 1, "crash brought a boom stand")
+	check(_count(store, "cymbal") == cymbals + 1, "crash added")
+	check(main.selection.size() == 1 and KitDoc.find_item(store.doc, main.selection[0])["type"] == "cymbal", "new crash selected")
+	# Save, start a new kit, reopen, compare.
+	var path := "user://smoke.drumkit.json"
+	var before := KitFile.serialize(store.doc)
+	check(main.file_actions.save_path(path) == "", "saved " + path)
+	main.file_actions.new_kit()
+	await frames(main, 1)
+	check(store.doc["items"].is_empty(), "new kit is empty")
+	check(main.file_actions.open_path(path) == "", "reopened " + path)
+	await frames(main, 1)
+	check(KitFile.serialize(store.doc) == before, "reopened kit matches the saved one")
+	check(main.status_bar.pieces.text == "%d pieces" % store.doc["items"].size(), "status bar counts pieces")
+	# A starter over a non-empty kit asks first; applying it is undoable.
+	main.load_starter("Rock 5-piece")
+	await frames(main, 1)
+	var asked := false
+	for c in main.get_children():
+		if c is ConfirmationDialog and c.visible and String(c.dialog_text).begins_with("Replace the current kit?"):
+			asked = true
+			c.hide()
+			c.queue_free()
+	check(asked, "starter over a kit asks first")
+	var n_before: int = store.doc["items"].size()
+	main.apply_starter("Rock 5-piece")
+	check(main.file_actions.current_path == "", "a starter is a new kit: Save asks for a file instead of overwriting the open one")
+	store.undo()
+	check(store.doc["items"].size() == n_before, "undo brings the kit back after a starter")
+	# Autosave writes the kit.
+	main.autosave.save_now()
+	check(FileAccess.file_exists(main.autosave.path), "autosave written")
+
+
+static func _mouse(main: Node, pos: Vector2, pressed: bool) -> void:
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.pressed = pressed
+	e.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
+	e.position = pos
+	e.global_position = pos
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+	await frames(main, 1)
+
+
+static func _move_to(main: Node, from: Vector2, to: Vector2) -> void:
+	var e := InputEventMouseMotion.new()
+	e.button_mask = MOUSE_BUTTON_MASK_LEFT
+	e.position = to
+	e.global_position = to
+	e.relative = to - from
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+	await frames(main, 1)
+
+
+## A window point over `id` that picks it, or null.
+static func _point_on(main: Node, id: String) -> Variant:
+	var cam: Camera3D = main.camera_rig.camera()
+	var box := MeshKit.aabb_of_node(main.kit_view.node_for(id))
+	var origin: Vector2 = main.view_container.get_global_rect().position
+	for fx in [0.5, 0.35, 0.65, 0.2, 0.8]:
+		for fz in [0.5, 0.35, 0.65, 0.2, 0.8]:
+			var p := Vector3(lerpf(box.position.x, box.end.x, fx), box.end.y, lerpf(box.position.z, box.end.z, fz))
+			var s := cam.unproject_position(p)
+			if main.interaction.item_at(s) == id:
+				return origin + s
+	return null
+
+
+## Mouse work in the 3D view: drag a floor piece, refuse a full mount.
+static func _hands_on(main: Node) -> void:
+	var store: KitStore = main.store
+	main.select(PackedStringArray())
+	main.set_view("top", true)
+	await frames(main, 3)
+	await main.get_tree().physics_frame
+	await main.get_tree().physics_frame
+	var tom := _first(store, "floor_tom")
+	var x0: float = KitDoc.find_item(store.doc, tom)["placement"]["x"]
+	var at: Variant = _point_on(main, tom)
+	check(at != null, "floor tom can be clicked in the top view")
+	if at != null:
+		var a: Vector2 = at
+		await _mouse(main, a, true)
+		var last := a
+		for i in range(1, 11):
+			var to := a + Vector2(10 * i, 0)
+			await _move_to(main, last, to)
+			last = to
+		await _mouse(main, last, false)
+		check(main.selection == PackedStringArray([tom]), "clicking the floor tom selects it")
+		var x1: float = KitDoc.find_item(store.doc, tom)["placement"]["x"]
+		check(x1 > x0 + 0.05, "dragging 100 px moved the floor tom (%.3f -> %.3f)" % [x0, x1])
+		store.undo()
+		await frames(main, 1)
+		check(is_equal_approx(KitDoc.find_item(store.doc, tom)["placement"]["x"], x0), "one undo puts the floor tom back")
+	# The ride can't go onto the crash stand: its top is taken.
+	var ride := ""
+	var crash_stand := ""
+	for it in store.doc["items"]:
+		if it["type"] == "cymbal" and it["params"]["kind"] == "ride" and ride == "":
+			ride = it["id"]
+		if it["type"] == "cymbal" and it["params"]["kind"] == "crash" and crash_stand == "" and it["placement"]["kind"] == "mount":
+			crash_stand = it["placement"]["parent"]
+	var reason: String = main.interaction.try_mount(ride, crash_stand, "top", 0.5)
+	check(reason == "That mount is already in use.", "full socket refused: '%s'" % reason)
+	check(main.last_toast == reason, "refusal shown as a toast")
+	# Keys: Q turns the selection, Escape clears it.
+	main.select(PackedStringArray([tom]))
+	var rot0: float = KitDoc.find_item(store.doc, tom)["placement"]["rot_y"]
+	var q := InputEventKey.new()
+	q.keycode = KEY_Q
+	q.pressed = true
+	main.interaction.handle_key(q)
+	check(is_equal_approx(KitDoc.find_item(store.doc, tom)["placement"]["rot_y"], wrapf(rot0 + 15.0, -180.0, 180.0)), "Q turns 15°")
+	store.undo()
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	main.interaction.handle_key(esc)
+	check(main.selection.is_empty(), "Escape clears the selection")
+	await _tom_on_kick(main)
+
+
+## With the kick selected, adding a rack tom asks: shell mount or hoop clamp.
+static func _tom_on_kick(main: Node) -> void:
+	var store: KitStore = main.store
+	var kick := _first(store, "kick_drum")
+	var holder := _first(store, "double_tom_holder")
+	var count0: int = store.doc["items"].size()
+	store.remove(PackedStringArray([holder]))
+	main.select(PackedStringArray([kick]))
+	main.add_part("rack_tom", Vector2.ZERO)
+	await frames(main, 1)
+	check(main.route_menu.visible and main.route_menu.item_count == 3, "adding a tom to the kick asks where it goes")
+	main.choose_route(0)
+	await frames(main, 1)
+	var tom: String = main.selection[0] if main.selection.size() == 1 else ""
+	var placed := KitDoc.find_item(store.doc, tom)
+	var parent := KitDoc.find_item(store.doc, placed.get("placement", {}).get("parent", ""))
+	check(parent.get("type", "") == "double_tom_holder" and parent["placement"]["parent"] == kick, "the tom went on the kick's shell mount")
+	main.select(PackedStringArray([kick]))
+	main.add_part("rack_tom", Vector2.ZERO, "hoop")
+	var on_hoop := KitDoc.find_item(store.doc, main.selection[0])
+	var arm := KitDoc.find_item(store.doc, on_hoop["placement"]["parent"])
+	var clamp := KitDoc.find_item(store.doc, arm["placement"]["parent"])
+	check(clamp.get("type", "") == "hoop_clamp" and clamp["placement"]["parent"] == kick, "the hoop route clamps the tom to the kick hoop")
+	store.undo()
+	store.undo()
+	store.undo()
+	check(store.doc["items"].size() == count0, "undo restores the kit")
+
+
+## Warnings follow edits after a short pause: a ride moved far away shows in
+## the status bar, its list, the properties panel and as a tint; the drummer
+## figure and its reach spheres follow the kit settings.
+static func _warnings(main: Node) -> void:
+	var store: KitStore = main.store
+	var view: KitView = main.kit_view
+	main.apply_starter("Rock 5-piece")
+	await main.get_tree().create_timer(0.3).timeout
+	check(main.warnings.is_empty(), "the rock kit has no warnings: %s" % str(main.warnings.map(func(w): return w["message"])))
+	check(main.status_bar.warnings.disabled, "no warnings: the button is idle")
+	var ride := ""
+	for it in store.doc["items"]:
+		if it["type"] == "cymbal" and it["params"]["kind"] == "ride":
+			ride = it["id"]
+	var stand: String = KitDoc.find_item(store.doc, ride)["placement"]["parent"]
+	store.set_placement(stand, KitDoc.floor_placement(1.9, -0.2, 0.0))
+	check(main.warnings.is_empty(), "warnings wait for the pause after a change")
+	await main.get_tree().create_timer(0.3).timeout
+	check(main.warnings.size() == 1 and main.warnings[0]["kind"] == "reach", "moving the ride away warns about reach")
+	check(main.status_bar.warnings.text == "1 warning", "status bar counts the warning")
+	check(view.highlighted("warning").has(ride), "the ride is tinted")
+	main.status_bar.open_warning_list()
+	check(main.status_bar.warning_popup.visible and main.status_bar.warning_list.item_count == 1, "the warnings list opens")
+	main.status_bar.choose_warning(0)
+	await frames(main, 1)
+	check(main.selection == PackedStringArray([ride]), "choosing a warning selects its piece")
+	var lines: PackedStringArray = main.properties.warning_lines()
+	check(lines.size() == 1 and lines[0].begins_with("⚠ ") and lines[0].contains("out of comfortable reach"), "the properties panel shows the warning: %s" % str(lines))
+	store.undo()
+	await main.get_tree().create_timer(0.3).timeout
+	check(main.warnings.is_empty() and view.highlighted("warning").is_empty(), "undo clears the warning")
+	store.set_setting("drummer.visible", true)
+	await frames(main, 1)
+	check(view.drummer.visible and not view.drummer.reach_visible(), "the drummer sits on the throne")
+	store.set_setting("drummer.show_reach", true)
+	await frames(main, 1)
+	check(view.drummer.reach_visible(), "reach spheres show")
+	store.undo()
+	store.undo()
+	await frames(main, 1)
+	check(not view.drummer.visible, "undo hides the drummer")
+
+
+## The footprint, parts list export, measuring tape, top-view dimension lines
+## and the double-size screenshot.
+static func _measure_and_lists(main: Node) -> void:
+	var store: KitStore = main.store
+	main.apply_starter("Rock 5-piece")
+	await main.get_tree().create_timer(0.3).timeout
+	check(main.status_bar.footprint.text.begins_with("Footprint ") and main.status_bar.footprint.text.ends_with(" in") and not main.status_bar.footprint.text.contains("—"), "footprint shown: " + main.status_bar.footprint.text)
+	# Parts list: the table, and a CSV written without a dialog.
+	check(not main.toolbar.measure_btn.disabled and not main.toolbar.screenshot_btn.disabled and not main.status_bar.parts_list.disabled, "measure, screenshot and parts list are enabled")
+	main.open_parts_list()
+	await frames(main, 1)
+	check(main.parts_dialog.visible and main.parts_dialog.rows().size() > 5, "the parts list opens with rows")
+	main.parts_dialog.hide()
+	var path := "user://smoke_parts.csv"
+	check(main.export_parts_csv(path) == OK, "parts list saved")
+	var f := FileAccess.open(path, FileAccess.READ)
+	check(f != null and f.get_line() == "Category,Item,Qty", "the CSV starts with its header")
+	if f != null:
+		check(f.get_as_text().contains("Boom cymbal stand,3"), "the CSV counts the stands")
+	# Measuring: two clicks in the view, then Esc.
+	main.set_view("front", true)
+	await frames(main, 1)
+	main.toolbar.measure_btn.button_pressed = true
+	main.toolbar.measure_btn.pressed.emit()
+	await frames(main, 1)
+	check(main.measure_tool.active, "measure mode is on")
+	var sel_before: PackedStringArray = main.selection
+	var rect: Rect2 = main.view_container.get_global_rect()
+	await _mouse(main, rect.position + rect.size * Vector2(0.3, 0.85), true)
+	await _mouse(main, rect.position + rect.size * Vector2(0.3, 0.85), false)
+	await _mouse(main, rect.position + rect.size * Vector2(0.7, 0.85), true)
+	await _mouse(main, rect.position + rect.size * Vector2(0.7, 0.85), false)
+	check(main.measure_tool.point_count() == 2 and main.measure_tool.label.visible and main.measure_tool.distance() > 0.2, "two clicks measure a distance (%d points)" % main.measure_tool.point_count())
+	check(main.selection == sel_before, "measuring does not select")
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	main.interaction.handle_key(esc)
+	check(main.measure_tool.point_count() == 0, "Esc clears the measurement")
+	main.toolbar.measure_btn.button_pressed = false
+	main.toolbar.measure_btn.pressed.emit()
+	await frames(main, 1)
+	check(not main.measure_tool.active, "measure mode is off")
+	# Top view: dimension lines around the footprint.
+	main.set_view("top", true)
+	await frames(main, 1)
+	check(main.dimension_lines.visible and main.dimension_lines.labels().size() == 2, "the top view shows width and depth")
+	main.set_view("front", true)
+	await frames(main, 1)
+	check(not main.dimension_lines.visible, "other views hide the dimension lines")
+	# Screenshot at twice the view's size, view size restored after.
+	var size: Vector2i = main.viewport.size
+	var img: Image = await main.capture_view(2)
+	check(img != null and img.get_size() == size * 2, "screenshot is twice the view (%s vs %s)" % [str(img.get_size() if img != null else Vector2i.ZERO), str(size)])
+	await frames(main, 1)
+	check(main.viewport.size == size, "the view returns to its size")

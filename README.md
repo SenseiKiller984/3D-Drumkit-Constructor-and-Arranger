@@ -1,2 +1,104 @@
-# 3D-Drumkit-Constructor-and-Arranger
-A custom program where you can arrange a custom 3D drumkit inside a 3D space, on a basic plane or on a 3D stage. You can add Cymbals, Toms, Snare Drums, Kick Drums, Gongs, etc. basically any type of drum that exists including multiple types of stands and fully adjustable stands or double kick pedals.
+# Drumkit Constructor
+
+A desktop app for Windows and Linux to build a drum kit in 3D, true to scale,
+and arrange it on a plain floor or on a stage.
+
+- **Drums:** bass drums, snares, rack toms, floor toms, tube toms, roto toms,
+  timbales, a gong bass drum, orchestral drums and hand drums, each in any
+  size sold.
+- **Cymbals:** hi-hats, crashes, rides, chinas, splashes, stacks and gongs,
+  in every common size and weight.
+- **Hardware:** straight, boom and low-profile cymbal stands, hi-hat and
+  remote hi-hat stands, single and double pedals, tom arms and stands, racks
+  (straight, curved and wrap-around), clamps, cymbal and tom arms, thrones,
+  gong stands and rugs. Every height, length and angle adjusts within the
+  range real hardware offers.
+- **Electronics and percussion:** mesh pads, multi-pads, cymbal pads, kick
+  triggers, drum modules, cowbells, jam blocks, tambourines, triangles and
+  bar chimes.
+
+Pieces mount onto each other the way real ones do: a cymbal onto a stand or
+an arm, an arm onto a clamp, a clamp onto any tube. A life-size drummer
+figure shows what is in reach. The app warns when a piece is out of reach,
+when two pieces overlap, or when a pedal cable is too short. Warnings never
+stop you from doing anything.
+
+Five starter kits are included: Jazz 4-piece, Rock 5-piece, Fusion, Metal
+double-kick and Hybrid. The app can also measure distances, show the kit's
+footprint, list its parts (copy them, or save as CSV or text), save
+screenshots, and mirror the whole kit for a left-handed player. Kits are
+saved as `.drumkit.json` files.
+
+## Download and run
+
+Builds come from the repository's **Actions** tab (artifacts
+`DrumkitConstructor-windows-x86_64` and `DrumkitConstructor-linux-x86_64`)
+and, for tagged versions, from **Releases**. Each download is a zip holding
+one self-contained program file.
+
+### Windows (64-bit)
+
+1. Unzip `DrumkitConstructor-windows-x86_64.zip`.
+2. Run `DrumkitConstructor.exe`.
+3. If Windows SmartScreen says it protected your PC, choose
+   **More info → Run anyway**. The build is not code-signed, so Windows
+   shows this the first time.
+
+### Linux (x86_64)
+
+1. Unzip `DrumkitConstructor-linux-x86_64.zip`.
+2. Make it executable: `chmod +x DrumkitConstructor.x86_64`
+3. Run it: `./DrumkitConstructor.x86_64`
+
+The app uses Vulkan and falls back to OpenGL 3.3 when Vulkan is not
+available.
+
+## Controls
+
+| Action | Control |
+| --- | --- |
+| Add a part | Click it in the catalog, or drag it into the 3D view |
+| Select | Click a piece |
+| Add to or remove from the selection | Shift+click |
+| Box select | Shift+drag on empty space |
+| Move a floor piece | Drag it |
+| Move a mounted piece to another mount | Drag it onto a highlighted mount point |
+| Turn the selection | Drag the ring around it, or press Q / E (15°; with Shift, 5°) |
+| Orbit the camera | Drag on empty space |
+| Pan the camera | Right- or middle-drag |
+| Zoom | Mouse wheel |
+| Drummer's, front, side and top views | 1, 2, 3, 4 |
+| Undo / Redo | Ctrl+Z / Ctrl+Shift+Z or Ctrl+Y |
+| Duplicate the selection | Ctrl+D |
+| Delete the selection | Delete or Backspace |
+| Measure | Turn on **Measure**, then click two points |
+| Cancel, clear a measurement, clear the selection | Esc |
+| Inches or centimetres | **in** / **cm** in the toolbar |
+
+Edit a selected piece's sizes, heights and angles in the properties panel on
+the right. With nothing selected, the same panel holds the kit's settings:
+floor or stage, drum riser, rug, the drummer's height, and free sizes (which
+allow values beyond what is sold and flags them in red).
+
+## Build from source
+
+You need [Godot 4.8](https://godotengine.org/download) (the standard build,
+not .NET). To export, also install the Godot 4.8 export templates (in the
+editor: **Editor → Manage Export Templates**).
+
+- Open the project: start Godot and import `project.godot`, or run
+  `godot --path .`
+- Unit tests: `GODOT=/path/to/godot tools/test.sh` (prints
+  `ALL TESTS PASSED (n)`)
+- Smoke test, which drives the real app under Xvfb (Linux, needs `xvfb`):
+  `GODOT=/path/to/godot tools/smoke.sh` (prints `SMOKE OK`)
+- Windows and Linux builds: `GODOT=/path/to/godot tools/export.sh`, which writes
+  `build/windows/DrumkitConstructor.exe`, `build/linux/DrumkitConstructor.x86_64`
+  and their zips in `build/dist/`
+
+Every push runs the same steps in GitHub Actions
+(`.github/workflows/build.yml`). Pushing a `v*` tag also attaches both zips
+to a GitHub release.
+
+All geometry and textures are generated in code. The project has no
+third-party models, images, fonts or addons.

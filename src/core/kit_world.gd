@@ -1,0 +1,118 @@
+class_name KitWorld
+## Computes where every item of a kit document sits in the world.
+
+
+## Height of the surface under (x, z): riser top, stage top, or the hall floor.
+static func surface_height(env: Dictionary, x: float, z: float) -> float:
+	var on_stage_mode: bool = env["mode"] == "stage"
+	var stage: Dictionary = env["stage"]
+	var riser: Dictionary = env["riser"]
+	if riser["enabled"] and _inside(x, z, riser["x"], riser["z"], riser["width"], riser["depth"]):
+		return riser_base(env) + float(riser["height"])
+	if on_stage_mode and _inside(x, z, 0.0, 0.0, stage["width"], stage["depth"]):
+		return float(stage["height"])
+	return 0.0
+
+
+## Height the riser stands on: the stage deck when the stage is on and the
+## riser's centre is over it, else the hall floor.
+static func riser_base(env: Dictionary) -> float:
+	var stage: Dictionary = env["stage"]
+	var riser: Dictionary = env["riser"]
+	if env["mode"] == "stage" and _inside(riser["x"], riser["z"], 0.0, 0.0, stage["width"], stage["depth"]):
+		return float(stage["height"])
+	return 0.0
+
+
+static func _inside(x: float, z: float, cx: float, cz: float, w: float, d: float) -> bool:
+	return absf(x - cx) <= w * 0.5 + 1e-9 and absf(z - cz) <= d * 0.5 + 1e-9
+
+
+## {"xforms": {id: Transform3D}, "orphans": PackedStringArray}. Items whose parent
+## or socket is missing, or that sit in a mount cycle, are orphans placed at the origin.
+static func compute(doc: Dictionary) -> Dictionary:
+	var by_id := {}
+	for it in doc["items"]:
+		by_id[it["id"]] = it
+	var orphans := _find_orphans(by_id)
+	var socket_cache := {}
+	var xforms := {}
+	var env: Dictionary = doc["environment"]
+	for id in by_id:
+		_resolve(id, by_id, orphans, socket_cache, xforms, env)
+	return {"xforms": xforms, "orphans": PackedStringArray(orphans.keys())}
+
+
+static func socket_world(doc: Dictionary, world: Dictionary, item_id: String, socket_id: String, along: float) -> Transform3D:
+	var it := KitDoc.find_item(doc, item_id)
+	var t := PartRegistry.get_type(it.get("type", ""))
+	var base: Transform3D = world["xforms"].get(item_id, Transform3D.IDENTITY)
+	if t == null:
+		return base
+	var s := t.socket(it["params"], socket_id)
+	return base * s.pose(along) if s != null else base
+
+
+static func _find_orphans(by_id: Dictionary) -> Dictionary:
+	var orphans := {}
+	for id in by_id:
+		var chain := {}
+		var cur: String = id
+		while true:
+			var p: Dictionary = by_id[cur]["placement"]
+			if p["kind"] != "mount":
+				break
+			chain[cur] = true
+			var parent: String = p["parent"]
+			if not by_id.has(parent):
+				orphans[cur] = true
+				break
+			if chain.has(parent):
+				# Walk the loop from parent and mark every member.
+				var loop: String = parent
+				while true:
+					orphans[loop] = true
+					loop = by_id[loop]["placement"]["parent"]
+					if loop == parent:
+						break
+				break
+			cur = parent
+	# Missing sockets.
+	for id in by_id:
+		var p: Dictionary = by_id[id]["placement"]
+		if p["kind"] == "mount" and not orphans.has(id) and by_id.has(p["parent"]):
+			var parent_item: Dictionary = by_id[p["parent"]]
+			var ptype := PartRegistry.get_type(parent_item["type"])
+			if ptype == null or ptype.socket(parent_item["params"], p["socket"]) == null:
+				orphans[id] = true
+	return orphans
+
+
+static func _resolve(id: String, by_id: Dictionary, orphans: Dictionary, socket_cache: Dictionary, xforms: Dictionary, env: Dictionary) -> Transform3D:
+	if xforms.has(id):
+		return xforms[id]
+	var it: Dictionary = by_id[id]
+	var p: Dictionary = it["placement"]
+	var t := Transform3D.IDENTITY
+	if orphans.has(id):
+		t = Transform3D(Basis.IDENTITY, Vector3(0, surface_height(env, 0, 0), 0))
+	elif p["kind"] == "floor":
+		var x := float(p["x"])
+		var z := float(p["z"])
+		t = Transform3D(Basis(Vector3.UP, deg_to_rad(float(p["rot_y"]))), Vector3(x, surface_height(env, x, z), z))
+	else:
+		var parent_id: String = p["parent"]
+		var parent_t := _resolve(parent_id, by_id, orphans, socket_cache, xforms, env)
+		var parent_item: Dictionary = by_id[parent_id]
+		if not socket_cache.has(parent_id):
+			var ptype := PartRegistry.get_type(parent_item["type"])
+			var by_sid := {}
+			for s in ptype.sockets(parent_item["params"]):
+				by_sid[s.id] = s
+			socket_cache[parent_id] = by_sid
+		var socket: Socket = socket_cache[parent_id][p["socket"]]
+		var ctype := PartRegistry.get_type(it["type"])
+		var offset := ctype.mount_offset(it["params"]) if ctype != null else Transform3D.IDENTITY
+		t = parent_t * socket.pose(float(p["along"])) * Transform3D(Basis(Vector3.UP, deg_to_rad(float(p["spin"]))), Vector3.ZERO) * offset
+	xforms[id] = t
+	return t

@@ -1,0 +1,31 @@
+extends TestCase
+
+
+func test_length_conversions() -> void:
+	assert_near(Units.to_m(14.0, "in"), 0.3556)
+	assert_near(Units.to_m(56.0, "cm"), 0.56)
+	assert_near(Units.from_m(0.3556, "in"), 14.0)
+
+
+func test_format_length() -> void:
+	assert_eq(Units.format_length(0.5, "in"), "19.7 in")
+	assert_eq(Units.format_length(1.82, "in"), "5 ft 11.7 in")
+	assert_eq(Units.format_length(0.356, "cm"), "35.6 cm")
+	assert_eq(Units.format_length(1.82, "cm"), "182 cm")
+
+
+func test_format_length_rounds_before_splitting_feet() -> void:
+	assert_eq(Units.format_length(Units.to_m(71.97, "in"), "in"), "6 ft 0 in")
+
+
+func test_format_param() -> void:
+	assert_eq(Units.format_param(14.0, "in", "in"), "14 in")
+	assert_eq(Units.format_param(14.0, "in", "cm"), "35.6 cm")
+	assert_eq(Units.format_param(56.0, "cm", "in"), "22 in")
+	assert_eq(Units.format_param(20.0, "deg", "cm"), "20°")
+	assert_eq(Units.format_param(4.0, "count", "in"), "4")
+
+
+func test_size_label() -> void:
+	assert_eq(Units.size_label(10, 8, "in"), "10 × 8 in")
+	assert_eq(Units.size_label(14, 5.5, "cm"), "35.6 × 14 cm")

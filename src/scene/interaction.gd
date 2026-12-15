@@ -1,0 +1,489 @@
+class_name Interaction
+extends Node
+## Mouse and keys in the 3D view. Left-click selects (Shift adds or removes);
+## dragging a floor piece moves the selection (one undo step); dragging a
+## mounted piece shows free sockets to drop it on; dragging the ring turns the
+## selection; dragging empty space orbits, Shift-dragging box-selects; right
+## or middle drag pans; the wheel zooms. Keys: Delete, Ctrl+Z, Ctrl+Shift+Z or
+## Ctrl+Y, Ctrl+D, Q/E turn 15° (Shift 5°), 1-4 views, Esc.
+
+signal selection_changed(ids: PackedStringArray)
+signal toast_requested(text: String)
+signal view_requested(preset: String)
+
+const DRAG_THRESHOLD := 4.0
+const ITEM_MASK := 1 << (KitView.PICK_LAYER - 1)
+const MARKER_MASK := 1 << (SocketMarkers.LAYER - 1)
+const RING_MASK := 1 << (RotateRing.LAYER - 1)
+const KEY_TURN := 15.0
+const KEY_TURN_FINE := 5.0
+
+enum Mode { NONE, HOLD, PRESS_ITEM, PRESS_EMPTY, MOVE, MOUNT, ROTATE, ORBIT, PAN, BOX }
+
+var selection := PackedStringArray()
+var store: KitStore
+var kit_view: KitView
+var rig: CameraRig
+var container: Control
+var viewport: SubViewport
+var markers: SocketMarkers
+var ring: RotateRing
+## While its `active` is on, clicks set its points instead of selecting.
+var measure: MeasureTool
+
+var _mode := Mode.NONE
+var _press_pos := Vector2.ZERO
+var _last_pos := Vector2.ZERO
+var _press_item := ""
+var _press_background := ""  # a background piece under a press that has not grabbed it
+var _press_shift := false
+var _press_measure := false
+var _plane_y := 0.0
+var _changed := false
+var _ring_angle := 0.0
+var _hover := ""
+var _box: Panel
+
+
+# --- pure helpers ----------------------------------------------------------
+
+## Where `p` lies along a polyline, 0..1 by arc length (nearest point).
+static func nearest_along(points: PackedVector3Array, p: Vector3) -> float:
+	if points.size() < 2:
+		return 0.0
+	var total := 0.0
+	for i in range(1, points.size()):
+		total += points[i - 1].distance_to(points[i])
+	if total <= 0.0:
+		return 0.0
+	var best_d := INF
+	var best_s := 0.0
+	var run := 0.0
+	for i in range(1, points.size()):
+		var a := points[i - 1]
+		var b := points[i]
+		var seg := b - a
+		var l := seg.length()
+		var t := 0.0 if l <= 0.0 else clampf((p - a).dot(seg) / (l * l), 0.0, 1.0)
+		var d := p.distance_to(a + seg * t)
+		if d < best_d - 1e-9:
+			best_d = d
+			best_s = run + t * l
+		run += l
+	return clampf(best_s / total, 0.0, 1.0)
+
+
+## How far a drag from one screen point to another moves along the floor
+## plane y = plane_y, as (dx, dz). Zero if either ray misses the plane.
+static func floor_delta(cam: Camera3D, from_screen: Vector2, to_screen: Vector2, plane_y: float) -> Vector2:
+	var a: Variant = _on_plane(cam, from_screen, plane_y)
+	var b: Variant = _on_plane(cam, to_screen, plane_y)
+	if a == null or b == null:
+		return Vector2.ZERO
+	return Vector2((b as Vector3).x - (a as Vector3).x, (b as Vector3).z - (a as Vector3).z)
+
+
+static func _on_plane(cam: Camera3D, screen: Vector2, plane_y: float) -> Variant:
+	var o := cam.project_ray_origin(screen)
+	var n := cam.project_ray_normal(screen)
+	if absf(n.y) < 1e-6:
+		return null
+	var t := (plane_y - o.y) / n.y
+	if t <= 0.0:
+		return null
+	return o + n * t
+
+
+## Whether a press on item `id` takes hold of it (to select and drag). A
+## background piece such as a rug only does once it is selected; until then a
+## drag across it orbits the view and a click selects it.
+static func grabs_on_press(doc: Dictionary, id: String, sel: PackedStringArray) -> bool:
+	var it := KitDoc.find_item(doc, id)
+	var t := PartRegistry.get_type(it["type"]) if not it.is_empty() else null
+	return t == null or not t.background or sel.has(id)
+
+
+## The floor items among `ids` (optionally only unlocked ones).
+static func floor_ids(doc: Dictionary, ids: PackedStringArray, unlocked_only: bool = false) -> PackedStringArray:
+	var out := PackedStringArray()
+	for id in ids:
+		var it := KitDoc.find_item(doc, id)
+		if not it.is_empty() and it["placement"]["kind"] == "floor" and not (unlocked_only and it["locked"]):
+			out.append(id)
+	return out
+
+
+## Mean floor position of the floor items among `ids`, or null if none.
+static func selection_centre(doc: Dictionary, ids: PackedStringArray) -> Variant:
+	var sum := Vector2.ZERO
+	var n := 0
+	for id in floor_ids(doc, ids):
+		var p: Dictionary = KitDoc.find_item(doc, id)["placement"]
+		sum += Vector2(p["x"], p["z"])
+		n += 1
+	return sum / n if n > 0 else null
+
+
+# --- setup and selection -----------------------------------------------------
+
+func setup(p_store: KitStore, p_view: KitView, p_rig: CameraRig, p_container: Control, p_viewport: SubViewport, overlay_parent: Control) -> void:
+	store = p_store
+	kit_view = p_view
+	rig = p_rig
+	container = p_container
+	viewport = p_viewport
+	markers = SocketMarkers.new()
+	viewport.add_child(markers)
+	ring = RotateRing.new()
+	viewport.add_child(ring)
+	_box = Panel.new()
+	_box.name = "BoxSelect"
+	_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style := UiTheme.box(Color(UiTheme.ACCENT, 0.12), UiTheme.ACCENT, 0, 0)
+	_box.add_theme_stylebox_override("panel", style)
+	_box.visible = false
+	overlay_parent.add_child(_box)
+	container.gui_input.connect(_on_input)
+	store.changed.connect(func(_r: String) -> void: _refresh_ring())
+
+
+func select(ids: PackedStringArray) -> void:
+	selection = ids
+	_refresh_ring()
+	selection_changed.emit(ids)
+
+
+func toggle(id: String) -> void:
+	var ids := selection.duplicate()
+	var i := ids.find(id)
+	if i >= 0:
+		ids.remove_at(i)
+	else:
+		ids.append(id)
+	select(ids)
+
+
+func clear() -> void:
+	select(PackedStringArray())
+
+
+## Moves a piece onto another mount. Returns "" or the refusal (also toasted).
+func try_mount(id: String, parent_id: String, socket_id: String, along: float) -> String:
+	var it := KitDoc.find_item(store.doc, id)
+	if it.is_empty():
+		return "That piece no longer exists."
+	var spin := float(it["placement"].get("spin", 0.0)) if it["placement"]["kind"] == "mount" else 0.0
+	var reason := store.set_placement(id, {"kind": "mount", "parent": parent_id, "socket": socket_id, "along": along, "spin": spin})
+	if reason != "":
+		toast_requested.emit(reason)
+	return reason
+
+
+## Turns the selection: floor pieces around their shared centre, or a single
+## mounted piece about its mount.
+func rotate_selection(degrees: float) -> void:
+	var on_floor := floor_ids(store.doc, selection)
+	if not on_floor.is_empty():
+		if floor_ids(store.doc, selection, true).is_empty():
+			toast_requested.emit("Locked pieces can't be turned.")
+			return
+		store.rotate_floor(selection, degrees, selection_centre(store.doc, selection))
+		return
+	if selection.size() == 1:
+		var it := KitDoc.find_item(store.doc, selection[0])
+		if not it.is_empty() and it["placement"]["kind"] == "mount":
+			var p: Dictionary = it["placement"].duplicate()
+			p["spin"] = wrapf(float(p["spin"]) + degrees, -180.0, 180.0)
+			var reason := store.set_placement(selection[0], p)
+			if reason != "":
+				toast_requested.emit(reason)
+
+
+func _refresh_ring() -> void:
+	if ring != null and store != null and _mode != Mode.ROTATE:
+		ring.show_for(store.doc, kit_view, selection)
+
+
+# --- picking -----------------------------------------------------------------
+
+func pick(screen: Vector2, mask: int) -> Dictionary:
+	var cam := rig.camera()
+	var from := cam.project_ray_origin(screen)
+	var q := PhysicsRayQueryParameters3D.create(from, from + cam.project_ray_normal(screen) * 500.0, mask)
+	return viewport.find_world_3d().direct_space_state.intersect_ray(q)
+
+
+## The 3D point under the mouse: on a piece if there is one, else on the
+## floor or stage surface. Null if the ray misses both.
+func point_at(screen: Vector2) -> Variant:
+	var hit := pick(screen, ITEM_MASK)
+	if not hit.is_empty():
+		return hit["position"]
+	var cam := rig.camera()
+	var p: Variant = _on_plane(cam, screen, 0.0)
+	if p == null:
+		return null
+	var y := KitWorld.surface_height(store.doc["environment"], (p as Vector3).x, (p as Vector3).z)
+	return _on_plane(cam, screen, y) if y != 0.0 else p
+
+
+func item_at(screen: Vector2) -> String:
+	var hit := pick(screen, ITEM_MASK)
+	return kit_view.item_id_from(hit.get("collider")) if not hit.is_empty() else ""
+
+
+# --- mouse -------------------------------------------------------------------
+
+func _on_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		match mb.button_index:
+			MOUSE_BUTTON_WHEEL_UP:
+				if mb.pressed:
+					rig.zoom(0.9)
+			MOUSE_BUTTON_WHEEL_DOWN:
+				if mb.pressed:
+					rig.zoom(1.0 / 0.9)
+			MOUSE_BUTTON_LEFT:
+				if mb.pressed:
+					_left_down(mb.position, mb.shift_pressed)
+				else:
+					_left_up(mb.position)
+			MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE:
+				if mb.pressed and _mode == Mode.NONE:
+					_mode = Mode.PAN
+				elif not mb.pressed and _mode == Mode.PAN:
+					_mode = Mode.NONE
+	elif event is InputEventMouseMotion:
+		_motion((event as InputEventMouseMotion).position, (event as InputEventMouseMotion).relative)
+
+
+func _left_down(pos: Vector2, shift: bool) -> void:
+	_press_pos = pos
+	_last_pos = pos
+	_press_shift = shift
+	_changed = false
+	_press_measure = measure != null and measure.active and not shift
+	if _press_measure:
+		_mode = Mode.PRESS_EMPTY
+		return
+	if ring.visible and not shift and not pick(pos, RING_MASK).is_empty():
+		_mode = Mode.ROTATE
+		_ring_angle = _angle_on_ring(pos)
+		ring.set_active(true)
+		store.begin_gesture()
+		return
+	var hit := pick(pos, ITEM_MASK)
+	var id := kit_view.item_id_from(hit.get("collider")) if not hit.is_empty() else ""
+	_press_background = ""
+	if id != "" and not shift and not grabs_on_press(store.doc, id, selection):
+		_press_background = id
+		id = ""
+	if id == "":
+		_mode = Mode.BOX if shift else Mode.PRESS_EMPTY
+		return
+	if shift:
+		toggle(id)
+		_mode = Mode.HOLD
+		return
+	if not selection.has(id):
+		select(PackedStringArray([id]))
+	_press_item = id
+	_mode = Mode.PRESS_ITEM
+
+
+func _motion(pos: Vector2, rel: Vector2) -> void:
+	match _mode:
+		Mode.NONE:
+			_set_hover(item_at(pos))
+		Mode.PRESS_ITEM:
+			if pos.distance_to(_press_pos) >= DRAG_THRESHOLD:
+				_start_item_drag()
+				_motion(pos, Vector2.ZERO)
+		Mode.PRESS_EMPTY:
+			if pos.distance_to(_press_pos) >= DRAG_THRESHOLD:
+				_mode = Mode.ORBIT
+				rig.orbit(pos - _press_pos)
+		Mode.ORBIT:
+			rig.orbit(rel)
+		Mode.PAN:
+			rig.pan(rel)
+		Mode.MOVE:
+			var d := floor_delta(rig.camera(), _last_pos, pos, _plane_y)
+			if d.length() > 0.0:
+				store.move_floor(selection, d.x, d.y)
+				_changed = true
+		Mode.MOUNT:
+			var hit := pick(pos, MARKER_MASK)
+			markers.set_hover(hit.get("collider"))
+		Mode.ROTATE:
+			var a := _angle_on_ring(pos)
+			var delta := rad_to_deg(wrapf(a - _ring_angle, -PI, PI))
+			if absf(delta) > 0.0:
+				store.rotate_floor(selection, delta, ring.centre)
+				_changed = true
+			_ring_angle = a
+		Mode.BOX:
+			var r := Rect2(_press_pos, pos - _press_pos).abs()
+			_box.position = r.position
+			_box.size = r.size
+			_box.visible = r.size.length() >= DRAG_THRESHOLD
+	_last_pos = pos
+
+
+func _start_item_drag() -> void:
+	var it := KitDoc.find_item(store.doc, _press_item)
+	if it.is_empty():
+		_mode = Mode.HOLD
+		return
+	if it["locked"]:
+		toast_requested.emit("That piece is locked. Unlock it to move it.")
+		_mode = Mode.HOLD
+		return
+	if it["placement"]["kind"] == "floor":
+		var xf: Transform3D = kit_view.latest_world()["xforms"].get(_press_item, Transform3D.IDENTITY)
+		_plane_y = xf.origin.y
+		_mode = Mode.MOVE
+		store.begin_gesture()
+	else:
+		markers.show_for(store.doc, kit_view.latest_world(), _press_item)
+		if markers.count() == 0:
+			toast_requested.emit("There is no free mount this piece can go on.")
+		_mode = Mode.MOUNT
+
+
+func _left_up(pos: Vector2) -> void:
+	match _mode:
+		Mode.PRESS_ITEM:
+			if selection.size() > 1:
+				select(PackedStringArray([_press_item]))
+		Mode.PRESS_EMPTY:
+			if _press_measure:
+				var p: Variant = point_at(pos)
+				if p != null:
+					measure.click(p)
+			elif _press_background != "":
+				select(PackedStringArray([_press_background]))
+			else:
+				clear()
+		Mode.MOVE, Mode.ROTATE:
+			store.end_gesture()
+			ring.set_active(false)
+		Mode.MOUNT:
+			var hit := pick(pos, MARKER_MASK)
+			var body: Object = hit.get("collider")
+			markers.clear()
+			if body != null and body.has_meta("parent"):
+				var along := 0.5
+				if body.has_meta("points"):
+					along = nearest_along(body.get_meta("points"), hit["position"])
+				try_mount(_press_item, body.get_meta("parent"), body.get_meta("socket"), along)
+		Mode.BOX:
+			_box_select(Rect2(_press_pos, pos - _press_pos).abs())
+	_mode = Mode.NONE
+	_refresh_ring()
+
+
+func _box_select(r: Rect2) -> void:
+	_box.visible = false
+	if r.size.length() < DRAG_THRESHOLD:
+		return
+	var cam := rig.camera()
+	var ids := selection.duplicate()
+	var xf: Dictionary = kit_view.latest_world()["xforms"]
+	for it in store.doc["items"]:
+		var n := kit_view.node_for(it["id"])
+		var p: Vector3 = MeshKit.aabb_of_node(n).get_center() if n != null else (xf.get(it["id"], Transform3D.IDENTITY) as Transform3D).origin
+		if cam.is_position_behind(p):
+			continue
+		if r.has_point(cam.unproject_position(p)) and not ids.has(it["id"]):
+			ids.append(it["id"])
+	select(ids)
+
+
+## Cancels the drag in progress: moves and turns are undone, markers hidden.
+func cancel_drag() -> bool:
+	match _mode:
+		Mode.MOVE, Mode.ROTATE:
+			store.end_gesture()
+			ring.set_active(false)
+			if _changed:
+				store.undo()
+		Mode.MOUNT:
+			markers.clear()
+		Mode.BOX:
+			_box.visible = false
+		Mode.NONE:
+			return false
+	_mode = Mode.HOLD
+	return true
+
+
+func _angle_on_ring(pos: Vector2) -> float:
+	var p: Variant = _on_plane(rig.camera(), pos, ring.position.y)
+	if p == null:
+		return _ring_angle
+	var v := p as Vector3
+	return atan2(-(v.z - ring.centre.y), v.x - ring.centre.x)
+
+
+func _set_hover(id: String) -> void:
+	if id == _hover:
+		return
+	_hover = id
+	kit_view.set_highlight(PackedStringArray([id]) if id != "" else PackedStringArray(), "hover")
+
+
+# --- keys --------------------------------------------------------------------
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	var k := event as InputEventKey
+	if k == null or not k.pressed or store == null:
+		return
+	if handle_key(k):
+		get_viewport().set_input_as_handled()
+
+
+## Runs a shortcut. Returns true if the key did something.
+func handle_key(k: InputEventKey) -> bool:
+	var ctrl := k.is_command_or_control_pressed()
+	match k.keycode:
+		KEY_Z when ctrl:
+			if k.shift_pressed:
+				store.redo()
+			else:
+				store.undo()
+		KEY_Y when ctrl:
+			store.redo()
+		KEY_D when ctrl and not k.echo:
+			if not selection.is_empty():
+				var ids := store.duplicate_items(selection)
+				if ids.size() > 0:
+					select(ids)
+		KEY_DELETE, KEY_BACKSPACE:
+			if selection.is_empty() or k.echo:
+				return false
+			store.remove(selection)
+			clear()
+		KEY_Q when not ctrl:
+			rotate_selection(KEY_TURN_FINE if k.shift_pressed else KEY_TURN)
+		KEY_E when not ctrl:
+			rotate_selection(-(KEY_TURN_FINE if k.shift_pressed else KEY_TURN))
+		KEY_ESCAPE:
+			if cancel_drag():
+				pass
+			elif measure != null and measure.point_count() > 0:
+				measure.clear()
+			else:
+				clear()
+		KEY_1 when not ctrl:
+			view_requested.emit("drummer")
+		KEY_2 when not ctrl:
+			view_requested.emit("front")
+		KEY_3 when not ctrl:
+			view_requested.emit("side")
+		KEY_4 when not ctrl:
+			view_requested.emit("top")
+		_:
+			return false
+	return true
