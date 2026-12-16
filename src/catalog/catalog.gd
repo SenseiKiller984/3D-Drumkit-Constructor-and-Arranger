@@ -9,7 +9,7 @@ static func _types() -> Array[PartType]:
 		Cymbal.new("ride_cymbal"), Cymbal.new("china_cymbal"), Cymbal.new("pang_cymbal"),
 		Cymbal.new("swish_cymbal"), Cymbal.new("effect_cymbal"), Cymbal.new("bell_cymbal"),
 		ChimeStack.new("cup_chimes"), ChimeStack.new("crotales"),
-		HihatCymbals.new(), CymbalStack.new(),
+		HihatCymbals.new(), CymbalStack.new(), SpiralStacker.new(), ClashCymbals.new(),
 		Throne.new(), KickPedal.new(), HihatStand.new(),
 		CymbalStand.new("straight_cymbal_stand"), CymbalStand.new("boom_cymbal_stand"),
 		SnareStand.new(), TomStand.new("tom_stand"), TomStand.new("double_tom_stand"),
