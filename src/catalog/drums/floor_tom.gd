@@ -40,27 +40,33 @@ func build(p: Dictionary) -> Node3D:
 	# Legs sit in the gaps between lugs, one away from the drummer and two toward.
 	var count := DrumShell.lug_count(p["diameter"])
 	for k in 3:
-		var ang := PI + TAU * k / 3.0 + PI / count
-		var dir := Vector3(sin(ang), 0, cos(ang))
-		var top := dir * (r + 0.022) + Vector3(0, cy + h * 0.25 + 0.03, 0)
-		if Detail.high():
-			_high_leg(root, r, ang, dir, cy + h * 0.25, top, dir * (r + 0.07) + Vector3(0, 0.012, 0), hw)
-			continue
-		var block := MeshKit.box(Vector3(0.03, 0.05, 0.025), hw)
-		block.transform = Transform3D(Basis(Vector3.UP, ang), dir * (r + 0.012) + Vector3(0, cy + h * 0.25, 0))
-		root.add_child(block)
-		var foot := dir * (r + 0.07) + Vector3(0, 0.012, 0)
-		root.add_child(MeshKit.tube(top, foot, 0.0055, hw, 10))
-		var pad := MeshKit.sphere(0.012, Materials.rubber(), 10)
-		pad.position = foot
-		root.add_child(pad)
+		add_leg(root, r, PI + TAU * k / 3.0 + PI / count, cy + h * 0.25, hw)
 	return root
+
+
+## One leg as a floor tom has it, at the current detail level: a bracket at
+## height `at_y` on a shell of radius `r`, facing (sin ang, 0, cos ang), and
+## the leg from just above it out and down to a foot on the floor.
+static func add_leg(root: Node3D, r: float, ang: float, at_y: float, hw: Material) -> void:
+	var dir := Vector3(sin(ang), 0, cos(ang))
+	var top := dir * (r + 0.022) + Vector3(0, at_y + 0.03, 0)
+	var foot := dir * (r + 0.07) + Vector3(0, 0.012, 0)
+	if Detail.high():
+		_high_leg(root, r, ang, dir, at_y, top, foot, hw)
+		return
+	var block := MeshKit.box(Vector3(0.03, 0.05, 0.025), hw)
+	block.transform = Transform3D(Basis(Vector3.UP, ang), dir * (r + 0.012) + Vector3(0, at_y, 0))
+	root.add_child(block)
+	root.add_child(MeshKit.tube(top, foot, 0.0055, hw, 10))
+	var pad := MeshKit.sphere(0.012, Materials.rubber(), 10)
+	pad.position = foot
+	root.add_child(pad)
 
 
 ## High detail leg: a bracket (plate on a gasket, web, and a housing round the
 ## leg), an eye bolt with a wing screw that clamps the leg, a capped leg, and
 ## a rubber foot.
-func _high_leg(root: Node3D, r: float, ang: float, dir: Vector3, at_y: float, top: Vector3, foot: Vector3, hw: Material) -> void:
+static func _high_leg(root: Node3D, r: float, ang: float, dir: Vector3, at_y: float, top: Vector3, foot: Vector3, hw: Material) -> void:
 	var face := Basis(Vector3.UP, ang)
 	var d := (foot - top).normalized()
 	var through := top.lerp(foot, (top.y - at_y) / (top.y - foot.y))  # where the leg passes the bracket
