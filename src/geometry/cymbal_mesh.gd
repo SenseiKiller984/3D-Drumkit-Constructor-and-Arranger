@@ -156,20 +156,22 @@ static func build(kind: String, size_in: float, weight: String, finish: String, 
 		_jingles(root, prof, size_in, inverted)
 	if opts.get("chain", false):
 		_chain(root, prof, big_r, inverted)
-	if not opts.get("topper", true):
-		return root
-	# Top felt and wing nut above the bell.
-	var cap_y := _top_y(prof)
+	if opts.get("topper", true):
+		topper(root, _top_y(prof), opts.get("hardware", "chrome"))
+	return root
+
+
+## The top felt and wing nut on a post above cap_y (a cymbal's bell top).
+static func topper(root: Node3D, cap_y: float, hardware: String) -> void:
 	if Detail.high():
-		_high_topper(root, cap_y, Materials.hardware(opts.get("hardware", "chrome")))
-		return root
+		_high_topper(root, cap_y, Materials.hardware(hardware))
+		return
 	var felt := MeshKit.cylinder(0.017, 0.008, Materials.felt(), 16)
 	felt.position = Vector3(0, cap_y + 0.004, 0)
 	root.add_child(felt)
-	var nut := MeshKit.box(Vector3(0.04, 0.012, 0.006), Materials.hardware(opts.get("hardware", "chrome")))
+	var nut := MeshKit.box(Vector3(0.04, 0.012, 0.006), Materials.hardware(hardware))
 	nut.position = Vector3(0, cap_y + 0.016, 0)
 	root.add_child(nut)
-	return root
 
 
 ## Height of the face that is up at radius r: the top surface, or on an
