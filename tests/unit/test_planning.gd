@@ -393,3 +393,21 @@ func test_drummer_hides_without_a_throne() -> void:
 	v.update_from(d, KitWorld.compute(d))
 	assert_false(v.visible)
 	v.free()
+
+
+## Overlap keeps each piece's world shapes between checks; they follow the
+## piece when it moves or changes size under the same id.
+func test_overlap_follows_a_piece_between_checks() -> void:
+	var b := KitBuilder.new()
+	b.on_floor("floor_tom", 0, 0, 0, {"diameter": 14.0})
+	b.on_floor("floor_tom", 60, 0, 0, {"diameter": 14.0})
+	var d := b.doc("Two toms")
+	assert_eq(Overlap.check(d, KitWorld.compute(d)).size(), 0, "apart")
+	d["items"][1]["placement"]["x"] = 0.3
+	assert_eq(Overlap.check(d, KitWorld.compute(d)).size(), 1, "moved into the other")
+	d["items"][1]["placement"]["x"] = 0.6
+	assert_eq(Overlap.check(d, KitWorld.compute(d)).size(), 0, "moved back")
+	d["items"][1]["params"]["diameter"] = 18.0
+	d["items"][1]["placement"]["x"] = 0.42
+	d["items"][0]["params"]["diameter"] = 18.0
+	assert_eq(Overlap.check(d, KitWorld.compute(d)).size(), 1, "both grown, in place")

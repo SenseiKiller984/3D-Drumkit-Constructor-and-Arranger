@@ -12,6 +12,12 @@ class_name Overlap
 
 const SLACK := 0.001
 const GJK_STEPS := 64
+const WORLD_CACHE_MAX := 2048
+
+## Each piece's shapes in world space from the last check, by item id:
+## {"local": ModelShapes' array, "xform", "shapes"}. A drag checks the same
+## kit over and over with only the moved pieces changed.
+static var _world_cache := {}
 
 
 ## Overlap warnings. With `only` ({id: true}), just the pairs that involve
@@ -47,7 +53,7 @@ static func pairs(doc: Dictionary, world: Dictionary, only: Dictionary = {}) -> 
 				continue
 			if (a["center"] as Vector3).distance_to(b["center"]) > float(a["radius"]) + float(b["radius"]):
 				continue
-			if _items_overlap(_world_shapes(a), _world_shapes(b)):
+			if _items_overlap(_near(_world_shapes(a), b), _near(_world_shapes(b), a)):
 				out.append([a, b])
 	return out
 
@@ -84,17 +90,34 @@ static func _entries(doc: Dictionary, world: Dictionary) -> Array[Dictionary]:
 
 
 static func _world_shapes(e: Dictionary) -> Array:
-	if not e.has("shapes"):
-		var xf: Transform3D = e["xform"]
-		var shapes: Array = []
-		for s in ModelShapes.of(e["type"], e["item"]["params"]):
-			var w := to_world(s, xf)
-			var bd := bounds(w)
-			w["bc"] = bd["center"]
-			w["br"] = bd["radius"]
-			shapes.append(w)
-		e["shapes"] = shapes
-	return e["shapes"]
+	if e.has("shapes"):
+		return e["shapes"]
+	var xf: Transform3D = e["xform"]
+	var local := ModelShapes.of(e["type"], e["item"]["params"])
+	var kept: Dictionary = _world_cache.get(e["id"], {})
+	if not kept.is_empty() and is_same(kept["local"], local) and kept["xform"] == xf:
+		e["shapes"] = kept["shapes"]
+		return e["shapes"]
+	var shapes: Array = []
+	for s in local:
+		var w := to_world(s, xf)
+		var bd := bounds(w)
+		w["bc"] = bd["center"]
+		w["br"] = bd["radius"]
+		shapes.append(w)
+	if _world_cache.size() >= WORLD_CACHE_MAX:
+		_world_cache.clear()
+	_world_cache[e["id"]] = {"local": local, "xform": xf, "shapes": shapes}
+	e["shapes"] = shapes
+	return shapes
+
+
+## The shapes that reach into the sphere around entry `other`: only those can
+## touch any of its shapes.
+static func _near(shapes: Array, other: Dictionary) -> Array:
+	var c: Vector3 = other["center"]
+	var r: float = other["radius"]
+	return shapes.filter(func(sh: Dictionary) -> bool: return (sh["bc"] as Vector3).distance_to(c) <= float(sh["br"]) + r)
 
 
 static func _items_overlap(a: Array, b: Array) -> bool:

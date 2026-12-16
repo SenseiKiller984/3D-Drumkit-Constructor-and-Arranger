@@ -345,6 +345,9 @@ func _edit_floor(ids: PackedStringArray, fn: Callable) -> float:
 	var work := _floor_edit(targets, fn, f)
 	blocked_by = _new_overlap(work, moved, check)
 	if blocked_by != "":
+		# Already touching (a drag pressed against a piece): don't move.
+		if _new_overlap(_floor_edit(targets, fn, 1.0 / float(1 << STOP_STEPS)), moved, check) != "":
+			return 0.0
 		var lo := 0.0
 		var hi := 1.0
 		for i in STOP_STEPS:
