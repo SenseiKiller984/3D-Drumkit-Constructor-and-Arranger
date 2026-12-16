@@ -186,3 +186,34 @@ func test_the_preview_is_built_at_normal_detail() -> void:
 	normal.free()
 	p.free()
 	Detail.set_level(was)
+
+
+## Metal double-kick: a kick where a rack tom's shell mount would hit its
+## other rack tom but the hoop clamp is clear.
+func _metal_kick(s: KitStore) -> String:
+	for it in s.doc["items"]:
+		if it["type"] == "kick_drum" and PlanAdd.routes(s.doc, "rack_tom", it["id"]).size() == 2:
+			return it["id"]
+	return ""
+
+
+func test_a_blocked_first_way_onto_a_kick_gives_way_to_a_clear_one() -> void:
+	var s := KitStore.new(StarterKits.build("Metal double-kick"))
+	var kick := _metal_kick(s)
+	assert_true(kick != "", "setup: a kick with two ways on")
+	assert_true(DropPlan.compute(s, "rack_tom", kick, Vector2.ZERO, "shell")["reason"] != "", "setup: the shell mount is blocked")
+	var r := DropPlan.compute(s, "rack_tom", kick, Vector2.ZERO)
+	assert_eq(r["reason"], "")
+	assert_has(_types(r["work"], r["ids"]), "hoop_clamp")
+	assert_eq(DropPlan.clear_routes(s, "rack_tom", kick, Vector2.ZERO).map(func(c: Dictionary) -> String: return c["id"]), ["hoop"])
+
+
+func test_a_red_preview_reads_red() -> void:
+	var p := DragPreview.new()
+	p.blocked = true
+	var m := p.material()
+	assert_true(m.emission_enabled, "blocked glows")
+	assert_true(m.emission.r > 0.3 and m.emission.g < 0.1 and m.emission.b < 0.1, "glows red: %s" % m.emission)
+	p.blocked = false
+	assert_false(p.material().emission_enabled, "clear doesn't glow")
+	p.free()

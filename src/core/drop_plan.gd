@@ -10,7 +10,35 @@ class_name DropPlan
 ## Returns {"error": "" unless there is nothing to show, "specs", "updates",
 ## "work", "ids", "reason": "" when the drop would be accepted, "target": the
 ## existing piece the part mounts onto, or ""}.
+## With no `route`, a part that can go onto a bass drum two ways (shell mount
+## or hoop clamp) takes the first way that is clear; red only when every way
+## is blocked.
 static func compute(store: KitStore, type_id: String, target_id: String, at: Vector2, route: String = "") -> Dictionary:
+	if route == "":
+		var first := {}
+		for c in PlanAdd.routes(store.doc, type_id, target_id):
+			var r := _compute(store, type_id, target_id, at, c["id"])
+			if r["error"] == "" and r["reason"] == "":
+				return r
+			if first.is_empty():
+				first = r
+		if not first.is_empty():
+			return first
+	return _compute(store, type_id, target_id, at, route)
+
+
+## The ways onto the piece (PlanAdd.routes) that a drop could take without
+## going through anything, for the menu that asks which way.
+static func clear_routes(store: KitStore, type_id: String, target_id: String, at: Vector2) -> Array:
+	var out := []
+	for c in PlanAdd.routes(store.doc, type_id, target_id):
+		var r := _compute(store, type_id, target_id, at, c["id"])
+		if r["error"] == "" and r["reason"] == "":
+			out.append(c)
+	return out
+
+
+static func _compute(store: KitStore, type_id: String, target_id: String, at: Vector2, route: String) -> Dictionary:
 	var plan := PlanAdd.plan(store.doc, type_id, target_id, at, "multi_clamp", route)
 	if plan.has("error"):
 		return _nothing(_drop_error(type_id, target_id, plan["error"]))

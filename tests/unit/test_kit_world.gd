@@ -91,3 +91,40 @@ func test_doc_tree_helpers() -> void:
 	assert_eq(KitDoc.find_item(doc, "arm")["type"], "fx_arm")
 	assert_eq(KitDoc.find_item(doc, "zzz"), {})
 	assert_eq(KitDoc.first_throne(doc), {})
+
+
+func _env(mode: String, riser: bool) -> Dictionary:
+	var env: Dictionary = KitDoc.new_doc()["environment"]
+	env["mode"] = mode
+	env["riser"]["enabled"] = riser
+	return env
+
+
+func test_a_ray_meets_the_floor() -> void:
+	var p: Variant = KitWorld.ray_surface_point(_env("floor", false), Vector3(0, 2, 2), Vector3(0, -2, -2).normalized())
+	assert_vec_near(p, Vector3.ZERO, 1e-5)
+
+
+func test_a_ray_meets_the_riser_top_first() -> void:
+	var env := _env("floor", true)
+	var down: Variant = KitWorld.ray_surface_point(env, Vector3(0.5, 3, 0.5), Vector3.DOWN)
+	assert_vec_near(down, Vector3(0.5, 0.4, 0.5), 1e-5)
+	var slant: Variant = KitWorld.ray_surface_point(env, Vector3(0, 2, 5), (Vector3(0, 0.4, 0) - Vector3(0, 2, 5)).normalized())
+	assert_vec_near(slant, Vector3(0, 0.4, 0), 1e-4)
+
+
+func test_a_ray_into_the_riser_side_stands_on_its_edge() -> void:
+	var p: Variant = KitWorld.ray_surface_point(_env("floor", true), Vector3(0, 0.2, 5), Vector3(0, 0, -1))
+	assert_vec_near(p, Vector3(0, 0.4, 1.2), 1e-5)
+
+
+func test_beyond_the_deck_edge_a_ray_meets_the_hall_floor() -> void:
+	var env := _env("stage", false)
+	var on_deck: Variant = KitWorld.ray_surface_point(env, Vector3(1, 3, 1), Vector3.DOWN)
+	assert_vec_near(on_deck, Vector3(1, 0.6, 1), 1e-5)
+	var off: Variant = KitWorld.ray_surface_point(env, Vector3(5, 3, 0), Vector3.DOWN)
+	assert_vec_near(off, Vector3(5, 0, 0), 1e-5)
+
+
+func test_a_ray_up_meets_nothing() -> void:
+	assert_eq(KitWorld.ray_surface_point(_env("floor", false), Vector3(0, 1, 0), Vector3.UP), null)

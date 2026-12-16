@@ -324,6 +324,45 @@ static func _drag_and_drop(main: Node) -> void:
 	await _drag_release(main, into)
 	check(_count(store, "floor_tom") == toms, "a red drop adds nothing")
 	check(main.last_toast.contains("would go through"), "a red drop says why: '%s'" % main.last_toast)
+	# Over a piece the part can't go onto: the preview stands right under the
+	# pointer, not out on the floor far behind the piece.
+	var ride := ""
+	var on_ride: Variant = null
+	for it in store.doc["items"]:
+		if on_ride == null and it["type"] in ["rack_tom", "hihat_cymbals"]:
+			var c := cam.unproject_position(MeshKit.aabb_of_node(main.kit_view.node_for(it["id"])).get_center())
+			if main.interaction.item_at(c) == it["id"]:
+				on_ride = origin + c
+				ride = it["id"]
+	check(on_ride != null, "a raised piece can be pointed at")
+	a = await _start_drag(main, "floor_tom", "Floor tom")
+	if a == null:
+		return
+	if on_ride != null:
+		on_ride = (on_ride as Vector2).round()
+		await _drag_move(main, a + Vector2(30, 0), on_ride)
+		var ride_at: Vector3 = main.kit_view.node_for(ride).global_position
+		var shown: Vector3 = main.drag_preview.piece(0).global_position if main.drag_preview.piece_count() > 0 else Vector3(INF, 0, INF)
+		var off := Vector2(shown.x - ride_at.x, shown.z - ride_at.z).length()
+		check(off < 0.3, "over a raised piece the preview stands under the pointer (%.2f m off)" % off)
+	main.get_viewport().gui_cancel_drag()
+	await _drag_release(main, a)
+	check(_count(store, "floor_tom") == toms, "a cancelled drag adds nothing")
+	# On a drum riser the preview stands on the riser under the pointer.
+	store.set_setting("environment.riser.enabled", true)
+	await frames(main, 2)
+	await main.get_tree().physics_frame
+	var on_riser := (origin + cam.unproject_position(Vector3(1.0, 0.4, 0.9))).round()
+	a = await _start_drag(main, "floor_tom", "Floor tom")
+	if a == null:
+		return
+	await _drag_move(main, a + Vector2(30, 0), on_riser)
+	var shown_r: Vector3 = main.drag_preview.piece(0).global_position if main.drag_preview.piece_count() > 0 else Vector3(INF, 0, INF)
+	check(Vector2(shown_r.x - 1.0, shown_r.z - 0.9).length() < 0.02 and is_equal_approx(shown_r.y, 0.4), "on the riser the preview stands under the pointer (at %s)" % shown_r)
+	main.get_viewport().gui_cancel_drag()
+	await _drag_release(main, on_riser)
+	store.undo()
+	await frames(main, 1)
 	# The kit changes under the preview: the next look is fresh.
 	a = await _start_drag(main, "floor_tom", "Floor tom")
 	if a == null:

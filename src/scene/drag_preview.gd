@@ -13,8 +13,8 @@ const BLOCKED_COLOR := Color(1.0, 0.15, 0.1, 0.45)
 var blocked := false
 ## Models built so far (a model is reused for the same type and params).
 var build_count := 0
-var _clear_mat := _ghost(CLEAR_COLOR)
-var _blocked_mat := _ghost(BLOCKED_COLOR)
+var _clear_mat := _ghost(CLEAR_COLOR, false)
+var _blocked_mat := _ghost(BLOCKED_COLOR, true)
 var _pool := {}  # type + params JSON -> Array of models
 var _shown: Array[Node3D] = []
 
@@ -24,11 +24,16 @@ func _init() -> void:
 	visible = false
 
 
-static func _ghost(color: Color) -> StandardMaterial3D:
+## `glow`: the blocked colour also glows, so thin tubes read red, not beige,
+## against the floor and the lit kit.
+static func _ghost(color: Color, glow: bool) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.albedo_color = color
 	m.roughness = 0.6
+	if glow:
+		m.emission_enabled = true
+		m.emission = Color(color.r, color.g, color.b) * 0.6
 	return m
 
 

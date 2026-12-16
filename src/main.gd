@@ -14,6 +14,9 @@ const APP_NAME := "Drumkit Constructor & Arranger"
 const MIN_WINDOW := Vector2i(1280, 720)
 const TOAST_SECONDS := 3.5
 const WARNING_DELAY := 0.15
+## How far round the pointer (px) a piece must reach for a drop to stand
+## under it rather than on the floor beyond it.
+const DROP_SOLID_PX := 6.0
 
 var store: KitStore
 ## Settings ▸ Quality, remembered on this computer.
@@ -593,12 +596,10 @@ func set_view(preset: String, instant: bool = false) -> void:
 	camera_rig.apply_preset(preset, box, drummer_eye(), instant)
 
 
-## Where a point of the 3D view meets the floor (or stage deck), as (x, z).
+## Where a point of the 3D view meets the floor, stage deck or riser, as (x, z).
 func floor_point(screen: Vector2) -> Vector2:
 	var cam := camera_rig.camera()
-	var env: Dictionary = store.doc["environment"]
-	var y := float(env["stage"]["height"]) if env["mode"] == "stage" else 0.0
-	var hit: Variant = Plane(Vector3.UP, y).intersects_ray(cam.project_ray_origin(screen), cam.project_ray_normal(screen))
+	var hit: Variant = KitWorld.ray_surface_point(store.doc["environment"], cam.project_ray_origin(screen), cam.project_ray_normal(screen))
 	if hit == null:
 		return Vector2(camera_rig.target.x, camera_rig.target.z)
 	return Vector2((hit as Vector3).x, (hit as Vector3).z)
@@ -625,8 +626,9 @@ func _drop(at: Vector2, data: Variant) -> void:
 ## Shows what dropping `type_id` at view point `at` would add, and lights up
 ## the piece it would go onto. Returns the DropPlan.compute result.
 func preview_drop(type_id: String, at: Vector2) -> Dictionary:
-	var target := interaction.item_at(at)
-	var p := floor_point(at)
+	var spot := drop_spot(at)
+	var target: String = spot["target"]
+	var p: Vector2 = spot["point"]
 	var key := "%s|%s|%.4f|%.4f" % [type_id, target, p.x, p.y]
 	if key != _drag_key:
 		_drag_key = key
@@ -635,6 +637,23 @@ func preview_drop(type_id: String, at: Vector2) -> Dictionary:
 		var on: String = _drag_result.get("target", "")
 		kit_view.set_highlight(PackedStringArray([on]) if on != "" else PackedStringArray(), "hover")
 	return _drag_result
+
+
+## The piece under view point `at` ("" for none) and the floor point (x, z)
+## a part dropped there stands at. Over a piece that fills the area around
+## the pointer (a drum, a cymbal) that is straight below where the pointer
+## meets it, not out on the floor far behind it. Through a thin tube or leg,
+## or over nothing, it is where the pointer meets the floor, deck or riser.
+func drop_spot(at: Vector2) -> Dictionary:
+	var hit := interaction.pick(at, Interaction.ITEM_MASK)
+	if hit.is_empty():
+		return {"target": "", "point": floor_point(at)}
+	var id := kit_view.item_id_from(hit.get("collider"))
+	for d in [Vector2(DROP_SOLID_PX, 0), Vector2(-DROP_SOLID_PX, 0), Vector2(0, DROP_SOLID_PX), Vector2(0, -DROP_SOLID_PX)]:
+		if interaction.item_at(at + d) != id:
+			return {"target": id, "point": floor_point(at)}
+	var p: Vector3 = hit["position"]
+	return {"target": id, "point": Vector2(p.x, p.z)}
 
 
 func end_drag_preview() -> void:
@@ -648,16 +667,20 @@ func end_drag_preview() -> void:
 ## Adds a dragged part exactly where its preview showed it: onto the piece
 ## under view point `at` if it can go there, else on the floor under it. A
 ## drop is never moved aside: one into something is refused with a toast.
-## When it can go onto a bass drum two ways and no `route` is given, a menu
-## asks first.
+## When it can go onto a bass drum two clear ways and no `route` is given, a
+## menu asks first; with one clear way it takes that one.
 func drop_part(type_id: String, at: Vector2, route: String = "") -> void:
-	var target := interaction.item_at(at)
-	var p := floor_point(at)
+	var spot := drop_spot(at)
+	var target: String = spot["target"]
+	var p: Vector2 = spot["point"]
 	if route == "":
-		var choices := PlanAdd.routes(store.doc, type_id, target)
+		# Only the ways that are clear: the preview showed one of them.
+		var choices := DropPlan.clear_routes(store, type_id, target, p)
 		if choices.size() > 1:
 			_ask_route(type_id, p, choices, target)
 			return
+		if choices.size() == 1:
+			route = choices[0]["id"]
 	_drop_planned(type_id, target, p, route)
 
 
