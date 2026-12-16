@@ -14,6 +14,7 @@ func _init() -> void:
 		ParamDef.number("diameter", "Diameter", "in", 12, 20, 16).in_group("Size"),
 		ParamDef.number("depth", "Depth", "in", 12, 20, 16).in_group("Size"),
 		ParamDef.number("batter_height", "Batter head height", "cm", 40, 75, 58),
+		ParamDef.boolean("single_headed", "Single-headed (concert tom)", false),
 	]
 	params.append_array(DrumCommon.finish_params("coated", "clear"))
 
@@ -30,7 +31,9 @@ func build(p: Dictionary) -> Node3D:
 	var r := Units.to_m(p["diameter"], "in") * 0.5
 	var h := Units.to_m(p["depth"], "in")
 	var cy := batter_height(p) - h * 0.5
-	var shell := DrumShell.build(p["diameter"], p["depth"], DrumCommon.shell_opts(p))
+	var opts := DrumCommon.shell_opts(p)
+	opts["single"] = p.get("single_headed", false)
+	var shell := DrumShell.build(p["diameter"], p["depth"], opts)
 	shell.position = Vector3(0, cy, 0)
 	root.add_child(shell)
 	var hw := Materials.hardware(p.get("hardware", "chrome"))
@@ -92,4 +95,4 @@ func strike_points(p: Dictionary) -> Array[Dictionary]:
 
 
 func parts_label(p: Dictionary, display: String) -> String:
-	return DrumCommon.label("Floor tom", p, display)
+	return DrumCommon.label("Concert floor tom" if p.get("single_headed", false) else "Floor tom", p, display)
