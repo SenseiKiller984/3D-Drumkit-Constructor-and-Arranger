@@ -2,6 +2,7 @@ class_name HihatCymbals
 extends PartType
 ## A pair of hi-hat cymbals. The bottom cymbal rests on the stand's seat at the
 ## origin; the top cymbal hangs from the clutch `gap` above it at the edges.
+## Extras: low volume (both cymbals) and a jingle ring on the clutch.
 
 
 func _init() -> void:
@@ -18,6 +19,8 @@ func _init() -> void:
 		ParamDef.choice("bottom_weight", "Bottom weight", Cymbal.WEIGHTS, "heavy"),
 		ParamDef.choice("finish", "Finish", Materials.CYMBAL_FINISHES, "traditional").in_group("Finish"),
 		ParamDef.number("gap", "Open gap", "cm", 0, 5, 1.0, 0.1),
+		ParamDef.boolean("low_volume", "Low volume", false).in_group("Extras"),
+		ParamDef.boolean("jingle_ring", "Jingle ring", false).in_group("Extras"),
 	]
 
 
@@ -31,14 +34,17 @@ func top_origin_y(p: Dictionary) -> float:
 func build(p: Dictionary) -> Node3D:
 	var root := Node3D.new()
 	root.name = "HihatCymbals"
-	root.add_child(CymbalMesh.build("hihat", p["size"], p["bottom_weight"], p["finish"], {"topper": false}))
-	var top := CymbalMesh.build("hihat", p["size"], p["top_weight"], p["finish"], {"topper": false})
+	var opts := {"topper": false, "low_volume": p.get("low_volume", false)}
+	root.add_child(CymbalMesh.build("hihat", p["size"], p["bottom_weight"], p["finish"], opts))
+	var top := CymbalMesh.build("hihat", p["size"], p["top_weight"], p["finish"], opts)
 	var y := top_origin_y(p)
 	top.position = Vector3(0, y, 0)
 	root.add_child(top)
 	# Clutch: felts and nuts clamping the top cymbal.
 	var cap := CymbalMesh.top_y(CymbalMesh.profile("hihat", p["size"], p["top_weight"]))
 	var hw := Materials.hardware("chrome")
+	if p.get("jingle_ring", false):
+		root.add_child(CymbalMesh.jingle_ring(y + cap + 0.024))
 	if Detail.high():
 		_high_clutch(root, y, cap, hw)
 		return root
@@ -90,4 +96,7 @@ func strike_points(p: Dictionary) -> Array[Dictionary]:
 
 
 func parts_label(p: Dictionary, display: String) -> String:
-	return "Hi-hat cymbals %s (pair)" % Units.format_param(p["size"], "in", display)
+	var features: Array[String] = []
+	if p.get("jingle_ring", false):
+		features.append("a jingle ring")
+	return "Hi-hat cymbals %s (pair)" % Units.format_param(p["size"], "in", display) + Cymbal.extras_text(p.get("low_volume", false), features)

@@ -60,6 +60,8 @@ static func run(main: Node) -> bool:
 	check(main.stage_view.mode() == "floor", "undo returns to floor")
 	await _interface(main)
 	await _hands_on(main)
+	await _drag_and_drop(main)
+	await _new_cymbals(main)
 	await _warnings(main)
 	await _measure_and_lists(main)
 	await _quality(main)
@@ -105,15 +107,15 @@ static func _interface(main: Node) -> void:
 	await frames(main, 1)
 	check(main.properties.settings_panel() != null, "kit settings shown with nothing selected")
 	var stands := _count(store, "boom_cymbal_stand")
-	var cymbals := _count(store, "cymbal")
-	var entry: Button = main.catalog.entry_for("cymbal")
+	var cymbals := _count(store, "crash_cymbal")
+	var entry: Button = main.catalog.entry_for("crash_cymbal")
 	check(entry != null, "catalog lists cymbals")
 	if entry != null:
 		entry.pressed.emit()
 		await frames(main, 1)
 	check(_count(store, "boom_cymbal_stand") == stands + 1, "crash brought a boom stand")
-	check(_count(store, "cymbal") == cymbals + 1, "crash added")
-	check(main.selection.size() == 1 and KitDoc.find_item(store.doc, main.selection[0])["type"] == "cymbal", "new crash selected")
+	check(_count(store, "crash_cymbal") == cymbals + 1, "crash added")
+	check(main.selection.size() == 1 and KitDoc.find_item(store.doc, main.selection[0])["type"] == "crash_cymbal", "new crash selected")
 	# Save, start a new kit, reopen, compare.
 	var path := "user://smoke.drumkit.json"
 	var before := KitFile.serialize(store.doc)
@@ -213,9 +215,9 @@ static func _hands_on(main: Node) -> void:
 	var ride := ""
 	var crash_stand := ""
 	for it in store.doc["items"]:
-		if it["type"] == "cymbal" and it["params"]["kind"] == "ride" and ride == "":
+		if it["type"] == "ride_cymbal" and ride == "":
 			ride = it["id"]
-		if it["type"] == "cymbal" and it["params"]["kind"] == "crash" and crash_stand == "" and it["placement"]["kind"] == "mount":
+		if it["type"] == "crash_cymbal" and crash_stand == "" and it["placement"]["kind"] == "mount":
 			crash_stand = it["placement"]["parent"]
 	var reason: String = main.interaction.try_mount(ride, crash_stand, "top", 0.5)
 	check(reason == "That mount is already in use.", "full socket refused: '%s'" % reason)
@@ -235,6 +237,183 @@ static func _hands_on(main: Node) -> void:
 	main.interaction.handle_key(esc)
 	check(main.selection.is_empty(), "Escape clears the selection")
 	await _tom_on_kick(main)
+
+
+## Godot drops a GUI drag where the real cursor is, so a catalog drag moves
+## it as well as sending the event.
+static func _drag_move(main: Node, from: Vector2, to: Vector2) -> void:
+	Input.warp_mouse(to)
+	await _move_to(main, from, to)
+
+
+static func _drag_release(main: Node, pos: Vector2) -> void:
+	Input.warp_mouse(pos)
+	await _mouse(main, pos, false)
+
+
+## Presses on a catalog entry and moves far enough to start dragging it.
+## Returns the press point, or null when no drag started.
+static func _start_drag(main: Node, type_id: String, query: String) -> Variant:
+	main.catalog.set_query(query)
+	await frames(main, 1)
+	var entry: Button = main.catalog.entry_for(type_id)
+	check(entry != null and entry.is_visible_in_tree(), "catalog shows " + type_id)
+	if entry == null:
+		return null
+	var a := entry.get_global_rect().get_center().round()
+	Input.warp_mouse(a)
+	await _mouse(main, a, true)
+	await _drag_move(main, a, a + Vector2(15, 0))
+	await _drag_move(main, a + Vector2(15, 0), a + Vector2(30, 0))
+	var dragging: bool = main.get_viewport().gui_is_dragging()
+	check(dragging, "dragging %s from the catalog" % type_id)
+	return a if dragging else null
+
+
+## Dragging parts in from the catalog: a see-through preview follows the
+## pointer, red where the drop would be refused; Esc cancels; over a bass
+## drum it snaps on and the drop asks which way.
+static func _drag_and_drop(main: Node) -> void:
+	var store: KitStore = main.store
+	main.apply_starter("Rock 5-piece")
+	main.select(PackedStringArray())
+	main.set_view("front", true)
+	await frames(main, 3)
+	await main.get_tree().physics_frame
+	await main.get_tree().physics_frame
+	var cam: Camera3D = main.camera_rig.camera()
+	var origin: Vector2 = main.view_container.get_global_rect().position
+	# Whole pixels: the real cursor can only stand on those.
+	var clear := (origin + cam.unproject_position(Vector3(1.1, 0, 0.5))).round()
+	check(main.view_container.get_global_rect().has_point(clear), "the clear spot is in the view")
+	var toms := _count(store, "floor_tom")
+	var kit_before := JSON.stringify(store.doc)
+	# Over a clear spot: a pale preview, and the kit untouched.
+	var a: Variant = await _start_drag(main, "floor_tom", "Floor tom")
+	if a == null:
+		return
+	await _drag_move(main, a + Vector2(30, 0), clear)
+	check(main.drag_preview.visible, "the preview shows over the view")
+	check(not main.drag_preview.blocked, "the preview is pale over a clear spot")
+	check(JSON.stringify(store.doc) == kit_before, "hovering changes nothing")
+	# Back over the catalog: hidden.
+	await _drag_move(main, clear, a)
+	await frames(main, 1)
+	check(not main.drag_preview.visible, "the preview hides off the view")
+	# The drop lands where the preview was.
+	await _drag_move(main, a, clear)
+	var want: Vector2 = main.floor_point(clear - origin)
+	await _drag_release(main, clear)
+	check(_count(store, "floor_tom") == toms + 1, "the drop added a floor tom")
+	check(not main.drag_preview.visible, "the preview hides after the drop")
+	if _count(store, "floor_tom") == toms + 1:
+		var it := KitDoc.find_item(store.doc, main.selection[0]) if main.selection.size() == 1 else {}
+		check(not it.is_empty() and it["type"] == "floor_tom", "the dropped floor tom is selected")
+		if not it.is_empty():
+			check(Vector2(it["placement"]["x"], it["placement"]["z"]).distance_to(want) < 0.001, "it landed under the pointer")
+		store.undo()
+		await frames(main, 1)
+		check(_count(store, "floor_tom") == toms, "one undo takes the drop back")
+	# Into the floor tom's own spot: red, and the drop is refused.
+	var old := KitDoc.find_item(store.doc, _first(store, "floor_tom"))
+	var into := (origin + cam.unproject_position(Vector3(old["placement"]["x"], 0, old["placement"]["z"]))).round()
+	a = await _start_drag(main, "floor_tom", "Floor tom")
+	if a == null:
+		return
+	await _drag_move(main, a + Vector2(30, 0), into)
+	check(main.drag_preview.visible and main.drag_preview.blocked, "the preview is red over another piece")
+	await _drag_release(main, into)
+	check(_count(store, "floor_tom") == toms, "a red drop adds nothing")
+	check(main.last_toast.contains("would go through"), "a red drop says why: '%s'" % main.last_toast)
+	# Over a piece the part can't go onto: the preview stands right under the
+	# pointer, not out on the floor far behind the piece.
+	var ride := ""
+	var on_ride: Variant = null
+	for it in store.doc["items"]:
+		if on_ride == null and it["type"] in ["rack_tom", "hihat_cymbals"]:
+			var c := cam.unproject_position(MeshKit.aabb_of_node(main.kit_view.node_for(it["id"])).get_center())
+			if main.interaction.item_at(c) == it["id"]:
+				on_ride = origin + c
+				ride = it["id"]
+	check(on_ride != null, "a raised piece can be pointed at")
+	a = await _start_drag(main, "floor_tom", "Floor tom")
+	if a == null:
+		return
+	if on_ride != null:
+		on_ride = (on_ride as Vector2).round()
+		await _drag_move(main, a + Vector2(30, 0), on_ride)
+		var ride_at: Vector3 = main.kit_view.node_for(ride).global_position
+		var shown: Vector3 = main.drag_preview.piece(0).global_position if main.drag_preview.piece_count() > 0 else Vector3(INF, 0, INF)
+		var off := Vector2(shown.x - ride_at.x, shown.z - ride_at.z).length()
+		check(off < 0.3, "over a raised piece the preview stands under the pointer (%.2f m off)" % off)
+	main.get_viewport().gui_cancel_drag()
+	await _drag_release(main, a)
+	check(_count(store, "floor_tom") == toms, "a cancelled drag adds nothing")
+	# On a drum riser the preview stands on the riser under the pointer.
+	store.set_setting("environment.riser.enabled", true)
+	await frames(main, 2)
+	await main.get_tree().physics_frame
+	var on_riser := (origin + cam.unproject_position(Vector3(1.0, 0.4, 0.9))).round()
+	a = await _start_drag(main, "floor_tom", "Floor tom")
+	if a == null:
+		return
+	await _drag_move(main, a + Vector2(30, 0), on_riser)
+	var shown_r: Vector3 = main.drag_preview.piece(0).global_position if main.drag_preview.piece_count() > 0 else Vector3(INF, 0, INF)
+	check(Vector2(shown_r.x - 1.0, shown_r.z - 0.9).length() < 0.02 and is_equal_approx(shown_r.y, 0.4), "on the riser the preview stands under the pointer (at %s)" % shown_r)
+	main.get_viewport().gui_cancel_drag()
+	await _drag_release(main, on_riser)
+	store.undo()
+	await frames(main, 1)
+	# The kit changes under the preview: the next look is fresh.
+	a = await _start_drag(main, "floor_tom", "Floor tom")
+	if a == null:
+		return
+	await _drag_move(main, a + Vector2(30, 0), clear)
+	check(not main.drag_preview.blocked, "pale again over the clear spot")
+	var p: Vector2 = main.floor_point(clear - origin)
+	store.add_items([{"ref": "r0", "type": "floor_tom", "params": {}, "placement": KitDoc.floor_placement(p.x, p.y)}], {}, false)
+	var again: Dictionary = main.preview_drop("floor_tom", clear - origin)
+	check(again.get("reason", "") != "" and main.drag_preview.blocked, "a kit change mid-drag shows a fresh preview")
+	store.undo()
+	# Esc cancels the drag.
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.physical_keycode = KEY_ESCAPE
+	esc.pressed = true
+	Input.parse_input_event(esc)
+	Input.flush_buffered_events()
+	await frames(main, 1)
+	check(not main.get_viewport().gui_is_dragging(), "Esc cancels the drag")
+	check(not main.drag_preview.visible, "the preview hides on Esc")
+	check(_count(store, "floor_tom") == toms, "a cancelled drag adds nothing")
+	await _drag_release(main, clear)
+	# Over a bass drum the preview snaps on and the drop asks which way.
+	var b := KitBuilder.new()
+	var kick := b.on_floor("kick_drum", 0, -50)
+	store.replace_doc(b.doc("Drop"))
+	main.select(PackedStringArray())
+	main.set_view("front", true)
+	await frames(main, 3)
+	await main.get_tree().physics_frame
+	await main.get_tree().physics_frame
+	var on_kick: Variant = _point_on(main, kick)
+	check(on_kick != null, "the bass drum can be pointed at")
+	a = await _start_drag(main, "rack_tom", "Rack tom")
+	if a != null and on_kick != null:
+		on_kick = (on_kick as Vector2).round()
+		await _drag_move(main, a + Vector2(30, 0), on_kick)
+		check(main.drag_preview.visible and not main.drag_preview.blocked, "a pale rack tom over the bass drum")
+		check(main.kit_view.highlighted("hover") == PackedStringArray([kick]), "the bass drum lights up")
+		await _drag_release(main, on_kick)
+		check(main.route_menu.visible, "dropping on the bass drum asks which way")
+		main.choose_route(1)
+		await frames(main, 1)
+		check(_count(store, "rack_tom") == 1 and _count(store, "hoop_clamp") == 1, "the rack tom went on a hoop clamp")
+		check(main.kit_view.highlighted("hover").is_empty(), "the highlight goes with the drag")
+	main.catalog.set_query("")
+	main.apply_starter("Rock 5-piece")
+	main.select(PackedStringArray())
+	await frames(main, 1)
 
 
 ## With the kick selected, adding a rack tom asks: shell mount or hoop clamp.
@@ -283,7 +462,7 @@ static func _warnings(main: Node) -> void:
 	check(main.status_bar.warnings.disabled, "no warnings: the button is idle")
 	var ride := ""
 	for it in store.doc["items"]:
-		if it["type"] == "cymbal" and it["params"]["kind"] == "ride":
+		if it["type"] == "ride_cymbal":
 			ride = it["id"]
 	var stand: String = KitDoc.find_item(store.doc, ride)["placement"]["parent"]
 	store.set_placement(stand, KitDoc.floor_placement(1.9, -0.2, 0.0))
@@ -442,6 +621,7 @@ static func _quality(main: Node) -> void:
 	for k in AppSettings.EFFECTS:
 		check(main.app_settings.get_value(k) == AppSettings.DEFAULTS[k], "effect switch back: " + k)
 	await _high_all_effects(main)
+	await _holes_see_through(main)
 	menu.choose(SettingsMenu.ID_NORMAL)
 	await frames(main, 2)
 	check(not Detail.high(), "back to Normal")
@@ -483,6 +663,128 @@ static func _high_all_effects(main: Node) -> void:
 	check(catcher.errors.is_empty(), "no engine errors in High detail with every effect on: " + "; ".join(catcher.errors))
 	for k in AppSettings.EFFECTS:
 		check(main.app_settings.get_value(k) == was.has(k), "effect switch restored after the all-effects check: " + k)
+
+
+## The new cymbal entries in the app: a Pang from its catalog entry comes on
+## a stand of its own, and a Ride dragged onto a clear spot of the floor lands
+## there on a boom stand.
+static func _new_cymbals(main: Node) -> void:
+	var store: KitStore = main.store
+	main.catalog.set_query("")
+	main.apply_starter("Rock 5-piece")
+	main.select(PackedStringArray())
+	main.set_view("front", true)
+	await frames(main, 3)
+	var pangs := _count(store, "pang_cymbal")
+	var entry: Button = main.catalog.entry_for("pang_cymbal")
+	check(entry != null, "catalog lists the Pang")
+	if entry != null:
+		entry.pressed.emit()
+		await frames(main, 1)
+	check(_count(store, "pang_cymbal") == pangs + 1, "Pang added from its catalog entry")
+	if main.selection.size() == 1:
+		var pang := KitDoc.find_item(store.doc, main.selection[0])
+		var holder := KitDoc.find_item(store.doc, pang["placement"].get("parent", "")) if pang.get("type", "") == "pang_cymbal" else {}
+		check(holder.get("type", "") == "boom_cymbal_stand", "the Pang came on a boom stand")
+	store.undo()
+	main.select(PackedStringArray())
+	await frames(main, 1)
+	check(_count(store, "pang_cymbal") == pangs, "one undo takes the Pang back")
+	# From the top, where nothing stands over the spot: over a stand the drop
+	# would clamp the Ride to it instead.
+	main.set_view("top", true)
+	await frames(main, 3)
+	await main.get_tree().physics_frame
+	var cam: Camera3D = main.camera_rig.camera()
+	var origin: Vector2 = main.view_container.get_global_rect().position
+	var clear := (origin + cam.unproject_position(Vector3(1.5, 0, 1.0))).round()
+	check(main.view_container.get_global_rect().has_point(clear), "the open spot is in the top view")
+	var rides := _count(store, "ride_cymbal")
+	var stands := _count(store, "boom_cymbal_stand")
+	var a: Variant = await _start_drag(main, "ride_cymbal", "Ride")
+	if a == null:
+		return
+	await _drag_move(main, a + Vector2(30, 0), clear)
+	check(main.drag_preview.visible and not main.drag_preview.blocked, "a pale Ride preview over a clear spot")
+	var want: Vector2 = main.floor_point(clear - origin)
+	await _drag_release(main, clear)
+	check(_count(store, "ride_cymbal") == rides + 1, "dragging a Ride onto the floor added it")
+	check(_count(store, "boom_cymbal_stand") == stands + 1, "the dragged Ride came on a boom stand")
+	if main.selection.size() == 1:
+		var ride := KitDoc.find_item(store.doc, main.selection[0])
+		var stand := KitDoc.find_item(store.doc, ride["placement"].get("parent", "")) if ride.get("type", "") == "ride_cymbal" else {}
+		var on_floor: bool = not stand.is_empty() and stand["placement"]["kind"] == "floor"
+		check(on_floor and Vector2(stand["placement"]["x"], stand["placement"]["z"]).distance_to(want) < 0.001, "the Ride's stand stands under the pointer")
+	store.undo()
+	await frames(main, 1)
+	check(_count(store, "ride_cymbal") == rides, "one undo takes the dragged Ride back")
+	main.catalog.set_query("")
+
+
+## In High detail a holed cymbal's holes are see-through in the app: seen from
+## the top, the pixel at a hole's centre is what was there before the cymbal,
+## and the pixel on its bow is not.
+static func _holes_see_through(main: Node) -> void:
+	var store: KitStore = main.store
+	var view: KitView = main.kit_view
+	check(Detail.high(), "High detail for the see-through check")
+	main.select(PackedStringArray())
+	main.set_view("top", true)
+	await frames(main, 2)
+	var at := Vector2(-1.3, 0.9)
+	var plan := PlanAdd.plan(store.doc, "crash_cymbal", "", at)
+	var specs: Array = plan.get("specs", [])
+	for spec in specs:
+		if spec["type"] == "crash_cymbal":
+			spec["params"] = {"size": 18, "holes": "o_zone"}
+	check(specs.size() == 2 and store.try_add(specs)["reason"] == "", "room for a holed crash at a clear spot")
+	var ids := store.add_items(specs)
+	main.select(PackedStringArray())
+	await frames(main, 3)
+	var crash := ""
+	for id in ids:
+		if KitDoc.find_item(store.doc, id)["type"] == "crash_cymbal":
+			crash = id
+	var node := view.node_for(crash) if crash != "" else null
+	check(node != null, "the holed crash is in the view")
+	if node == null:
+		return
+	# The hole farthest from the stand: nothing of the stand is under it.
+	var p: Dictionary = KitDoc.find_item(store.doc, crash)["params"]
+	var prof := CymbalMesh.profile(Cymbal.mesh_kind("crash_cymbal", p), p["size"], p["weight"])
+	var base := Vector3(at.x, 0, at.y)
+	var hole := Vector3.ZERO
+	var far := -1.0
+	for h in CymbalHoles.layout("o_zone", p["size"]):
+		var w := node.global_transform * Vector3(h.x, CymbalMesh.surface_y(prof, Vector2(h.x, h.y).length()), h.y)
+		if Vector2(w.x - base.x, w.z - base.z).length() > far:
+			far = Vector2(w.x - base.x, w.z - base.z).length()
+			hole = w
+	# A point on the bow beside it, half-way to the next hole.
+	var lh := node.global_transform.affine_inverse() * hole
+	var turn := Basis(Vector3.UP, PI / CymbalHoles.layout("o_zone", p["size"]).size())
+	var lb := turn * Vector3(lh.x, 0, lh.z)
+	var bow := node.global_transform * Vector3(lb.x, CymbalMesh.surface_y(prof, Vector2(lb.x, lb.z).length()), lb.z)
+	var cam: Camera3D = main.camera_rig.camera()
+	var hp := cam.unproject_position(hole).round()
+	var bp := cam.unproject_position(bow).round()
+	var rect := Rect2(Vector2.ZERO, Vector2(main.viewport.size))
+	check(rect.has_point(hp) and rect.has_point(bp), "the holed crash is in the top view (%s, %s)" % [hp, bp])
+	if not (rect.has_point(hp) and rect.has_point(bp)):
+		store.undo()
+		return
+	var with_it: Image = await main.capture_view(1)
+	store.undo()
+	await frames(main, 2)
+	var without: Image = await main.capture_view(1)
+	var h0 := with_it.get_pixelv(Vector2i(hp))
+	var h1 := without.get_pixelv(Vector2i(hp))
+	var b0 := with_it.get_pixelv(Vector2i(bp))
+	var b1 := without.get_pixelv(Vector2i(bp))
+	var dh := maxf(absf(h0.r - h1.r), maxf(absf(h0.g - h1.g), absf(h0.b - h1.b)))
+	var db := maxf(absf(b0.r - b1.r), maxf(absf(b0.g - b1.g), absf(b0.b - b1.b)))
+	check(dh < 0.08, "you can see through a hole in High (%.3f)" % dh)
+	check(db > 0.15, "the bow hides what's behind it (%.3f)" % db)
 
 
 ## Average brightness of an image, sampled every 16 pixels.

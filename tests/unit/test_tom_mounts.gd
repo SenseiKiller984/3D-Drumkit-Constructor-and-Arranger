@@ -97,7 +97,7 @@ func test_other_selections_have_a_single_way() -> void:
 	var stand := b.on_floor("boom_cymbal_stand", 50, -60)
 	var d := b.doc("x")
 	assert_true(PlanAdd.routes(d, "rack_tom", rack).size() <= 1)
-	assert_true(PlanAdd.routes(d, "cymbal", stand).size() <= 1)
+	assert_true(PlanAdd.routes(d, "crash_cymbal", stand).size() <= 1)
 	assert_true(PlanAdd.routes(d, "rack_tom", "").size() <= 1)
 
 

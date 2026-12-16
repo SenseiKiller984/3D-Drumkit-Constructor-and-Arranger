@@ -120,13 +120,21 @@ static func threaded(finish: String) -> StandardMaterial3D:
 	return m
 
 
-static func cymbal(finish: String) -> StandardMaterial3D:
-	var key := "cymbal:" + finish
+static func cymbal(finish: String, lathed := true) -> StandardMaterial3D:
+	var key := "cymbal:" + finish + ("" if lathed else ":unlathed")
 	if _cache.has(key):
 		return _cache[key]
 	var v: Array = CYMBALS.get(finish, CYMBALS["traditional"])
 	var m := _new(key, v[0], v[1])
 	m.metallic = 1.0
+	if not lathed:
+		# Hammered only, as the raw finish is, without its brushed shine.
+		_normal(m, "hammer_normal", CYMBALS["raw"][3])
+		if v[5]:
+			m.roughness_texture = SurfaceMaps.get_map("patina_roughness")
+			m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+		_put(key, m)
+		return m
 	_normal(m, v[2], v[3])
 	# The lathe tangent runs around the cymbal: a negative anisotropy stretches
 	# the shine across the grooves, from bell to edge.

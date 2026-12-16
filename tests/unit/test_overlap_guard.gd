@@ -81,11 +81,11 @@ func test_a_size_change_stops_where_the_pieces_meet() -> void:
 func test_a_choice_that_would_overlap_is_refused() -> void:
 	var s := _store([_item("stand", "straight_cymbal_stand", {"height": 70.0, "tilt": 0.0}, KitDoc.floor_placement(0.3, 0.3)),
 		_item("tom", "floor_tom", {"batter_height": 75.0}, KitDoc.floor_placement(0, 0)),
-		_item("cym", "cymbal", {"kind": "splash", "size": 8.0}, KitDoc.mount_placement("stand", "top"))])
-	assert_eq(_overlaps(s), [], "setup: a splash clears the tom")
+		_item("cym", "ride_cymbal", {"kind": "flat", "size": 16.0}, KitDoc.mount_placement("stand", "top"))])
+	assert_eq(_overlaps(s), [], "setup: a small flat ride clears the tom")
 	var notes := _notes(s)
-	s.update_params("cym", {"kind": "ride", "size": 22.0})
-	assert_eq(KitDoc.find_item(s.doc, "cym")["params"]["kind"], "splash")
+	s.update_params("cym", {"kind": "mega_bell", "size": 22.0})
+	assert_eq(KitDoc.find_item(s.doc, "cym")["params"]["kind"], "flat")
 	assert_true(notes.size() == 1 and notes[0].contains("would go through"), str(notes))
 
 
@@ -115,7 +115,7 @@ func test_mounting_into_a_piece_is_refused() -> void:
 	var s := _store([_item("tom", "floor_tom", {"batter_height": 75.0}, KitDoc.floor_placement(0, 0)), _item("stand", "straight_cymbal_stand", {"height": 70.0, "tilt": 0.0}, KitDoc.floor_placement(0.3, 0.3))])
 	assert_eq(_overlaps(s), [], "setup: apart")
 	var notes := _notes(s)
-	var ids := s.add_items([{"ref": "r0", "type": "cymbal", "params": {"kind": "ride", "size": 22.0}, "placement": KitDoc.mount_placement("stand", "top")}])
+	var ids := s.add_items([{"ref": "r0", "type": "ride_cymbal", "params": {"size": 22.0}, "placement": KitDoc.mount_placement("stand", "top")}])
 	assert_eq(ids.size(), 0, "a 22 in ride at tom height runs into the tom")
 	assert_true(notes.size() == 1 and notes[0].contains("would go through"), str(notes))
 
@@ -124,7 +124,7 @@ func test_moving_onto_a_mount_inside_a_piece_is_refused() -> void:
 	var s := _store([_item("tom", "floor_tom", {"batter_height": 75.0}, KitDoc.floor_placement(0, 0)),
 		_item("low", "straight_cymbal_stand", {"height": 70.0, "tilt": 0.0}, KitDoc.floor_placement(0.3, 0.3)),
 		_item("high", "straight_cymbal_stand", {"height": 150.0, "tilt": 0.0}, KitDoc.floor_placement(-1.0, 0.0)),
-		_item("ride", "cymbal", {"kind": "ride", "size": 22.0}, KitDoc.mount_placement("high", "top"))])
+		_item("ride", "ride_cymbal", {"size": 22.0}, KitDoc.mount_placement("high", "top"))])
 	assert_eq(_overlaps(s), [], "setup: apart")
 	var reason := s.set_placement("ride", KitDoc.mount_placement("low", "top"))
 	assert_true(reason.contains("would go through"), reason)

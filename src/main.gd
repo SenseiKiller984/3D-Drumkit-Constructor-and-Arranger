@@ -14,6 +14,9 @@ const APP_NAME := "Drumkit Constructor & Arranger"
 const MIN_WINDOW := Vector2i(1280, 720)
 const TOAST_SECONDS := 3.5
 const WARNING_DELAY := 0.15
+## How far round the pointer (px) a piece must reach for a drop to stand
+## under it rather than on the floor beyond it.
+const DROP_SOLID_PX := 6.0
 
 var store: KitStore
 ## Settings ▸ Quality, remembered on this computer.
@@ -32,6 +35,8 @@ var status_bar: StatusBar
 var file_actions: FileActions
 var autosave: Autosave
 var interaction: Interaction
+## The see-through copy of what a catalog drag would drop.
+var drag_preview: DragPreview
 var measure_tool: MeasureTool
 var dimension_lines: DimensionLines
 var parts_dialog: PartsListDialog
@@ -49,6 +54,9 @@ var last_toast := ""
 var route_menu: PopupMenu
 var _route_choices: Array = []
 var _route_add := {}
+## What the preview last showed: its inputs (type, piece, floor point) and result.
+var _drag_key := ""
+var _drag_result := {}
 var _toast: PanelContainer
 ## The kit's planning warnings, recomputed 150 ms after the last change.
 var warnings: Array = []
@@ -72,6 +80,8 @@ func _ready() -> void:
 		store.doc["drummer"]["show_reach"] = args.has("reach")
 	store.changed.connect(_on_store_changed)
 	store.notice.connect(show_toast)
+	# A kit change mid-drag: the next pointer move shows a fresh preview.
+	store.changed.connect(func(_r: String) -> void: _drag_key = "")
 	# A refused edit leaves the kit as it was: put the fields back too.
 	store.notice.connect(func(_t: String) -> void: properties.refresh.call_deferred())
 	apply_effects()
@@ -263,6 +273,8 @@ func _build_view(area: Control) -> void:
 	view_container.set_anchors_preset(Control.PRESET_FULL_RECT)
 	view_container.mouse_filter = Control.MOUSE_FILTER_STOP
 	view_container.set_drag_forwarding(Callable(), _can_drop, _drop)
+	# Drops land on the container itself, not on the 3D scene inside it.
+	view_container.mouse_target = true
 	area.add_child(view_container)
 	viewport = SubViewport.new()
 	viewport.name = "Viewport"
@@ -282,6 +294,8 @@ func _build_view(area: Control) -> void:
 	camera_rig.camera().current = true
 	measure_tool = MeasureTool.new()
 	viewport.add_child(measure_tool)
+	drag_preview = DragPreview.new()
+	viewport.add_child(drag_preview)
 	dimension_lines = DimensionLines.new()
 	dimension_lines.visible = false
 	viewport.add_child(dimension_lines)
@@ -396,6 +410,21 @@ func refresh_warnings() -> void:
 func _process(_delta: float) -> void:
 	if dimension_lines != null:
 		dimension_lines.visible = camera_rig.ortho
+	if drag_preview != null and drag_preview.visible and (not get_viewport().gui_is_dragging() or not view_container.get_global_rect().has_point(get_global_mouse_position())):
+		end_drag_preview()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_DRAG_END:
+		end_drag_preview()
+
+
+## Esc cancels a drag from the catalog (Godot doesn't on its own).
+func _input(event: InputEvent) -> void:
+	var k := event as InputEventKey
+	if k != null and k.pressed and k.keycode == KEY_ESCAPE and get_viewport().gui_is_dragging():
+		get_viewport().gui_cancel_drag()
+		get_viewport().set_input_as_handled()
 
 
 func open_parts_list() -> void:
@@ -453,7 +482,8 @@ func _on_selection_changed(ids: PackedStringArray) -> void:
 ## Adds a part from the catalog at a floor point, onto the selected piece if
 ## it fits there, moved aside to the nearest clear spot when something is in
 ## the way. When it can go on in more than one way and no `route` is given, a
-## menu asks first. A refusal shows as a toast.
+## menu asks first. A refusal shows as a toast. A part dragged into the view
+## goes through drop_part() instead.
 func add_part(type_id: String, at: Vector2, route: String = "") -> void:
 	var sel := selection[0] if selection.size() == 1 else ""
 	if route == "":
@@ -470,10 +500,13 @@ func add_part(type_id: String, at: Vector2, route: String = "") -> void:
 		select(PackedStringArray([ids[ids.size() - 1]]))
 
 
-func _ask_route(type_id: String, at: Vector2, choices: Array) -> void:
+## `target` is set for a drop: the piece it was dropped on ("" for the floor).
+func _ask_route(type_id: String, at: Vector2, choices: Array, target: Variant = null) -> void:
 	var t := PartRegistry.get_type(type_id)
 	_route_choices = choices
 	_route_add = {"type": type_id, "at": at}
+	if target != null:
+		_route_add["target"] = target
 	route_menu.clear()
 	route_menu.add_separator("Where should the %s go?" % (t.name.to_lower() if t != null else "piece"))
 	for i in choices.size():
@@ -490,7 +523,10 @@ func choose_route(index: int) -> void:
 		return
 	var add := _route_add
 	_route_add = {}
-	add_part(add["type"], add["at"], _route_choices[index]["id"])
+	if add.has("target"):
+		_drop_planned(add["type"], add["target"], add["at"], _route_choices[index]["id"])
+	else:
+		add_part(add["type"], add["at"], _route_choices[index]["id"])
 
 
 ## Loads a starter kit, asking first when the current kit has pieces.
@@ -560,12 +596,10 @@ func set_view(preset: String, instant: bool = false) -> void:
 	camera_rig.apply_preset(preset, box, drummer_eye(), instant)
 
 
-## Where a point of the 3D view meets the floor (or stage deck), as (x, z).
+## Where a point of the 3D view meets the floor, stage deck or riser, as (x, z).
 func floor_point(screen: Vector2) -> Vector2:
 	var cam := camera_rig.camera()
-	var env: Dictionary = store.doc["environment"]
-	var y := float(env["stage"]["height"]) if env["mode"] == "stage" else 0.0
-	var hit: Variant = Plane(Vector3.UP, y).intersects_ray(cam.project_ray_origin(screen), cam.project_ray_normal(screen))
+	var hit: Variant = KitWorld.ray_surface_point(store.doc["environment"], cam.project_ray_origin(screen), cam.project_ray_normal(screen))
 	if hit == null:
 		return Vector2(camera_rig.target.x, camera_rig.target.z)
 	return Vector2((hit as Vector3).x, (hit as Vector3).z)
@@ -575,16 +609,89 @@ func view_centre_on_floor() -> Vector2:
 	return floor_point(Vector2(viewport.size) / 2.0)
 
 
-func _can_drop(_at: Vector2, data: Variant) -> bool:
-	return data is Dictionary and data.get("kind", "") == CatalogPanel.DRAG_KIND
+## Over the view a catalog drag shows its preview. Red spots still accept
+## the drop, so the drop can say why it's refused.
+func _can_drop(at: Vector2, data: Variant) -> bool:
+	if not (data is Dictionary and data.get("kind", "") == CatalogPanel.DRAG_KIND):
+		return false
+	preview_drop(data["type"], at)
+	return true
 
 
-## Dropped on a piece, the part goes onto that piece if it can.
 func _drop(at: Vector2, data: Variant) -> void:
-	var target := interaction.item_at(at)
-	if target != "":
-		select(PackedStringArray([target]))
-	add_part(data["type"], floor_point(at))
+	end_drag_preview()
+	drop_part(data["type"], at)
+
+
+## Shows what dropping `type_id` at view point `at` would add, and lights up
+## the piece it would go onto. Returns the DropPlan.compute result.
+func preview_drop(type_id: String, at: Vector2) -> Dictionary:
+	var spot := drop_spot(at)
+	var target: String = spot["target"]
+	var p: Vector2 = spot["point"]
+	var key := "%s|%s|%.4f|%.4f" % [type_id, target, p.x, p.y]
+	if key != _drag_key:
+		_drag_key = key
+		_drag_result = DropPlan.compute(store, type_id, target, p)
+		drag_preview.show_result(_drag_result)
+		var on: String = _drag_result.get("target", "")
+		kit_view.set_highlight(PackedStringArray([on]) if on != "" else PackedStringArray(), "hover")
+	return _drag_result
+
+
+## The piece under view point `at` ("" for none) and the floor point (x, z)
+## a part dropped there stands at. Over a piece that fills the area around
+## the pointer (a drum, a cymbal) that is straight below where the pointer
+## meets it, not out on the floor far behind it. Through a thin tube or leg,
+## or over nothing, it is where the pointer meets the floor, deck or riser.
+func drop_spot(at: Vector2) -> Dictionary:
+	var hit := interaction.pick(at, Interaction.ITEM_MASK)
+	if hit.is_empty():
+		return {"target": "", "point": floor_point(at)}
+	var id := kit_view.item_id_from(hit.get("collider"))
+	for d in [Vector2(DROP_SOLID_PX, 0), Vector2(-DROP_SOLID_PX, 0), Vector2(0, DROP_SOLID_PX), Vector2(0, -DROP_SOLID_PX)]:
+		if interaction.item_at(at + d) != id:
+			return {"target": id, "point": floor_point(at)}
+	var p: Vector3 = hit["position"]
+	return {"target": id, "point": Vector2(p.x, p.z)}
+
+
+func end_drag_preview() -> void:
+	_drag_key = ""
+	_drag_result = {}
+	if drag_preview != null and drag_preview.visible:
+		drag_preview.hide_preview()
+		kit_view.set_highlight(PackedStringArray(), "hover")
+
+
+## Adds a dragged part exactly where its preview showed it: onto the piece
+## under view point `at` if it can go there, else on the floor under it. A
+## drop is never moved aside: one into something is refused with a toast.
+## When it can go onto a bass drum two clear ways and no `route` is given, a
+## menu asks first; with one clear way it takes that one.
+func drop_part(type_id: String, at: Vector2, route: String = "") -> void:
+	var spot := drop_spot(at)
+	var target: String = spot["target"]
+	var p: Vector2 = spot["point"]
+	if route == "":
+		# Only the ways that are clear: the preview showed one of them.
+		var choices := DropPlan.clear_routes(store, type_id, target, p)
+		if choices.size() > 1:
+			_ask_route(type_id, p, choices, target)
+			return
+		if choices.size() == 1:
+			route = choices[0]["id"]
+	_drop_planned(type_id, target, p, route)
+
+
+func _drop_planned(type_id: String, target: String, p: Vector2, route: String) -> void:
+	var r := DropPlan.compute(store, type_id, target, p, route)
+	if r["error"] != "":
+		show_toast(r["error"])
+		return
+	var ids := store.add_items(r["specs"], r["updates"], false)
+	if ids.size() > 0:
+		select(PackedStringArray([ids[ids.size() - 1]]))
 
 
 func _screenshot(path: String) -> void:

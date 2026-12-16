@@ -269,31 +269,39 @@ func _apply_overlay(id: String) -> void:
 	for k in KINDS:
 		if (_highlight[k] as PackedStringArray).has(id):
 			key += k + ";"
-	var mat: Material = _overlay(key)
-	_set_overlay(n, mat)
+	_set_overlay(n, key)
 
 
-func _set_overlay(n: Node, mat: Material) -> void:
+func _set_overlay(n: Node, key: String) -> void:
 	if n is MeshInstance3D:
-		(n as MeshInstance3D).material_overlay = mat
+		var mi := n as MeshInstance3D
+		var holed := mi.material_override as ShaderMaterial
+		if holed != null and not holed.get_meta("cymbal_holes", false):
+			holed = null
+		mi.material_overlay = _overlay(key, holed)
 	for c in n.get_children():
-		_set_overlay(c, mat)
+		_set_overlay(c, key)
 
 
-## A chained overlay for a combination of highlight kinds, cached by key.
-func _overlay(key: String) -> Material:
+## A chained overlay for a combination of highlight kinds, cached by key. On a
+## cymbal surface with holes (`holed`), the tints and the outline keep its
+## holes see-through.
+func _overlay(key: String, holed: ShaderMaterial = null) -> Material:
 	if key == "":
 		return null
-	if _overlay_cache.has(key):
-		return _overlay_cache[key]
+	var cache_key := key if holed == null else "%s|%d" % [key, holed.get_instance_id()]
+	if _overlay_cache.has(cache_key):
+		return _overlay_cache[cache_key]
+	var tint := func(c: Color) -> Material: return Highlights.tint(c) if holed == null else CymbalHoles.tint(c, holed)
 	var chain: Array[Material] = []
 	if key.contains("warning;"):
-		chain.append(Highlights.tint(Color(1.0, 0.12, 0.08, 0.38)))
+		chain.append(tint.call(Color(1.0, 0.12, 0.08, 0.38)))
 	if key.contains("hover;"):
-		chain.append(Highlights.tint(Color(1.0, 0.85, 0.55, 0.16)))
+		chain.append(tint.call(Color(1.0, 0.85, 0.55, 0.16)))
 	if key.contains("selected;"):
-		chain.append(Highlights.outline(Color(1.0, 0.62, 0.16), 0.004))
+		var orange := Color(1.0, 0.62, 0.16)
+		chain.append(Highlights.outline(orange, 0.004) if holed == null else CymbalHoles.outline(orange, 0.004, holed))
 	for i in range(chain.size() - 1):
 		chain[i].next_pass = chain[i + 1]
-	_overlay_cache[key] = chain[0]
+	_overlay_cache[cache_key] = chain[0]
 	return chain[0]

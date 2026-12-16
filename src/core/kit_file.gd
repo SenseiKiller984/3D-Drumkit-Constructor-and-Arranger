@@ -2,7 +2,10 @@ class_name KitFile
 ## Reads and writes *.drumkit.json files, repairing what it can.
 
 const EXTENSION := ".drumkit.json"
-const MIGRATIONS := {}  # version -> Callable(doc) -> doc, upgrading to version + 1
+## version -> Callable(raw doc) -> raw doc, upgrading to version + 1.
+static var MIGRATIONS := {1: _cymbals_by_type}
+## Marks a raw item a migration rewrote from the single "Cymbal" (never saved).
+const _FROM_CYMBAL := "_from_cymbal"
 
 
 ## Decimal places a kit file keeps (a nanometre, a billionth of a degree).
@@ -62,6 +65,7 @@ static func parse(text: String) -> Dictionary:
 	var items: Array = []
 	var unknown: Array[String] = []
 	var seen_ids := {}
+	var resized := 0
 	var raw_items: Variant = raw.get("items", [])
 	for r in (raw_items if typeof(raw_items) == TYPE_ARRAY else []):
 		if typeof(r) != TYPE_DICTIONARY:
@@ -76,13 +80,18 @@ static func parse(text: String) -> Dictionary:
 			id = KitDoc.new_id()
 		seen_ids[id] = true
 		var params: Dictionary = r["params"] if typeof(r.get("params")) == TYPE_DICTIONARY else {}
+		var clean := ParamDef.sanitize(t.params, params, doc["free_mode"])
+		if r.get(_FROM_CYMBAL, false) and params.has("size") and clean["size"] != params["size"]:
+			resized += 1
 		items.append({
 			"id": id,
 			"type": type_id,
-			"params": ParamDef.sanitize(t.params, params, doc["free_mode"]),
+			"params": clean,
 			"placement": _clean_placement(r.get("placement")),
 			"locked": r.get("locked", false) if typeof(r.get("locked")) == TYPE_BOOL else false,
 		})
+	if resized > 0:
+		notes.append("Adjusted 1 cymbal size to fit its new catalog entry." if resized == 1 else "Adjusted %d cymbal sizes to fit their new catalog entries." % resized)
 	if unknown.size() > 0:
 		var names := ", ".join(unknown.map(func(n): return "'%s'" % n))
 		notes.append("Skipped %d unknown part%s: %s." % [unknown.size(), "" if unknown.size() == 1 else "s", names])
@@ -92,6 +101,32 @@ static func parse(text: String) -> Dictionary:
 	if removed > 0:
 		notes.append("Removed 1 piece whose mount was missing." if removed == 1 else "Removed %d pieces whose mount was missing." % removed)
 	return {"doc": doc, "notes": notes}
+
+
+## Version 1 to 2: the single "Cymbal" becomes the entry for its Type, with
+## its size, weight, finish, rivets and upside down kept; holes switched on
+## become O-Zone holes. An unknown or missing Type opens as a crash.
+static func _cymbals_by_type(raw: Dictionary) -> Dictionary:
+	var items: Variant = raw.get("items", [])
+	if typeof(items) != TYPE_ARRAY:
+		return raw
+	for r in items:
+		if typeof(r) != TYPE_DICTIONARY or r.get("type") != "cymbal":
+			continue
+		var old: Dictionary = r["params"] if typeof(r.get("params")) == TYPE_DICTIONARY else {}
+		var kind: Variant = old.get("kind", "crash")
+		var to: Array = Cymbal.from_kind(kind if typeof(kind) == TYPE_STRING else "crash")
+		var params: Dictionary = (to[1] as Dictionary).duplicate()
+		for k in ["size", "weight", "finish"]:
+			if old.has(k):
+				params[k] = old[k]
+		params["holes"] = "o_zone" if old.get("holes", false) is bool and old.get("holes", false) else "none"
+		for k in ["rivets", "inverted"]:
+			params[k] = old.get(k, false) if old.get(k, false) is bool else false
+		r["type"] = to[0]
+		r["params"] = params
+		r[_FROM_CYMBAL] = true
+	return raw
 
 
 static func save(path: String, doc: Dictionary) -> Error:

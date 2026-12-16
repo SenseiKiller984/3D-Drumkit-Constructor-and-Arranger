@@ -38,11 +38,11 @@ static func _rock() -> Dictionary:
 	b.on(holder, "post_right", "rack_tom", {"diameter": 12.0, "depth": 9.0}, 0.5, 25)
 	b.on_floor("floor_tom", 50, 5)
 	var crash_l := b.on_floor("boom_cymbal_stand", -70, -55, 0, {"height": 110.0, "boom_direction": -120.0, "tilt_direction": 147.0})
-	b.on(crash_l, "top", "cymbal", {"kind": "crash", "size": 16.0})
+	_cymbal(b, crash_l, "crash", {"size": 16.0})
 	var crash_r := b.on_floor("boom_cymbal_stand", 45, -95, 0, {"height": 115.0, "boom_direction": 130.0, "tilt_direction": -138.0})
-	b.on(crash_r, "top", "cymbal", {"kind": "crash", "size": 18.0})
+	_cymbal(b, crash_r, "crash", {"size": 18.0})
 	var ride := b.on_floor("boom_cymbal_stand", 85, -45, 0, {"height": 100.0, "boom_angle": 75.0, "boom_direction": 90.0, "tilt": 10.0, "tilt_direction": -117.0})
-	b.on(ride, "top", "cymbal", {"kind": "ride", "size": 20.0, "weight": "heavy"})
+	_cymbal(b, ride, "ride", {"size": 20.0, "weight": "heavy"})
 	return b.doc("Rock 5-piece")
 
 
@@ -50,6 +50,12 @@ static func _rock() -> Dictionary:
 ## does (clamp, then an arm if needed), facing `facing` (zero = the drummer).
 ## `params` go to the piece, `arm` to its arm, `clamp` to the clamp. Returns
 ## the ids, clamp first and the piece last.
+## A single cymbal of the old entry's `kind` on `parent`'s top post.
+static func _cymbal(b: KitBuilder, parent: String, kind: String, params: Dictionary) -> String:
+	var c := Cymbal.from_kind(kind, params)
+	return b.on(parent, "top", c[0], c[1])
+
+
 static func _clamped(b: KitBuilder, parent: String, socket: String, along: float, type_id: String, params: Dictionary = {}, arm: Dictionary = {}, clamp: Dictionary = {}, facing: Vector3 = Vector3.ZERO) -> PackedStringArray:
 	var specs := PlanAdd.clamp_chain(b.doc(""), type_id, parent, socket, along, facing)
 	var ids := {}
@@ -89,9 +95,9 @@ static func _jazz() -> Dictionary:
 	b.on(arm, "post", "rack_tom", wood.merged({"diameter": 12.0, "depth": 8.0}))
 	b.on_floor("floor_tom", 46, 2, 0, wood.merged({"diameter": 14.0, "depth": 14.0, "batter_height": 54.0}))
 	var ride := b.on_floor("straight_cymbal_stand", 70, -38, 0, {"height": 96.0, "tilt": 12.0, "tilt_direction": _facing(70, -38)})
-	b.on(ride, "top", "cymbal", {"kind": "ride", "size": 20.0, "weight": "thin", "finish": "dark"})
+	_cymbal(b, ride, "ride", {"size": 20.0, "weight": "thin", "finish": "dark"})
 	var crash := b.on_floor("straight_cymbal_stand", -52, -60, 0, {"height": 106.0, "tilt": 15.0, "tilt_direction": _facing(-52, -60)})
-	b.on(crash, "top", "cymbal", {"kind": "crash_ride", "size": 18.0, "weight": "thin", "finish": "dark"})
+	_cymbal(b, crash, "crash_ride", {"size": 18.0, "weight": "thin", "finish": "dark"})
 	return b.doc("Jazz 4-piece")
 
 
@@ -115,15 +121,16 @@ static func _fusion() -> Dictionary:
 	var tom_stand := b.on_floor("tom_stand", 76, -60, 0, {"height": 66.0, "direction": 90.0})
 	b.on(tom_stand, "post", "rack_tom", white.merged({"diameter": 12.0, "depth": 9.0}))
 	b.on_floor("floor_tom", 56, 12, 0, white.merged({"diameter": 14.0, "depth": 14.0, "batter_height": 54.0}))
-	_clamped(b, hh, "tube", 0.8, "cymbal", {"kind": "splash", "size": 10.0}, {"length": 40.0, "angle": 50.0}, {}, Vector3(1, 0, -0.5))
+	var splash := Cymbal.from_kind("splash", {"size": 10.0})
+	_clamped(b, hh, "tube", 0.8, splash[0], splash[1], {"length": 40.0, "angle": 50.0}, {}, Vector3(1, 0, -0.5))
 	var stack_stand := b.on_floor("boom_cymbal_stand", -100, -12, 0, {"height": 122.0, "boom_direction": -90.0})
 	b.on(stack_stand, "top", "cymbal_stack", {"top_kind": "china", "top_size": 12.0, "bottom_kind": "crash", "bottom_size": 16.0})
 	var crash_l := b.on_floor("boom_cymbal_stand", -55, -82, 0, {"height": 120.0, "boom_direction": -150.0, "tilt_direction": 147.0})
-	b.on(crash_l, "top", "cymbal", {"kind": "crash", "size": 16.0, "weight": "thin"})
+	_cymbal(b, crash_l, "crash", {"size": 16.0, "weight": "thin"})
 	var crash_r := b.on_floor("boom_cymbal_stand", 40, -82, 0, {"height": 118.0, "boom_direction": 130.0, "tilt_direction": -150.0})
-	b.on(crash_r, "top", "cymbal", {"kind": "crash", "size": 18.0, "weight": "thin"})
+	_cymbal(b, crash_r, "crash", {"size": 18.0, "weight": "thin"})
 	var ride := b.on_floor("boom_cymbal_stand", 108, -32, 0, {"height": 100.0, "boom_angle": 70.0, "boom_direction": 125.0, "tilt": 10.0, "tilt_direction": _facing(76, -6)})
-	b.on(ride, "top", "cymbal", {"kind": "ride", "size": 20.0})
+	_cymbal(b, ride, "ride", {"size": 20.0})
 	_clamped(b, ride, "tube", 0.75, "hihat_cymbals", {"size": 13.0, "gap": 0.0}, {"length": 30.0}, {}, Vector3(-0.3, 0, 1))
 	return b.doc("Fusion")
 
@@ -163,7 +170,8 @@ static func _metal() -> Dictionary:
 		["wing_right", 0.27, "crash", 19.0, 60.0, 35.0, Vector3(-0.99, 0, 0.11)],
 		["wing_right", 0.685, "ride", 22.0, 60.0, 30.0, Vector3(-0.97, 0, 0.25)],
 	]:
-		_clamped(b, rack, c[0], c[1], "cymbal", {"kind": c[2], "size": c[3], "finish": "brilliant"}, hw.merged({"length": c[4], "angle": c[5]}), hw, c[6])
+		var cym := Cymbal.from_kind(c[2], {"size": c[3], "finish": "brilliant"})
+		_clamped(b, rack, c[0], c[1], cym[0], cym[1], hw.merged({"length": c[4], "angle": c[5]}), hw, c[6])
 	var gong_stand := b.on_floor("gong_stand", 115, 55, -60, hw.merged({"frame_width": 100.0, "frame_height": 150.0}))
 	b.on(gong_stand, "hang", "gong", {"size": 28.0})
 	return b.doc("Metal double-kick")
@@ -193,9 +201,9 @@ static func _hybrid() -> Dictionary:
 	_clamped(b, hh, "tube", 0.4, "drum_module", {}, {"height": 10.0, "reach": 20.0}, {}, Vector3(1, 0, 0.6))
 	# Turned so no leg lands on the trigger pad; the boom points as before.
 	var crash := b.on_floor("boom_cymbal_stand", -70, -55, 40, {"height": 110.0, "boom_direction": -160.0, "tilt_direction": 147.0})
-	b.on(crash, "top", "cymbal", {"kind": "crash", "size": 16.0})
+	_cymbal(b, crash, "crash", {"size": 16.0})
 	var pad := b.on_floor("boom_cymbal_stand", 45, -95, 0, {"height": 115.0, "boom_direction": 130.0, "tilt_direction": -138.0})
 	b.on(pad, "top", "cymbal_pad", {"size": 16.0})
 	var ride := b.on_floor("boom_cymbal_stand", 85, -45, 0, {"height": 100.0, "boom_angle": 75.0, "boom_direction": 90.0, "tilt": 10.0, "tilt_direction": -117.0})
-	b.on(ride, "top", "cymbal", {"kind": "ride", "size": 20.0})
+	_cymbal(b, ride, "ride", {"size": 20.0})
 	return b.doc("Hybrid")

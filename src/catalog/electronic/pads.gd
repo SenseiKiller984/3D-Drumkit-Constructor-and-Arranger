@@ -1,13 +1,15 @@
 class_name ElectronicPad
 extends PartType
 ## Electronic kit parts, one class with a per-type config: mesh pad, cymbal
-## pad, kick trigger pad, multi-pad and drum module. Pads and the module sit on
+## pad, ride pad, hi-hat pad, kick trigger pad, multi-pad and drum module. Pads and the module sit on
 ## a centre receiver: their underside is RECEIVER_LIFT above the mount point,
 ## so an arm's rod (or a basket's hub) comes up into it from below.
 
 const CONFIGS := {
 	"mesh_pad": {"name": "Mesh pad", "sub": "Pads", "description": "Mesh-headed drum pad, 6–14 in, on a tom post or in a snare basket.", "mounts": [Socket.TOM_POST, Socket.SNARE_BASKET], "holder": "tom_stand"},
 	"cymbal_pad": {"name": "Cymbal pad", "sub": "Pads", "description": "Rubber cymbal pad, 12–18 in, with an optional choke strip.", "mounts": [Socket.CYMBAL_POST], "holder": "boom_cymbal_stand"},
+	"ride_pad": {"name": "Ride pad", "sub": "Pads", "description": "Rubber ride cymbal pad, 13–20 in, with a raised bell zone and an edge zone.", "mounts": [Socket.CYMBAL_POST], "holder": "boom_cymbal_stand"},
+	"hihat_pad": {"name": "Hi-hat pad", "sub": "Pads", "description": "Electronic hi-hat, 12–14 in: a rubber top pad on the clutch over a motion sensor on the stand's seat.", "mounts": [Socket.HIHAT], "holder": "hihat_stand"},
 	"kick_trigger_pad": {"name": "Kick trigger pad", "sub": "Pads", "description": "Upright pad a bass drum pedal clamps to.", "mounts": ["floor"], "holder": ""},
 	"multi_pad": {"name": "Multi-pad", "sub": "Pads", "description": "Sample pad with a grid of pads, in a snare basket or on a tom post.", "mounts": [Socket.SNARE_BASKET, Socket.TOM_POST], "holder": "snare_stand"},
 	"drum_module": {"name": "Drum module", "sub": "Modules", "description": "Electronic drum sound module on a holder plate.", "mounts": [Socket.TOM_POST], "holder": "tom_stand"},
@@ -16,6 +18,15 @@ const RECEIVER_LIFT := 0.05
 const MESH_PAD_DEPTH := 0.07
 const SLAB := 0.055
 const MODULE_TILT := 0.35
+## Hi-hat pad: the motion sensor on the seat, and the target under the top pad.
+const SENSOR_D := 4.0 * 0.0254
+const SENSOR_H := 0.03
+const FELT_T := 0.005
+const TARGET_R := 0.018
+const TARGET_T := 0.004
+## Ride pad: the bell zone's and the edge zone's start, as fractions of R.
+const RIDE_BELL := 0.3
+const RIDE_EDGE := 0.86
 
 
 func _init(type_id: String = "mesh_pad") -> void:
@@ -37,6 +48,13 @@ func _init(type_id: String = "mesh_pad") -> void:
 			params = [
 				ParamDef.number("size", "Size", "in", 12, 18, 14).in_group("Size"),
 				ParamDef.boolean("choke", "Choke strip", true),
+			]
+		"ride_pad":
+			params = [ParamDef.number("size", "Size", "in", 13, 20, 18).in_group("Size")]
+		"hihat_pad":
+			params = [
+				ParamDef.number("size", "Size", "in", 12, 14, 12).in_group("Size"),
+				ParamDef.number("gap", "Open gap", "cm", 0, 3, 1.0, 0.1),
 			]
 		"kick_trigger_pad":
 			params = [
@@ -78,6 +96,13 @@ func build(p: Dictionary) -> Node3D:
 	var root := Node3D.new()
 	root.name = id.capitalize().replace(" ", "")
 	var hw := Materials.hardware(p.get("hardware", "chrome"))
+	match id:
+		"ride_pad":
+			_ride_pad(root, p)
+			return root
+		"hihat_pad":
+			_hihat_pad(root, p, hw)
+			return root
 	if Detail.high():
 		match id:
 			"mesh_pad":
@@ -107,8 +132,7 @@ func build(p: Dictionary) -> Node3D:
 			DrumCommon.add_centre_receiver(root, hw)
 		"cymbal_pad":
 			var r := Units.to_m(p["size"], "in") * 0.5
-			var prof := PackedVector2Array([Vector2(0.008, 0.028), Vector2(r * 0.16, 0.026), Vector2(r * 0.2, 0.014), Vector2(r, 0.0), Vector2(r, -0.008), Vector2(r * 0.2, 0.004), Vector2(r * 0.16, 0.016), Vector2(0.008, 0.018)])
-			root.add_child(MeshKit.lathe_instance(prof, Materials.rubber(), 48))
+			root.add_child(MeshKit.lathe_instance(_cymbal_pad_profile(r), Materials.rubber(), 48))
 			if p.get("choke", true):
 				var strip := MeshKit.box(Vector3(0.12, 0.006, 0.02), _black())
 				strip.position = Vector3(0, -0.006, r - 0.03)
@@ -165,6 +189,126 @@ func build(p: Dictionary) -> Node3D:
 			root.add_child(holder)
 			DrumCommon.add_centre_receiver(root, hw)
 	return root
+
+
+## The cymbal pad's (radius, y) outline: bell, bow and edge over its underside.
+static func _cymbal_pad_profile(r: float) -> PackedVector2Array:
+	return PackedVector2Array([Vector2(0.008, 0.028), Vector2(r * 0.16, 0.026), Vector2(r * 0.2, 0.014), Vector2(r, 0.0), Vector2(r, -0.008),
+		Vector2(r * 0.2, 0.004), Vector2(r * 0.16, 0.016), Vector2(0.008, 0.018)])
+
+
+## The ride pad's body outline, to where the edge zone starts: a raised bell
+## zone RIDE_BELL of R across, then the bow. Placement reads this.
+static func _ride_profile(r: float) -> PackedVector2Array:
+	return PackedVector2Array([Vector2(0.008, 0.036), Vector2(r * 0.25, 0.034), Vector2(r * RIDE_BELL, 0.016), Vector2(r * RIDE_EDGE, 0.0045),
+		Vector2(r * RIDE_EDGE, -0.006), Vector2(r * RIDE_BELL, 0.005), Vector2(r * 0.25, 0.024), Vector2(0.008, 0.026), Vector2(0.008, 0.036)])
+
+
+## The edge zone: a rubber band with a raised lip round the rim.
+static func _ride_edge_profile(r: float) -> PackedVector2Array:
+	return PackedVector2Array([Vector2(r * RIDE_EDGE, 0.0045), Vector2(r * 0.9, 0.0065), Vector2(r * 0.95, 0.005), Vector2(r, 0.002),
+		Vector2(r, -0.008), Vector2(r * RIDE_EDGE, -0.006), Vector2(r * RIDE_EDGE, 0.0045)])
+
+
+## A ride pad: the body with its raised bell zone, the edge zone round it, and
+## the output jack underneath. High: smooth curves in pad rubber over a
+## moulded underside.
+func _ride_pad(root: Node3D, p: Dictionary) -> void:
+	var r := Units.to_m(p["size"], "in") * 0.5
+	if not Detail.high():
+		root.add_child(MeshKit.lathe_instance(_ride_profile(r), Materials.rubber(), 48))
+		var edge := MeshKit.lathe_instance(_ride_edge_profile(r), Materials.rubber(), 48)
+		edge.name = "EdgeZone"
+		root.add_child(edge)
+		var cable := MeshKit.cylinder(0.006, 0.02, _black(), 10)
+		cable.position = Vector3(0, -0.012, r * 0.5)
+		root.add_child(cable)
+		return
+	var rubber := Pbr.surface("pad_rubber")
+	var top := MeshKit.spline_2d(PackedVector2Array([Vector2(0.008, 0.036), Vector2(r * 0.18, 0.0355), Vector2(r * 0.25, 0.032),
+		Vector2(r * RIDE_BELL, 0.0175), Vector2(r * 0.36, 0.0145), Vector2(r * RIDE_EDGE, 0.0045)]), 5)
+	# On under the edge zone's lip: the two lathes' rings differ, so a shared
+	# seam would show pinholes.
+	top.append(Vector2(r * RIDE_EDGE + 0.004, 0.003))
+	var surface := MeshKit.lathe_instance(top, rubber, 48)
+	surface.name = "Rubber"
+	root.add_child(Detail.tag(surface, "pad_surface"))
+	var lip := MeshKit.spline_2d(PackedVector2Array([Vector2(r * RIDE_EDGE, 0.0045), Vector2(r * 0.9, 0.0066), Vector2(r * 0.95, 0.005),
+		Vector2(r, 0.002)]), 4)
+	lip.append_array(PackedVector2Array([Vector2(r + 0.0012, -0.0025), Vector2(r, -0.006), Vector2(r - 0.004, -0.0072)]))
+	var edge := MeshKit.lathe_instance(lip, rubber, 48)
+	edge.name = "EdgeZone"
+	root.add_child(Detail.tag(edge, "edge_zone"))
+	var under := MeshKit.spline_2d(PackedVector2Array([Vector2(r - 0.004, -0.0072), Vector2(r * 0.6, -0.001),
+		Vector2(r * RIDE_BELL, 0.005), Vector2(r * 0.25, 0.024), Vector2(0.008, 0.026)]), 4)
+	root.add_child(MeshKit.lathe_instance(under, _body(), 48))
+	root.add_child(MeshKit.lathe_instance(PackedVector2Array([Vector2(0.008, 0.026), Vector2(0.008, 0.036)]), _body(), 16))
+	var housing := MeshKit.instance(MeshKit.rounded_box(Vector3(0.018, 0.009, 0.024), 0.002), _body(), MeshKit.at(Vector3(0, -0.0015, r * 0.5)))
+	root.add_child(housing)
+	root.add_child(_jack(Vector3(0, -0.006, r * 0.5), Vector3.DOWN))
+
+
+## Height of the hi-hat pad's top pad origin: the underside of the target
+## under its bell, which rests on the sensor's felt when closed.
+static func hihat_pad_y(p: Dictionary) -> float:
+	return SENSOR_H + Units.to_m(p["gap"], "cm")
+
+
+## The hi-hat top pad's (radius, y) outline from its origin: flatter than a
+## cymbal pad, a low bell over a flat underside the target sits under.
+static func _hihat_profile(r: float) -> PackedVector2Array:
+	return PackedVector2Array([Vector2(0.008, 0.022), Vector2(r * 0.13, 0.021), Vector2(r * 0.17, 0.015), Vector2(r, 0.005),
+		Vector2(r, -0.002), Vector2(r * 0.17, TARGET_T), Vector2(0.008, TARGET_T), Vector2(0.008, 0.022)])
+
+
+## A hi-hat pad: the motion sensor on the stand's seat with a felt on top, and
+## a rubber top pad on the clutch `gap` above it, a target under its bell.
+func _hihat_pad(root: Node3D, p: Dictionary, hw: Material) -> void:
+	var r := Units.to_m(p["size"], "in") * 0.5
+	var high := Detail.high()
+	var sensor := Node3D.new()
+	sensor.name = "Sensor"
+	root.add_child(sensor)
+	var sr := SENSOR_D * 0.5
+	var felt_y := SENSOR_H - FELT_T
+	if high:
+		sensor.add_child(MeshKit.lathe_instance(MeshKit.rounded_outline(0.006, sr, 0.0, felt_y, 0.004), _body(), 40))
+		sensor.add_child(_jack(Vector3(0, felt_y * 0.5, -sr), Vector3.FORWARD))
+	else:
+		var puck := MeshKit.cylinder(sr, felt_y, _black(), 24)
+		puck.position = Vector3(0, felt_y * 0.5, 0)
+		sensor.add_child(puck)
+	var felt := MeshKit.cylinder(TARGET_R + 0.002, FELT_T, Materials.felt(), 20)
+	felt.position = Vector3(0, felt_y + FELT_T * 0.5, 0)
+	sensor.add_child(Detail.tag(felt, "sensor_felt"))
+	var y := hihat_pad_y(p)
+	var pad := Node3D.new()
+	pad.name = "TopPad"
+	pad.position = Vector3(0, y, 0)
+	root.add_child(pad)
+	if high:
+		var top := MeshKit.spline_2d(PackedVector2Array([Vector2(0.008, 0.022), Vector2(r * 0.1, 0.0215), Vector2(r * 0.13, 0.0195),
+			Vector2(r * 0.17, 0.015), Vector2(r * 0.3, 0.0128), Vector2(r * 0.9, 0.0062), Vector2(r, 0.005)]), 5)
+		top.append_array(PackedVector2Array([Vector2(r + 0.0012, 0.0018), Vector2(r, -0.0012), Vector2(r - 0.004, -0.0018)]))
+		var surface := MeshKit.lathe_instance(top, Pbr.surface("pad_rubber"), 48)
+		surface.name = "Rubber"
+		pad.add_child(Detail.tag(surface, "pad_surface"))
+		var under := MeshKit.spline_2d(PackedVector2Array([Vector2(r - 0.004, -0.0018), Vector2(r * 0.6, 0.0015),
+			Vector2(r * 0.17, TARGET_T), Vector2(0.008, TARGET_T)]), 4)
+		pad.add_child(MeshKit.lathe_instance(under, _body(), 48))
+		pad.add_child(MeshKit.lathe_instance(PackedVector2Array([Vector2(0.008, TARGET_T), Vector2(0.008, 0.022)]), _body(), 16))
+		pad.add_child(_jack(Vector3(0, 0.0, r * 0.5), Vector3.DOWN))
+	else:
+		pad.add_child(MeshKit.lathe_instance(_hihat_profile(r), Materials.rubber(), 48))
+	var target := MeshKit.lathe_instance(PackedVector2Array([Vector2(0.008, 0.0), Vector2(TARGET_R, 0.0), Vector2(TARGET_R, TARGET_T)]), hw, 24)
+	target.name = "Target"
+	pad.add_child(target)
+	# The pull rod up through both, and the clutch over the top pad.
+	var cap := y + 0.022
+	root.add_child(MeshKit.tube(Vector3(0, 0, 0), Vector3(0, cap + 0.034, 0), 0.0035, hw, 10))
+	var clutch := MeshKit.cylinder(0.011, 0.026, hw, 20 if high else 16)
+	clutch.position = Vector3(0, cap + 0.017, 0)
+	root.add_child(Detail.tag(clutch, "clutch"))
 
 
 # --- High detail (spec §8.3 "Electronic pads") ------------------------------------
@@ -415,6 +559,15 @@ func strike_points(p: Dictionary) -> Array[Dictionary]:
 		"cymbal_pad":
 			var r := Units.to_m(p["size"], "in") * 0.5
 			return [DrumCommon.strike("bow", "Bow", Vector3(0, 0.008, 0), Vector3.UP, r * 0.75)]
+		"ride_pad":
+			var r := Units.to_m(p["size"], "in") * 0.5
+			var prof := _ride_profile(r)
+			return [DrumCommon.strike("bow", "Bow", Vector3(0, CymbalMesh.surface_y(prof, r * 0.7), 0), Vector3.UP, r * 0.7),
+				DrumCommon.strike("bell", "Bell", Vector3(0, CymbalMesh.surface_y(prof, r * 0.15), 0), Vector3.UP, r * 0.15)]
+		"hihat_pad":
+			var r := Units.to_m(p["size"], "in") * 0.5
+			var y := hihat_pad_y(p) + CymbalMesh.surface_y(_hihat_profile(r), r * 0.7)
+			return [DrumCommon.strike("top", "Top pad", Vector3(0, y, 0), Vector3.UP, r * 0.7)]
 		"multi_pad":
 			return [DrumCommon.strike("pads", "Pads", Vector3(0, SLAB + 0.006, 0.0), Vector3.UP, minf(Units.to_m(p["width"], "cm"), Units.to_m(p["depth"], "cm")) * 0.3)]
 	return []
@@ -426,6 +579,10 @@ func parts_label(p: Dictionary, display: String) -> String:
 			return "Mesh pad %s" % Units.format_param(p["diameter"], "in", display)
 		"cymbal_pad":
 			return "Cymbal pad %s" % Units.format_param(p["size"], "in", display)
+		"ride_pad":
+			return "Ride pad %s" % Units.format_param(p["size"], "in", display)
+		"hihat_pad":
+			return "Hi-hat pad %s" % Units.format_param(p["size"], "in", display)
 		"multi_pad":
 			return "Multi-pad (%d pads)" % int(round(float(p["pads"])))
 	return name

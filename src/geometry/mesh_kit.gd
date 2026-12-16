@@ -9,7 +9,9 @@ class_name MeshKit
 ## and u in whole repeats of about 10 cm around the widest circle;
 ## "axial": v = y / 0.01 (one repeat per centimetre along the axis, for threads).
 ## In High detail the mesh is smoother (Detail.segments) and carries tangents.
-static func lathe(profile: PackedVector2Array, segments: int = 48, uv_mode: String = "radial") -> ArrayMesh:
+## `xz_uv2` also stores each vertex's own (x, z) as UV2, for shaders that work
+## by position on the part (cymbal holes) and must keep doing so once merged.
+static func lathe(profile: PackedVector2Array, segments: int = 48, uv_mode: String = "radial", xz_uv2 := false) -> ArrayMesh:
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
 	var uvs := PackedVector2Array()
@@ -41,7 +43,7 @@ static func lathe(profile: PackedVector2Array, segments: int = 48, uv_mode: Stri
 	var u_repeats := maxf(1.0, roundf(TAU * r_max / 0.1)) if uv_mode == "metres" else 1.0
 	var smooth := cos(deg_to_rad(40.0))
 	if with_tangents:
-		return _lathe_high(profile, segments, uv_mode, seg_n, cs, sns, u_repeats, smooth, r_max, total)
+		return _lathe_high(profile, segments, uv_mode, seg_n, cs, sns, u_repeats, smooth, r_max, total, xz_uv2)
 	var walked := 0.0
 	for i in n - 1:
 		var a := profile[i]
@@ -86,6 +88,8 @@ static func lathe(profile: PackedVector2Array, segments: int = 48, uv_mode: Stri
 	arrays[Mesh.ARRAY_INDEX] = idx
 	if with_tangents:
 		arrays[Mesh.ARRAY_TANGENT] = tans
+	if xz_uv2:
+		arrays[Mesh.ARRAY_TEX_UV2] = _xz_of(verts)
 	var mesh := _array_mesh(arrays)
 	# Planning reads this to treat the shape as a cylinder (ModelShapes).
 	mesh.set_meta("lathe_radius", r_max)
@@ -96,7 +100,7 @@ static func lathe(profile: PackedVector2Array, segments: int = 48, uv_mode: Stri
 ## one ring of vertices per profile point where the bands either side of it
 ## agree (point, normal, v and tangent sign), and arrays sized up front.
 static func _lathe_high(profile: PackedVector2Array, segments: int, uv_mode: String, seg_n: Array[Vector2],
-		cs: PackedFloat32Array, sns: PackedFloat32Array, u_repeats: float, smooth: float, r_max: float, total: float) -> ArrayMesh:
+		cs: PackedFloat32Array, sns: PackedFloat32Array, u_repeats: float, smooth: float, r_max: float, total: float, xz_uv2 := false) -> ArrayMesh:
 	var n := profile.size()
 	var ring_p := PackedVector2Array()
 	var ring_n := PackedVector2Array()
@@ -186,8 +190,19 @@ static func _lathe_high(profile: PackedVector2Array, segments: int, uv_mode: Str
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	arrays[Mesh.ARRAY_INDEX] = idx
 	arrays[Mesh.ARRAY_TANGENT] = tans
+	if xz_uv2:
+		arrays[Mesh.ARRAY_TEX_UV2] = _xz_of(verts)
 	var mesh := _array_mesh(arrays)
 	return mesh
+
+
+## Each vertex's (x, z), for UV2.
+static func _xz_of(verts: PackedVector3Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	out.resize(verts.size())
+	for i in verts.size():
+		out[i] = Vector2(verts[i].x, verts[i].z)
+	return out
 
 
 static func _lathe_v(uv_mode: String, p: Vector2, r_max: float, walked: float, total: float) -> float:
@@ -201,9 +216,9 @@ static func _lathe_v(uv_mode: String, p: Vector2, r_max: float, walked: float, t
 	return walked / total
 
 
-static func lathe_instance(profile: PackedVector2Array, mat: Material, segments: int = 48, uv_mode: String = "radial") -> MeshInstance3D:
+static func lathe_instance(profile: PackedVector2Array, mat: Material, segments: int = 48, uv_mode: String = "radial", xz_uv2 := false) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	mi.mesh = lathe(profile, segments, uv_mode)
+	mi.mesh = lathe(profile, segments, uv_mode, xz_uv2)
 	mi.material_override = mat
 	return mi
 

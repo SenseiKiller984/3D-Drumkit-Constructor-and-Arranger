@@ -73,11 +73,14 @@ static func hardware(finish: String) -> StandardMaterial3D:
 	return m
 
 
-static func cymbal(finish: String) -> StandardMaterial3D:
+## Cymbal bronze in a finish; `lathed` false leaves out the lathe grooves (a
+## Zil-Bel's plain, hammered surface).
+static func cymbal(finish: String, lathed := true) -> StandardMaterial3D:
 	if Detail.high():
-		return Pbr.cymbal(finish)
+		return Pbr.cymbal(finish, lathed)
 	var m := StandardMaterial3D.new()
-	m.albedo_texture = _texture("lathe")
+	if lathed:
+		m.albedo_texture = _texture("lathe")
 	m.metallic = 0.8
 	m.albedo_color = BRONZE
 	m.roughness = 0.3

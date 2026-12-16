@@ -123,9 +123,9 @@ func test_gong_boss_cord_hooks() -> void:
 
 ## Budget guard: one big ride stays light enough for a kit of them.
 func test_cymbal_triangles_bounded() -> void:
-	var t := PartRegistry.get_type("cymbal")
+	var t := PartRegistry.get_type("ride_cymbal")
 	var p := t.defaults()
-	p.merge({"kind": "ride", "size": 22}, true)
+	p.merge({"size": 22}, true)
 	var n := KitStats.build_piece(t, p)
 	var tris := KitStats.triangles([n] as Array[Node3D])
 	assert_true(tris <= 30000, "22 in ride has %d triangles" % tris)

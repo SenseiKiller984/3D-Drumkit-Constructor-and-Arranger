@@ -65,13 +65,13 @@ func test_body_dims_are_symmetric_and_face_forward() -> void:
 
 func test_ride_far_away_is_out_of_reach() -> void:
 	var d := StarterKits.build("Rock 5-piece")
-	_move_stand_of(d, "cymbal", "ride", 1.9, -0.2)
+	_move_stand_of(d, "ride_cymbal", "standard", 1.9, -0.2)
 	var w := Reach.check(d, KitWorld.compute(d))
 	assert_eq(w.size(), 1)
 	assert_eq(w[0]["kind"], "reach")
 	var ride_id := ""
 	for it in d["items"]:
-		if it["type"] == "cymbal" and it["params"]["kind"] == "ride":
+		if it["type"] == "ride_cymbal":
 			ride_id = it["id"]
 	assert_has(w[0]["ids"], ride_id)
 	assert_true(w[0]["message"].ends_with("is out of comfortable reach for a 5 ft 8.9 in drummer."), w[0]["message"])
@@ -80,7 +80,7 @@ func test_ride_far_away_is_out_of_reach() -> void:
 func test_reach_message_uses_display_units() -> void:
 	var d := StarterKits.build("Rock 5-piece")
 	d["units"] = "cm"
-	_move_stand_of(d, "cymbal", "ride", 1.9, -0.2)
+	_move_stand_of(d, "ride_cymbal", "standard", 1.9, -0.2)
 	var w := Reach.check(d, KitWorld.compute(d))
 	assert_true(w[0]["message"].ends_with("for a 175 cm drummer."), w[0]["message"])
 
@@ -94,7 +94,7 @@ func test_rock_kit_has_no_reach_warnings() -> void:
 func test_reach_runs_with_the_figure_hidden_and_needs_a_throne() -> void:
 	var d := StarterKits.build("Rock 5-piece")
 	d["drummer"]["visible"] = false
-	_move_stand_of(d, "cymbal", "ride", 1.9, -0.2)
+	_move_stand_of(d, "ride_cymbal", "standard", 1.9, -0.2)
 	assert_eq(Reach.check(d, KitWorld.compute(d)).size(), 1)
 	d["items"] = d["items"].filter(func(it: Dictionary) -> bool: return it["type"] != "throne")
 	assert_eq(Reach.check(d, KitWorld.compute(d)).size(), 0)
@@ -102,7 +102,7 @@ func test_reach_runs_with_the_figure_hidden_and_needs_a_throne() -> void:
 
 func test_a_smaller_drummer_reaches_less() -> void:
 	var d := StarterKits.build("Rock 5-piece")
-	_move_stand_of(d, "cymbal", "ride", 1.05, -0.2)
+	_move_stand_of(d, "ride_cymbal", "standard", 1.05, -0.2)
 	d["drummer"]["height_cm"] = 200.0
 	var tall := Reach.check(d, KitWorld.compute(d)).size()
 	d["drummer"]["height_cm"] = 150.0
@@ -125,11 +125,11 @@ func test_a_ring_within_reach_counts_even_if_its_centre_is_not() -> void:
 	var b := KitBuilder.new()
 	b.on_floor("throne", 0, 0)
 	var stand := b.on_floor("straight_cymbal_stand", 23, -100, 0, {"height": 100.0})
-	b.on(stand, "top", "cymbal", {"kind": "ride", "size": 24.0})
+	b.on(stand, "top", "ride_cymbal", {"size": 24.0})
 	var d := b.doc("Ride")
 	var world := KitWorld.compute(d)
 	var bd := BodyDims.compute(175, 0.56)
-	var bow := _world_strike(d, world, "cymbal", "bow")
+	var bow := _world_strike(d, world, "ride_cymbal", "bow")
 	var ring := Units.to_m(24.0, "in") * 0.5 * 0.75
 	var dist := bow.distance_to(bd["shoulder_r"])
 	assert_true(dist > bd["hand_reach"] and dist - ring < bd["hand_reach"], "setup: centre %.3f, reach %.3f" % [dist, bd["hand_reach"]])
@@ -176,7 +176,7 @@ func test_a_cymbal_arm_through_a_ride_overlaps() -> void:
 	var top := KitWorld.socket_world(d, world, arm, "top", 0.5).origin
 	var mid := (base + top) * 0.5
 	var stand := b.on_floor("straight_cymbal_stand", mid.x * 100.0 + 10.0, mid.z * 100.0, 0, {"height": mid.y * 100.0, "tilt": 0.0})
-	var ride := b.on(stand, "top", "cymbal", {"kind": "ride", "size": 22.0})
+	var ride := b.on(stand, "top", "ride_cymbal", {"size": 22.0})
 	d = b.doc("Arm through a ride")
 	var idx := KitDoc.index_of(d, stand)
 	var y: float = (KitWorld.compute(d)["xforms"][ride] as Transform3D).origin.y
@@ -231,7 +231,7 @@ func test_pieces_on_a_kick_hoop_clear_the_drum() -> void:
 			placed[t.id] = i + 1
 		var w := Overlap.check(store.doc, KitWorld.compute(store.doc))
 		assert_eq(w.size(), 0, "%s: %s" % [t.id, str(w.map(func(x: Dictionary) -> String: return x["message"]))])
-	for id in ["rack_tom", "frame_drum", "cymbal", "cowbell", "hoop_clamp"]:
+	for id in ["rack_tom", "frame_drum", "crash_cymbal", "cowbell", "hoop_clamp"]:
 		assert_eq(placed.get(id, 0), 2, "two of %s go on the hoop" % id)
 	var b := KitBuilder.new()
 	var kick := b.on_floor("kick_drum", 0, -40)
@@ -253,7 +253,7 @@ func test_tilted_cylinders_that_cross_overlap() -> void:
 func test_a_stand_pole_through_a_ride_overlaps() -> void:
 	var b := KitBuilder.new()
 	var ride := b.on_floor("straight_cymbal_stand", 0, -60, 0, {"tilt": 0.0})
-	b.on(ride, "top", "cymbal", {"kind": "ride", "size": 20.0})
+	b.on(ride, "top", "ride_cymbal", {"size": 20.0})
 	b.on_floor("straight_cymbal_stand", 18, -60, 0, {"height": 185.0})
 	var d := b.doc("Pole through ride")
 	var ride_id: String = d["items"][1]["id"]

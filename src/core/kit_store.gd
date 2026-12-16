@@ -127,23 +127,36 @@ func add_item(type_id: String, placement: Dictionary, params: Dictionary = {}) -
 ## piece; with `find_room`, the batch first tries nearby floor spots (or
 ## other spots along its tube) for its root.
 func add_items(specs: Array, updates: Dictionary = {}, find_room: bool = false) -> PackedStringArray:
+	var r := try_add(specs, updates, find_room)
+	if r["reason"] != "":
+		notice.emit(r["reason"])
+		return PackedStringArray()
+	_snapshot()
+	doc = r["work"]
+	changed.emit("items")
+	return r["ids"]
+
+
+## What add_items would do, without doing it: {"work": the kit as it would
+## be, "ids": the new items' ids in spec order, "reason": "" when it would be
+## accepted, else the notice add_items would show}. The kit, its history and
+## its signals are untouched.
+func try_add(specs: Array, updates: Dictionary = {}, find_room: bool = false) -> Dictionary:
 	var work: Dictionary = doc.duplicate(true)
+	var ids := PackedStringArray()
 	for uid in updates:
 		var idx := KitDoc.index_of(work, uid)
 		var ut := PartRegistry.get_type(work["items"][idx]["type"]) if idx >= 0 else null
 		if ut == null:
-			notice.emit("That piece is no longer in the kit.")
-			return PackedStringArray()
+			return {"work": work, "ids": ids, "reason": "That piece is no longer in the kit."}
 		var merged: Dictionary = work["items"][idx]["params"].duplicate()
 		merged.merge(updates[uid], true)
 		work["items"][idx]["params"] = ParamDef.sanitize(ut.params, merged, work["free_mode"])
 	var refs := {}
-	var ids := PackedStringArray()
 	for spec in specs:
 		var t := PartRegistry.get_type(spec["type"])
 		if t == null:
-			notice.emit("Unknown part type '%s'." % spec["type"])
-			return PackedStringArray()
+			return {"work": work, "ids": ids, "reason": "Unknown part type '%s'." % spec["type"]}
 		var id := KitDoc.new_id()
 		var src: Dictionary = spec["placement"]
 		var placement: Dictionary
@@ -154,8 +167,7 @@ func add_items(specs: Array, updates: Dictionary = {}, find_room: bool = false) 
 			placement = KitDoc.mount_placement(parent, src["socket"], src.get("along", 0.5), src.get("spin", 0.0))
 			var reason := MountRules.can_mount(work, spec["type"], "", parent, src["socket"])
 			if reason != "":
-				notice.emit(reason)
-				return PackedStringArray()
+				return {"work": work, "ids": ids, "reason": reason}
 		work["items"].append({"id": id, "type": spec["type"], "params": ParamDef.sanitize(t.params, spec.get("params", {}), work["free_mode"]), "placement": placement, "locked": false})
 		refs[spec.get("ref", id)] = id
 		ids.append(id)
@@ -172,13 +184,7 @@ func add_items(specs: Array, updates: Dictionary = {}, find_room: bool = false) 
 				if _find_room(work, id, moved, check):
 					reason = ""
 				break
-	if reason != "":
-		notice.emit(reason)
-		return PackedStringArray()
-	_snapshot()
-	doc = work
-	changed.emit("items")
-	return ids
+	return {"work": work, "ids": ids, "reason": reason}
 
 
 ## Changes a piece's params. A change that would put pieces through each

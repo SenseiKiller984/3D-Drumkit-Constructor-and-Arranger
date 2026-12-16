@@ -24,6 +24,32 @@ static func riser_base(env: Dictionary) -> float:
 	return 0.0
 
 
+## Where a ray first meets what pieces stand on: the riser (its top or a
+## side, which stands on its top edge), the stage deck the same way, or the
+## hall floor. The point's y is the height a piece there stands at. Null
+## when the ray meets none of them.
+static func ray_surface_point(env: Dictionary, from: Vector3, dir: Vector3) -> Variant:
+	var best: Variant = Plane(Vector3.UP, 0.0).intersects_ray(from, dir)
+	var boxes: Array[AABB] = []
+	var stage: Dictionary = env["stage"]
+	if env["mode"] == "stage":
+		boxes.append(AABB(Vector3(-stage["width"] * 0.5, 0.0, -stage["depth"] * 0.5), Vector3(stage["width"], stage["height"], stage["depth"])))
+	var riser: Dictionary = env["riser"]
+	if riser["enabled"]:
+		var base := riser_base(env)
+		boxes.append(AABB(Vector3(riser["x"] - riser["width"] * 0.5, base, riser["z"] - riser["depth"] * 0.5), Vector3(riser["width"], riser["height"], riser["depth"])))
+	var top := 0.0
+	for box in boxes:
+		var hit: Variant = box.intersects_ray(from, dir)
+		if hit != null and (best == null or from.distance_to(hit) < from.distance_to(best)):
+			best = hit
+			top = box.end.y
+	if best == null:
+		return null
+	var p: Vector3 = best
+	return Vector3(p.x, top, p.z)
+
+
 static func _inside(x: float, z: float, cx: float, cz: float, w: float, d: float) -> bool:
 	return absf(x - cx) <= w * 0.5 + 1e-9 and absf(z - cz) <= d * 0.5 + 1e-9
 

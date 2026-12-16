@@ -22,7 +22,8 @@ func test_rock_kit_contents() -> void:
 	assert_eq(count.get("hihat_cymbals"), 1)
 	assert_eq(count.get("rack_tom"), 2)
 	assert_eq(count.get("floor_tom"), 1)
-	assert_eq(count.get("cymbal"), 3)
+	assert_eq(count.get("crash_cymbal"), 2)
+	assert_eq(count.get("ride_cymbal"), 1)
 	assert_eq(count.get("boom_cymbal_stand"), 3)
 	assert_eq(count.get("double_tom_holder"), 1)
 	assert_has(StarterKits.names(), "Rock 5-piece")
@@ -73,8 +74,8 @@ func _sizes(d: Dictionary, type_id: String, key: String) -> Array:
 func _kinds(d: Dictionary) -> Array:
 	var out := []
 	for it in d["items"]:
-		if it["type"] == "cymbal":
-			out.append(it["params"]["kind"])
+		if Cymbal.is_single(it["type"]):
+			out.append(Cymbal.mesh_kind(it["type"], it["params"]))
 	out.sort()
 	return out
 
@@ -203,7 +204,7 @@ func test_metal_contents() -> void:
 	# Every cymbal hangs from the rack.
 	var rack_id: String = d["items"].filter(func(it): return it["type"] == "drum_rack")[0]["id"]
 	for it in d["items"]:
-		if it["type"] == "cymbal":
+		if Cymbal.is_single(it["type"]):
 			var root: Dictionary = it
 			while root["placement"]["kind"] == "mount":
 				root = KitDoc.find_item(d, root["placement"]["parent"])
