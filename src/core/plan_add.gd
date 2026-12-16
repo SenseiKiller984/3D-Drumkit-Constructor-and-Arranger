@@ -89,7 +89,9 @@ static func plan(doc: Dictionary, type_id: String, selected_id: String, at: Vect
 		if holder != null:
 			for s in holder.sockets(holder.defaults()):
 				if t.mounts_on.has(s.kind):
-					return {"specs": [_floor_spec("r0", t.default_holder, at), {"ref": "r1", "type": type_id, "params": {}, "placement": _mount_ref("r0", s.id)}]}
+					var holder_spec := _floor_spec("r0", t.default_holder, at)
+					holder_spec["params"] = t.holder_params.duplicate()
+					return {"specs": [holder_spec, {"ref": "r1", "type": type_id, "params": {}, "placement": _mount_ref("r0", s.id)}]}
 	return {"error": "Select a stand or mount for the %s first." % t.name.to_lower()}
 
 

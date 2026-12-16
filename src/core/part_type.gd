@@ -12,6 +12,9 @@ var description: String = ""
 var params: Array[ParamDef] = []
 var mounts_on: PackedStringArray = PackedStringArray()  # "floor" and/or socket kinds
 var default_holder: String = ""
+## Params the default holder gets when it comes along with the piece, so the
+## holder fits it (a side snare closes its snare stand's basket).
+var holder_params: Dictionary = {}
 var in_footprint: bool = true
 ## A flat piece under the kit (a rug): a drag that starts on it orbits the
 ## view unless it is already selected, so it never gets in the way.
