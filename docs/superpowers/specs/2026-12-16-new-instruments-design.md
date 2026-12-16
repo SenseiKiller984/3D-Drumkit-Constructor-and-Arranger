@@ -125,17 +125,19 @@ listed below. All mount on a cymbal post and arrive on a boom stand.
 | Spiral stacker | Stacks | spiral 10 or 12 | A spiral-cut cymbal lying on top of a cymbal of the same size or bigger (china, crash or splash, its own size setting), on one post. The spiral sags in a shallow helix over the cymbal under it. |
 | Clash cymbals | Hand cymbals | 14–22 (18) | A matched pair with leather straps and pads, standing upright in a padded cradle on its own floor stand (cradle 70–100 cm high). Floor piece. |
 
-Extras (in the "Extras" group) on the single cymbals above, where they make sense:
+Extras (in the "Extras" group). The single cymbals are Crash, Splash,
+Crash/ride, Ride, China, Pang, Swish, Effect cymbal and Bell; every one of
+them has Holes and Rivets, so nothing a saved kit had switched on is lost:
 
-- **Holes**: none, O-Zone, trash, perforated. On Crash, Splash, Crash/ride,
-  Ride, China, Pang, Effect. O-Zone: 6–8 big round holes in a ring on the
-  bow. Trash: holes of three or four sizes scattered over the bow, in a fixed
-  layout (the same cymbal always looks the same). Perforated: rings of small
-  holes across the bow.
+- **Holes**: none, O-Zone, trash, perforated. O-Zone follows Sabian's: 1.5 in
+  holes in a ring on the bow, 6 of them on cymbals under 17 in and 8 from
+  17 in up. Trash: holes of three or four sizes scattered over the bow, in a
+  fixed layout (the same cymbal always looks the same). Perforated: rings of
+  small holes across the bow.
 - **Low volume**: the whole cymbal, bell included, covered in small holes,
   with a matte grey finish. On Crash, Splash, Crash/ride, Ride, China and on
   Hi-hat cymbals.
-- **Rivets (sizzle)**: as today.
+- **Rivets (sizzle)**: as today, on every single cymbal.
 - **Jingles**: 3–6 pairs of tambourine jingles on pins through the bow near
   the edge. On the single cymbals, and as a jingle ring on the top hi-hat
   cymbal's clutch.
@@ -159,8 +161,12 @@ Saved kits: the kit file format moves to version 2. Opening a version 1 kit
 turns every "Cymbal" into the entry for its Type (flat ride becomes Ride with
 type flat; bell becomes Bell; effect becomes Effect cymbal with holes none),
 keeping size, weight, finish, rivets and upside down. A size outside the new
-entry's range is brought into range, and the load note says so. Holes
-switched on become O-Zone holes. The starter kits switch to the new entries and look
+entry's range is brought into range, and the load note says so, except in
+a kit saved in free mode, where sizes past the ranges are kept and marked as
+they are today. Holes switched on become O-Zone holes: today's five painted
+spots match no real cymbal, so such a cymbal changes from five spots to the
+O-Zone's six or eight (my call; nothing else about an upgraded cymbal
+changes). The starter kits switch to the new entries and look
 exactly as before.
 
 ### Batch 2 — Kit toms, snares and specials
@@ -185,9 +191,12 @@ exactly as before.
   added on its own; dropped on a stand or rack tube it goes on a clamp and a
   side snare holder.
 - **Side snare holder** (Hardware ▸ Clamps & arms): a short arm with a
-  tilting snare basket, on a multi-clamp. Any piece that sits in a snare
-  basket (side snare, snare, darbuka, multi-pad, mesh pad) can now go on a
-  stand or rack tube this way, the same way a cowbell gets a percussion arm.
+  tilting snare basket, on a multi-clamp. Only the side snare goes on a clamp
+  and holder by itself, when added or dropped with a stand or rack tube as
+  its target, the way a cowbell gets a percussion arm. Every other piece that
+  sits in a snare basket behaves as today (a snare drum or darbuka brings its
+  own snare stand, a mesh pad or multi-pad gets a tom arm). A holder put on a
+  clamp by hand takes any of them in its basket.
 
 ### Batch 3 — Marching
 
@@ -232,6 +241,21 @@ Drums ▸ World drums.
   (my call, stated to the user and approved with the design).
 - Approach A; separate catalog entries for the cymbal types; marching and
   hand-held drums on stands; four batches in the order above.
+
+## Calls made while writing this up
+
+- Catalog subcategories for the new entries, as in the tables above.
+- Holes and Rivets on every single cymbal, so a saved kit never loses a
+  setting; an upgraded cymbal with holes gets the real O-Zone's 6 or 8
+  holes instead of today's 5 spots.
+- Free-mode kits keep sizes past the new ranges, as free mode does today.
+- Only the side snare clamps onto a stand by itself; every piece that
+  exists today is added exactly as before.
+- The spiral stacker lies on another cymbal, as the real one does (sold in
+  10 and 12 in, it rests on a cymbal of the same size or bigger).
+- Clash cymbals stand in a padded cradle; the marching snare sits on an
+  ordinary snare stand; tenors, marching bass and taiko come with their own
+  stands.
 
 ## Left to the builder
 
