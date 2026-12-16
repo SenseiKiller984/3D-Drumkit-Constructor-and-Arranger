@@ -94,3 +94,95 @@ func test_the_drop_lands_where_the_preview_showed() -> void:
 	assert_eq(ids.size(), r["ids"].size())
 	for i in ids.size():
 		assert_true((got[ids[i]] as Transform3D).is_equal_approx(want[r["ids"][i]]), _types(s.doc, ids)[i])
+
+
+func _empty_store() -> KitStore:
+	return KitStore.new(KitDoc.new_doc("Drop"))
+
+
+func test_the_preview_shows_each_new_piece_where_it_will_go() -> void:
+	var r := DropPlan.compute(_empty_store(), "cymbal", "", Vector2(1.0, 0.5))
+	var p := DragPreview.new()
+	p.show_result(r)
+	assert_true(p.visible)
+	assert_eq(p.piece_count(), 2)
+	var xf: Dictionary = KitWorld.compute(r["work"])["xforms"]
+	for i in p.piece_count():
+		assert_true(p.piece(i).transform.is_equal_approx(xf[r["ids"][i]]), "piece %d" % i)
+	p.free()
+
+
+func test_the_preview_is_see_through_and_casts_no_shadow() -> void:
+	var p := DragPreview.new()
+	p.show_result(DropPlan.compute(_empty_store(), "floor_tom", "", Vector2.ZERO))
+	assert_false(p.blocked)
+	assert_eq(p.material().transparency, BaseMaterial3D.TRANSPARENCY_ALPHA)
+	assert_eq(p.material().albedo_color, DragPreview.CLEAR_COLOR)
+	assert_true(p.geometry().size() > 0)
+	for g in p.geometry():
+		assert_eq(g.cast_shadow, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+		assert_true(g.material_override == p.material())
+	p.free()
+
+
+func test_the_preview_turns_red_when_the_drop_would_be_refused() -> void:
+	var s := KitStore.new(StarterKits.build("Rock 5-piece"))
+	var tom := KitDoc.find_item(s.doc, _first(s.doc, "floor_tom"))
+	var p := DragPreview.new()
+	p.show_result(DropPlan.compute(s, "floor_tom", "", Vector2(tom["placement"]["x"], tom["placement"]["z"])))
+	assert_true(p.blocked)
+	assert_eq(p.material().albedo_color, DragPreview.BLOCKED_COLOR)
+	for g in p.geometry():
+		assert_true(g.material_override == p.material())
+	p.free()
+
+
+func test_the_preview_reuses_its_models() -> void:
+	var s := _empty_store()
+	var p := DragPreview.new()
+	p.show_result(DropPlan.compute(s, "cymbal", "", Vector2(1.0, 0.5)))
+	var built := p.build_count
+	p.show_result(DropPlan.compute(s, "cymbal", "", Vector2(-1.0, 0.2)))
+	assert_eq(p.build_count, built)
+	p.free()
+
+
+func test_nothing_to_show_hides_the_preview() -> void:
+	var p := DragPreview.new()
+	p.show_result(DropPlan.compute(_empty_store(), "cymbal", "", Vector2.ZERO))
+	p.show_result(DropPlan.compute(_empty_store(), "tom_arm", "", Vector2.ZERO))
+	assert_false(p.visible)
+	p.show_result(DropPlan.compute(_empty_store(), "cymbal", "", Vector2.ZERO))
+	p.hide_preview()
+	assert_false(p.visible)
+	p.free()
+
+
+func test_on_stage_the_preview_stands_on_the_deck() -> void:
+	var s := _empty_store()
+	s.doc["environment"]["mode"] = "stage"
+	var h := float(s.doc["environment"]["stage"]["height"])
+	var p := DragPreview.new()
+	p.show_result(DropPlan.compute(s, "floor_tom", "", Vector2.ZERO))
+	assert_near(p.piece(0).transform.origin.y, h, 1e-6)
+	p.free()
+
+
+func _mesh_count(n: Node) -> int:
+	var c := 1 if n is MeshInstance3D else 0
+	for ch in n.get_children():
+		c += _mesh_count(ch)
+	return c
+
+
+func test_the_preview_is_built_at_normal_detail() -> void:
+	var was := Detail.level
+	Detail.set_level(Detail.HIGH)
+	var p := DragPreview.new()
+	p.show_result(DropPlan.compute(_empty_store(), "floor_tom", "", Vector2.ZERO))
+	var t := PartRegistry.get_type("floor_tom")
+	var normal := Detail.build_normal(t, t.defaults())
+	assert_eq(_mesh_count(p.piece(0)), _mesh_count(normal))
+	normal.free()
+	p.free()
+	Detail.set_level(was)
