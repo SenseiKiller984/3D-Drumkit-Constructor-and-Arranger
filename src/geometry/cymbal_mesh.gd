@@ -102,8 +102,11 @@ static func _outline(kind: String, size_in: float, weight: String, top_fine: flo
 	return out
 
 
-## opts: rivets (bool), holes (bool), inverted (bool), hardware (finish for the wing nut),
-## topper (bool, default true: top felt and wing nut above the bell).
+## opts: rivets (bool), holes ("none", "o_zone", "trash", "perforated"; true
+## means "o_zone"), low_volume (bool: perforated all over and grey), inverted
+## (bool), hardware (finish for the wing nut), topper (bool, default true: top
+## felt and wing nut above the bell). Holes are painted in Normal detail and
+## cut through in High (CymbalHoles).
 static func build(kind: String, size_in: float, weight: String, finish: String, opts: Dictionary = {}) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Cymbal"
@@ -111,21 +114,33 @@ static func build(kind: String, size_in: float, weight: String, finish: String, 
 	root.add_child(body)
 	var mat := Materials.cymbal(finish)
 	var prof := mesh_profile(kind, size_in, weight)
-	body.add_child(MeshKit.lathe_instance(prof, mat, 72, "metres" if Detail.high() else "radial"))
+	var holes := CymbalHoles.layout(hole_pattern(opts), size_in)
+	var low_volume: bool = opts.get("low_volume", false)
+	var high := Detail.high()
+	var uv_mode := "metres" if high else "radial"
+	if low_volume or (high and not holes.is_empty()):
+		var lat := CymbalHoles.lattice(size_in) if low_volume else {}
+		var look := CymbalHoles.LOW_VOLUME_LOOK if low_volume else CymbalHoles.look_of(mat as StandardMaterial3D)
+		var surface := CymbalHoles.material(look, holes, lat, high)
+		body.add_child(MeshKit.lathe_instance(prof, surface, 72, uv_mode, true))
+		if high and CymbalHoles.has_walls(holes):
+			var walls := MeshKit.instance(CymbalHoles.walls_mesh(prof, holes), CymbalHoles.low_volume_edge() if low_volume else mat)
+			walls.name = "HoleWalls"
+			body.add_child(walls)
+	else:
+		body.add_child(MeshKit.lathe_instance(prof, mat, 72, uv_mode))
+		if not holes.is_empty():
+			var spots := MeshKit.instance(CymbalHoles.spots_mesh(prof, holes), Materials.plastic(CymbalHoles.SPOT_COLOR, 0.8))
+			spots.name = "HoleSpots"
+			body.add_child(spots)
 	var big_r := Units.to_m(size_in, "in") * 0.5
-	if opts.get("rivets", false) or opts.get("holes", false):
-		var dark := Materials.plastic(Color(0.03, 0.03, 0.03), 0.8)
+	if opts.get("rivets", false):
 		var rivet_mat := Materials.hardware("brushed")
-		var n := 6 if opts.get("rivets", false) else 5
-		for i in n:
-			var ang := TAU * i / n
-			var rr := big_r * (0.85 if opts.get("rivets", false) else 0.55)
-			var y := _surface_y(prof, rr)
-			var pos := Vector3(sin(ang) * rr, y + 0.0004, cos(ang) * rr)
-			if opts.get("rivets", false):
-				body.add_child(_placed(MeshKit.sphere(0.0025, rivet_mat, 8), pos))
-			else:
-				body.add_child(_placed(MeshKit.cylinder(big_r * 0.09, 0.001, dark, 16), pos))
+		for i in 6:
+			var ang := TAU * i / 6
+			var rr := big_r * 0.85
+			var pos := Vector3(sin(ang) * rr, _surface_y(prof, rr) + 0.0004, cos(ang) * rr)
+			body.add_child(_placed(MeshKit.sphere(0.0025, rivet_mat, 8), pos))
 	if opts.get("inverted", false):
 		body.transform = Transform3D(Basis(Vector3.RIGHT, PI), Vector3(0, _top_y(prof), 0))
 	if not opts.get("topper", true):
@@ -173,6 +188,15 @@ static func _high_topper(root: Node3D, cap_y: float, hw: Material) -> void:
 	root.add_child(Detail.tiny(Detail.tag(nut, "wing_nut")))
 
 
+## The hole pattern build() opts ask for: "holes" as a pattern name, or true
+## for the O-Zone that older kits meant by it.
+static func hole_pattern(opts: Dictionary) -> String:
+	var h: Variant = opts.get("holes", "none")
+	if h is bool:
+		return "o_zone" if h else "none"
+	return str(h)
+
+
 static func _placed(n: Node3D, pos: Vector3) -> Node3D:
 	n.position = pos
 	return n
@@ -186,6 +210,21 @@ static func top_y(prof: PackedVector2Array) -> float:
 ## Height of the top surface at radius r.
 static func surface_y(prof: PackedVector2Array, r: float) -> float:
 	return _surface_y(prof, r)
+
+
+## Height of the underside at radius r.
+static func underside_y(prof: PackedVector2Array, r: float) -> float:
+	var i := 1
+	while i < prof.size() and prof[i].x >= prof[i - 1].x:
+		i += 1
+	for j in range(i, prof.size()):
+		var a := prof[j - 1]
+		var b := prof[j]
+		if b.x > a.x:
+			break
+		if r <= a.x and r >= b.x and a.x > b.x:
+			return lerpf(a.y, b.y, (a.x - r) / (a.x - b.x))
+	return 0.0
 
 
 ## [top, underside] heights of the outer edge.
