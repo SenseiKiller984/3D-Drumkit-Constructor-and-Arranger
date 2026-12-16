@@ -6,14 +6,21 @@ and arrange it on a plain floor or on a stage.
 - **Drums:** bass drums, snares, rack toms, floor toms, tube toms, roto toms,
   timbales, a gong bass drum, orchestral drums and hand drums, each in any
   size sold.
-- **Cymbals:** hi-hats, crashes, rides, chinas, splashes, stacks and gongs,
-  in every common size and weight.
+- **Cymbals:** hi-hats, crashes, splashes, crash/rides, rides (standard,
+  flat and mega-bell), chinas, pangs, swishes, effect cymbals, bells
+  (including the Zil-Bel and the ice bell), cup chimes, crotales, stacks,
+  spiral stackers, clash cymbals and gongs, in every common size and weight.
+  Cymbals can have O-Zone, trash or perforated holes, rivets, jingles or a
+  chain sizzler, or hang upside down; crashes, splashes, crash/rides, rides,
+  chinas and hi-hats also come in low-volume versions, and a hi-hat can carry
+  a jingle ring.
 - **Hardware:** straight, boom and low-profile cymbal stands, hi-hat and
   remote hi-hat stands, single and double pedals, tom arms and stands, racks
   (straight, curved and wrap-around), clamps, cymbal and tom arms, thrones,
   gong stands and rugs. Every height, length and angle adjusts within the
   range real hardware offers.
-- **Electronics and percussion:** mesh pads, multi-pads, cymbal pads, kick
+- **Electronics and percussion:** mesh pads, multi-pads, cymbal pads, ride
+  pads with a bell and an edge zone, hi-hat pads with their motion sensor, kick
   triggers, drum modules, cowbells, jam blocks, tambourines, triangles and
   bar chimes.
 
@@ -89,7 +96,9 @@ allow values beyond what is sold and flags them in red).
   This is what the app starts with the first time.
 - **High detail**: much finer models (lugs and claws, threaded tension rods,
   snare wires, lathed cymbals, pedal chains and springs, hi-hat clutches,
-  wing screws) with physically based surfaces. Chrome, brass and lacquer reflect like metal and
+  wing screws) with physically based surfaces. Holes in cymbals are cut
+  right through, so you see the floor behind them (Normal draws them as dark
+  spots). Chrome, brass and lacquer reflect like metal and
   lacquer; heads, felt, rubber, wood and carpet stay matte. It is built to run
   smoothly on a laptop. The first switch takes a moment while the app
   prepares the surface textures; the status bar says "Preparing high

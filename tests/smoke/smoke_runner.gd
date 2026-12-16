@@ -61,6 +61,7 @@ static func run(main: Node) -> bool:
 	await _interface(main)
 	await _hands_on(main)
 	await _drag_and_drop(main)
+	await _new_cymbals(main)
 	await _warnings(main)
 	await _measure_and_lists(main)
 	await _quality(main)
@@ -620,6 +621,7 @@ static func _quality(main: Node) -> void:
 	for k in AppSettings.EFFECTS:
 		check(main.app_settings.get_value(k) == AppSettings.DEFAULTS[k], "effect switch back: " + k)
 	await _high_all_effects(main)
+	await _holes_see_through(main)
 	menu.choose(SettingsMenu.ID_NORMAL)
 	await frames(main, 2)
 	check(not Detail.high(), "back to Normal")
@@ -661,6 +663,128 @@ static func _high_all_effects(main: Node) -> void:
 	check(catcher.errors.is_empty(), "no engine errors in High detail with every effect on: " + "; ".join(catcher.errors))
 	for k in AppSettings.EFFECTS:
 		check(main.app_settings.get_value(k) == was.has(k), "effect switch restored after the all-effects check: " + k)
+
+
+## The new cymbal entries in the app: a Pang from its catalog entry comes on
+## a stand of its own, and a Ride dragged onto a clear spot of the floor lands
+## there on a boom stand.
+static func _new_cymbals(main: Node) -> void:
+	var store: KitStore = main.store
+	main.catalog.set_query("")
+	main.apply_starter("Rock 5-piece")
+	main.select(PackedStringArray())
+	main.set_view("front", true)
+	await frames(main, 3)
+	var pangs := _count(store, "pang_cymbal")
+	var entry: Button = main.catalog.entry_for("pang_cymbal")
+	check(entry != null, "catalog lists the Pang")
+	if entry != null:
+		entry.pressed.emit()
+		await frames(main, 1)
+	check(_count(store, "pang_cymbal") == pangs + 1, "Pang added from its catalog entry")
+	if main.selection.size() == 1:
+		var pang := KitDoc.find_item(store.doc, main.selection[0])
+		var holder := KitDoc.find_item(store.doc, pang["placement"].get("parent", "")) if pang.get("type", "") == "pang_cymbal" else {}
+		check(holder.get("type", "") == "boom_cymbal_stand", "the Pang came on a boom stand")
+	store.undo()
+	main.select(PackedStringArray())
+	await frames(main, 1)
+	check(_count(store, "pang_cymbal") == pangs, "one undo takes the Pang back")
+	# From the top, where nothing stands over the spot: over a stand the drop
+	# would clamp the Ride to it instead.
+	main.set_view("top", true)
+	await frames(main, 3)
+	await main.get_tree().physics_frame
+	var cam: Camera3D = main.camera_rig.camera()
+	var origin: Vector2 = main.view_container.get_global_rect().position
+	var clear := (origin + cam.unproject_position(Vector3(1.5, 0, 1.0))).round()
+	check(main.view_container.get_global_rect().has_point(clear), "the open spot is in the top view")
+	var rides := _count(store, "ride_cymbal")
+	var stands := _count(store, "boom_cymbal_stand")
+	var a: Variant = await _start_drag(main, "ride_cymbal", "Ride")
+	if a == null:
+		return
+	await _drag_move(main, a + Vector2(30, 0), clear)
+	check(main.drag_preview.visible and not main.drag_preview.blocked, "a pale Ride preview over a clear spot")
+	var want: Vector2 = main.floor_point(clear - origin)
+	await _drag_release(main, clear)
+	check(_count(store, "ride_cymbal") == rides + 1, "dragging a Ride onto the floor added it")
+	check(_count(store, "boom_cymbal_stand") == stands + 1, "the dragged Ride came on a boom stand")
+	if main.selection.size() == 1:
+		var ride := KitDoc.find_item(store.doc, main.selection[0])
+		var stand := KitDoc.find_item(store.doc, ride["placement"].get("parent", "")) if ride.get("type", "") == "ride_cymbal" else {}
+		var on_floor: bool = not stand.is_empty() and stand["placement"]["kind"] == "floor"
+		check(on_floor and Vector2(stand["placement"]["x"], stand["placement"]["z"]).distance_to(want) < 0.001, "the Ride's stand stands under the pointer")
+	store.undo()
+	await frames(main, 1)
+	check(_count(store, "ride_cymbal") == rides, "one undo takes the dragged Ride back")
+	main.catalog.set_query("")
+
+
+## In High detail a holed cymbal's holes are see-through in the app: seen from
+## the top, the pixel at a hole's centre is what was there before the cymbal,
+## and the pixel on its bow is not.
+static func _holes_see_through(main: Node) -> void:
+	var store: KitStore = main.store
+	var view: KitView = main.kit_view
+	check(Detail.high(), "High detail for the see-through check")
+	main.select(PackedStringArray())
+	main.set_view("top", true)
+	await frames(main, 2)
+	var at := Vector2(-1.3, 0.9)
+	var plan := PlanAdd.plan(store.doc, "crash_cymbal", "", at)
+	var specs: Array = plan.get("specs", [])
+	for spec in specs:
+		if spec["type"] == "crash_cymbal":
+			spec["params"] = {"size": 18, "holes": "o_zone"}
+	check(specs.size() == 2 and store.try_add(specs)["reason"] == "", "room for a holed crash at a clear spot")
+	var ids := store.add_items(specs)
+	main.select(PackedStringArray())
+	await frames(main, 3)
+	var crash := ""
+	for id in ids:
+		if KitDoc.find_item(store.doc, id)["type"] == "crash_cymbal":
+			crash = id
+	var node := view.node_for(crash) if crash != "" else null
+	check(node != null, "the holed crash is in the view")
+	if node == null:
+		return
+	# The hole farthest from the stand: nothing of the stand is under it.
+	var p: Dictionary = KitDoc.find_item(store.doc, crash)["params"]
+	var prof := CymbalMesh.profile(Cymbal.mesh_kind("crash_cymbal", p), p["size"], p["weight"])
+	var base := Vector3(at.x, 0, at.y)
+	var hole := Vector3.ZERO
+	var far := -1.0
+	for h in CymbalHoles.layout("o_zone", p["size"]):
+		var w := node.global_transform * Vector3(h.x, CymbalMesh.surface_y(prof, Vector2(h.x, h.y).length()), h.y)
+		if Vector2(w.x - base.x, w.z - base.z).length() > far:
+			far = Vector2(w.x - base.x, w.z - base.z).length()
+			hole = w
+	# A point on the bow beside it, half-way to the next hole.
+	var lh := node.global_transform.affine_inverse() * hole
+	var turn := Basis(Vector3.UP, PI / CymbalHoles.layout("o_zone", p["size"]).size())
+	var lb := turn * Vector3(lh.x, 0, lh.z)
+	var bow := node.global_transform * Vector3(lb.x, CymbalMesh.surface_y(prof, Vector2(lb.x, lb.z).length()), lb.z)
+	var cam: Camera3D = main.camera_rig.camera()
+	var hp := cam.unproject_position(hole).round()
+	var bp := cam.unproject_position(bow).round()
+	var rect := Rect2(Vector2.ZERO, Vector2(main.viewport.size))
+	check(rect.has_point(hp) and rect.has_point(bp), "the holed crash is in the top view (%s, %s)" % [hp, bp])
+	if not (rect.has_point(hp) and rect.has_point(bp)):
+		store.undo()
+		return
+	var with_it: Image = await main.capture_view(1)
+	store.undo()
+	await frames(main, 2)
+	var without: Image = await main.capture_view(1)
+	var h0 := with_it.get_pixelv(Vector2i(hp))
+	var h1 := without.get_pixelv(Vector2i(hp))
+	var b0 := with_it.get_pixelv(Vector2i(bp))
+	var b1 := without.get_pixelv(Vector2i(bp))
+	var dh := maxf(absf(h0.r - h1.r), maxf(absf(h0.g - h1.g), absf(h0.b - h1.b)))
+	var db := maxf(absf(b0.r - b1.r), maxf(absf(b0.g - b1.g), absf(b0.b - b1.b)))
+	check(dh < 0.08, "you can see through a hole in High (%.3f)" % dh)
+	check(db > 0.15, "the bow hides what's behind it (%.3f)" % db)
 
 
 ## Average brightness of an image, sampled every 16 pixels.

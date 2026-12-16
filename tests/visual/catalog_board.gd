@@ -5,6 +5,9 @@ extends SceneTree
 ## own StageView with the High detail reflection rig.
 ## view: front (default), back, left, right, top, or low (from near the floor,
 ## looking up at raised pieces' undersides); zoom > 1 moves the camera closer.
+## An id may carry settings, "id@key=value@key=value" (for example
+## crash_cymbal@holes=o_zone@size=18); with any of those the pieces are laid
+## out in the order given, the same id as often as it is listed.
 
 const VIEWS := {"front": Vector3(0, 0.35, 1), "back": Vector3(0, 0.35, -1), "left": Vector3(-1, 0.35, 0),
 	"right": Vector3(1, 0.35, 0), "top": Vector3(0, 1.2, 0.35)}
@@ -21,17 +24,31 @@ func _initialize() -> void:
 	if high:
 		Detail.set_level(Detail.HIGH)
 		SurfaceMaps.generate_all()
-	var types: Array[PartType] = []
-	for t in PartRegistry.all():
-		if filter == "" or t.category == filter or filter.split(",").has(t.id):
-			types.append(t)
+	var pieces: Array = []
+	if filter.contains("@"):
+		for entry in filter.split(","):
+			var bits := entry.split("@")
+			var t := PartRegistry.get_type(bits[0])
+			if t == null:
+				push_error("catalog_board: no part type '%s'" % bits[0])
+				continue
+			var over := {}
+			for kv in bits.slice(1):
+				var pair := kv.split("=")
+				over[pair[0]] = _value(pair[1])
+			pieces.append([t, t.defaults().merged(over, true)])
+	else:
+		for t in PartRegistry.all():
+			if filter == "" or t.category == filter or filter.split(",").has(t.id):
+				pieces.append([t, t.defaults()])
 	var world := Node3D.new()
 	root.add_child(world)
 	var x := 0.0
 	var tallest := 0.3
 	var lowest := INF
-	for t in types:
-		var n := t.build(t.defaults())
+	for piece in pieces:
+		var t: PartType = piece[0]
+		var n := t.build(piece[1])
 		if high:
 			var merged := MeshMerge.merge(n)
 			n.free()
@@ -78,3 +95,10 @@ func _initialize() -> void:
 	while Engine.get_process_frames() < 30:
 		await process_frame
 	quit()
+
+
+## A setting's value from its text: true or false, a number, or the text.
+static func _value(text: String) -> Variant:
+	if text == "true" or text == "false":
+		return text == "true"
+	return float(text) if text.is_valid_float() else text

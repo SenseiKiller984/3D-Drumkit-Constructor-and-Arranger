@@ -189,24 +189,29 @@ static func tint(color: Color, holed: ShaderMaterial) -> ShaderMaterial:
 	return m
 
 
-## Normal detail's painted holes: one dark disc per hole lying on the top
-## surface of `prof`, all in one mesh.
+## Normal detail's painted holes: one dark disc per hole on the top surface
+## of `prof` and one under it on the underside, all in one mesh.
 static func spots_mesh(prof: PackedVector2Array, holes: Array[Vector3]) -> ArrayMesh:
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
 	var idx := PackedInt32Array()
 	var seg := 16
-	for h in holes:
-		var c := Vector2(h.x, h.y)
-		var base := verts.size()
-		verts.append(_on_top(prof, c))
-		norms.append(Vector3.UP)
-		for k in seg:
-			var a := TAU * k / seg
-			verts.append(_on_top(prof, c + Vector2(sin(a), cos(a)) * h.z))
-			norms.append(Vector3.UP)
-		for k in seg:
-			idx.append_array([base, base + 1 + k, base + 1 + (k + 1) % seg])
+	# A disc on the top face seen from above, and one on the underside seen
+	# from below (Godot's front faces wind clockwise as seen).
+	for side in [1.0, -1.0]:
+		for h in holes:
+			var c := Vector2(h.x, h.y)
+			var base := verts.size()
+			verts.append(_on_face(prof, c, side))
+			norms.append(Vector3.UP * side)
+			for k in seg:
+				var a := TAU * k / seg
+				verts.append(_on_face(prof, c + Vector2(sin(a), cos(a)) * h.z, side))
+				norms.append(Vector3.UP * side)
+			for k in seg:
+				var b := base + 1 + k
+				var e := base + 1 + (k + 1) % seg
+				idx.append_array([base, e, b] if side > 0.0 else [base, b, e])
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
@@ -264,8 +269,10 @@ static func has_walls(holes: Array[Vector3]) -> bool:
 	return false
 
 
-static func _on_top(prof: PackedVector2Array, p: Vector2) -> Vector3:
-	return Vector3(p.x, CymbalMesh.surface_y(prof, p.length()) + 0.0005, p.y)
+## A point just off the top face (side 1) or the underside (side -1).
+static func _on_face(prof: PackedVector2Array, p: Vector2, side: float) -> Vector3:
+	var y := CymbalMesh.surface_y(prof, p.length()) if side > 0.0 else CymbalMesh.underside_y(prof, p.length())
+	return Vector3(p.x, y + 0.0005 * side, p.y)
 
 
 static func _set_holes(m: ShaderMaterial, holes: Array[Vector3], lat: Dictionary) -> void:

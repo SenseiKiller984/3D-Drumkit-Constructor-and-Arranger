@@ -95,6 +95,34 @@ func test_normal_holes_are_one_painted_mesh() -> void:
 	holed.free()
 
 
+## Godot's front faces wind clockwise, so (b - a) × (c - a) points away from
+## the side a face is seen from. A painted spot shows from above on the top
+## face and from below on the underside, so an upside-down cymbal shows it too.
+func test_painted_spots_show_on_both_faces() -> void:
+	var holed := CymbalMesh.build("crash", 18, "medium", "traditional", {"holes": "o_zone"})
+	var prof := CymbalMesh.mesh_profile("crash", 18, "medium")
+	var a := ((_named(holed, "HoleSpots")[0] as MeshInstance3D).mesh as ArrayMesh).surface_get_arrays(0)
+	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var n: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+	var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	var up := 0
+	var down := 0
+	var wrong := 0
+	for i in range(0, idx.size(), 3):
+		var p := v[idx[i]]
+		var g := (v[idx[i + 1]] - p).cross(v[idx[i + 2]] - p)
+		var r := Vector2(p.x, p.z).length()
+		if g.y < 0.0 and p.y > CymbalMesh.surface_y(prof, r) and n[idx[i]].y > 0.0:
+			up += 1
+		elif g.y > 0.0 and p.y < CymbalMesh.underside_y(prof, r) and n[idx[i]].y < 0.0:
+			down += 1
+		else:
+			wrong += 1
+	var holes := CymbalHoles.layout("o_zone", 18).size()
+	assert_eq([up, down, wrong], [holes * 16, holes * 16, 0], "[up, down, wrong]")
+	holed.free()
+
+
 func test_high_holes_are_cut_by_the_shader() -> void:
 	Detail.set_level("high")
 	var c := CymbalMesh.build("crash", 18, "medium", "traditional", {"holes": "o_zone"})
