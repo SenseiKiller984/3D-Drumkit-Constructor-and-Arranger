@@ -72,6 +72,8 @@ func _init(type_id: String = "crash_cymbal") -> void:
 		params.append(ParamDef.boolean("low_volume", "Low volume", false).in_group("Extras"))
 	params.append_array([
 		ParamDef.boolean("rivets", "Rivets (sizzle)", c.get("rivets", false)).in_group("Extras"),
+		ParamDef.boolean("jingles", "Jingles", false).in_group("Extras"),
+		ParamDef.boolean("chain", "Chain sizzler", false).in_group("Extras"),
 		ParamDef.boolean("inverted", "Mounted upside down", false).in_group("Extras"),
 	])
 
@@ -115,6 +117,8 @@ func build(p: Dictionary) -> Node3D:
 		"rivets": p.get("rivets", false),
 		"holes": p.get("holes", "none"),
 		"low_volume": p.get("low_volume", false),
+		"jingles": p.get("jingles", false),
+		"chain": p.get("chain", false),
 		"inverted": p.get("inverted", false),
 	})
 
@@ -134,12 +138,7 @@ func parts_label(p: Dictionary, display: String) -> String:
 			if k[0] == p.get("kind", ""):
 				title = k[3]
 	var s := "%s %s" % [title, Units.format_param(p["size"], "in", display)]
-	var features := features_of(p)
-	if p.get("low_volume", false):
-		s += ", low volume" + ("," if not features.is_empty() else "")
-	if not features.is_empty():
-		s += " with " + Cymbal.listed(features)
-	return s
+	return s + Cymbal.extras_text(p.get("low_volume", false), features_of(p))
 
 
 ## The extras named in a label, in order.
@@ -149,7 +148,22 @@ func features_of(p: Dictionary) -> Array[String]:
 		out.append(HOLE_WORDS[p["holes"]])
 	if p.get("rivets", false):
 		out.append("rivets")
+	if p.get("jingles", false):
+		out.append("jingles")
+	if p.get("chain", false):
+		out.append("a chain sizzler")
 	return out
+
+
+## A label's tail: ", low volume" and " with " the features, as in
+## "Crash cymbal 18 in, low volume, with O-Zone holes and rivets".
+static func extras_text(low_volume: bool, features: Array[String]) -> String:
+	var s := ""
+	if low_volume:
+		s += ", low volume" + ("," if not features.is_empty() else "")
+	if not features.is_empty():
+		s += " with " + listed(features)
+	return s
 
 
 ## "a", "a and b", "a, b and c".
