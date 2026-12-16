@@ -39,7 +39,3 @@ func build(p: Dictionary) -> Node3D:
 	root.add_child(collar)
 	root.add_child(MeshKit.tube(Vector3(0, _top(p) - 0.05, 0), Vector3(0, _top(p), 0), 0.006, hw, 8))
 	return root
-
-
-func collision_shapes(p: Dictionary) -> Array[Dictionary]:
-	return [{"type": "capsule", "a": Vector3(0, Units.to_m(BASE_CM, "cm"), 0), "b": Vector3(0, _top(p), 0), "radius": 0.02}]

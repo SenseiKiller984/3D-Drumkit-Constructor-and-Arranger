@@ -67,8 +67,6 @@ func test_sockets_strikes_and_shapes_are_finite() -> void:
 					assert_true(ids.has(s.mirror_id), label + " mirror of " + s.id)
 			for sp in t.strike_points(p):
 				assert_true(_finite(sp["pos"]) and ["hand", "foot"].has(sp["limb"]), label + " strike " + str(sp.get("id")))
-			for c in t.collision_shapes(p):
-				assert_true(["cylinder", "capsule"].has(c["type"]), label + " shape")
 
 
 func test_sockets_lie_on_the_centre_plane_or_have_a_mirror() -> void:

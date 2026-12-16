@@ -70,7 +70,6 @@ func test_gong_faces_the_drummer_with_a_hand_ring() -> void:
 	assert_eq(sp["limb"], "hand")
 	assert_vec_near(sp["normal"], Vector3(0, 0, 1))
 	assert_near(sp["ring"], 0.5 * 32 * 0.0254 / 2, 1e-6)
-	assert_vec_near(g.collision_shapes(g.defaults())[0]["axis"], Vector3(0, 0, 1))
 	assert_eq(g.parts_label(g.defaults(), "in"), "Chau gong 32 in")
 
 

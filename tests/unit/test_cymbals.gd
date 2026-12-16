@@ -43,9 +43,6 @@ func test_cymbal_strike_ring_is_three_quarters_out() -> void:
 	assert_eq(sp["limb"], "hand")
 	assert_near(sp["ring"], 0.75 * 9 * IN, 0.0005)
 	assert_near((sp["pos"] as Vector3).x, 0.0, 1e-6)
-	var c: Dictionary = t.collision_shapes(p)[0]
-	assert_near(c["radius"], 9 * IN, 0.0005)
-	assert_near(c["half_height"], 0.015, 1e-6)
 
 
 func test_hihat_gap_moves_top_cymbal() -> void:

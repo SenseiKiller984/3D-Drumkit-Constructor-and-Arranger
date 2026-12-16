@@ -19,6 +19,10 @@ const KEY_TURN := 15.0
 const KEY_TURN_FINE := 5.0
 
 enum Mode { NONE, HOLD, PRESS_ITEM, PRESS_EMPTY, MOVE, MOUNT, ROTATE, ORBIT, PAN, BOX }
+## How far (metres, degrees) the cursor runs ahead of a stopped piece before
+## a toast says what it ran into.
+const BLOCK_TOAST_M := 0.05
+const BLOCK_TOAST_DEG := 5.0
 
 var selection := PackedStringArray()
 var store: KitStore
@@ -41,6 +45,14 @@ var _press_measure := false
 var _plane_y := 0.0
 var _changed := false
 var _ring_angle := 0.0
+## Where the cursor has asked a drag to take the selection, and how far it
+## has gone: a piece stops where it meets another and catches up with the
+## cursor once the spot under it is clear (floor metres, or ring degrees).
+var _drag_want := Vector2.ZERO
+var _drag_got := Vector2.ZERO
+var _turn_want := 0.0
+var _turn_got := 0.0
+var _block_shown := false
 var _hover := ""
 var _box: Panel
 
@@ -271,6 +283,9 @@ func _left_down(pos: Vector2, shift: bool) -> void:
 	if ring.visible and not shift and not pick(pos, RING_MASK).is_empty():
 		_mode = Mode.ROTATE
 		_ring_angle = _angle_on_ring(pos)
+		_turn_want = 0.0
+		_turn_got = 0.0
+		_block_shown = false
 		ring.set_active(true)
 		store.begin_gesture()
 		return
@@ -312,8 +327,11 @@ func _motion(pos: Vector2, rel: Vector2) -> void:
 		Mode.MOVE:
 			var d := floor_delta(rig.camera(), _last_pos, pos, _plane_y)
 			if d.length() > 0.0:
-				store.move_floor(selection, d.x, d.y)
-				_changed = true
+				_drag_want += d
+				var was := _drag_got
+				_drag_got = drag_step(store, selection, _drag_want, _drag_got)
+				_changed = _changed or _drag_got != was
+				_toast_block(_drag_want.distance_to(_drag_got) > BLOCK_TOAST_M)
 		Mode.MOUNT:
 			var hit := pick(pos, MARKER_MASK)
 			markers.set_hover(hit.get("collider"))
@@ -321,8 +339,11 @@ func _motion(pos: Vector2, rel: Vector2) -> void:
 			var a := _angle_on_ring(pos)
 			var delta := rad_to_deg(wrapf(a - _ring_angle, -PI, PI))
 			if absf(delta) > 0.0:
-				store.rotate_floor(selection, delta, ring.centre)
-				_changed = true
+				_turn_want += delta
+				var got := store.rotate_floor(selection, _turn_want - _turn_got, ring.centre)
+				_turn_got += got
+				_changed = _changed or got != 0.0
+				_toast_block(absf(_turn_want - _turn_got) > BLOCK_TOAST_DEG)
 			_ring_angle = a
 		Mode.BOX:
 			var r := Rect2(_press_pos, pos - _press_pos).abs()
@@ -330,6 +351,23 @@ func _motion(pos: Vector2, rel: Vector2) -> void:
 			_box.size = r.size
 			_box.visible = r.size.length() >= DRAG_THRESHOLD
 	_last_pos = pos
+
+
+## One step of a floor drag: moves the selection toward `want` (the
+## cursor's offset since the press) from `got` (how far it has gone) as far
+## as it can. Returns the new `got`.
+static func drag_step(s: KitStore, ids: PackedStringArray, want: Vector2, got: Vector2) -> Vector2:
+	var left := want - got
+	if left.length() <= 0.0:
+		return got
+	return got + s.move_floor(ids, left.x, left.y)
+
+
+## Once per drag, says why the selection stopped while the cursor ran on.
+func _toast_block(behind: bool) -> void:
+	if behind and not _block_shown and store.blocked_by != "":
+		_block_shown = true
+		toast_requested.emit(store.blocked_by)
 
 
 func _start_item_drag() -> void:
@@ -344,6 +382,9 @@ func _start_item_drag() -> void:
 	if it["placement"]["kind"] == "floor":
 		var xf: Transform3D = kit_view.latest_world()["xforms"].get(_press_item, Transform3D.IDENTITY)
 		_plane_y = xf.origin.y
+		_drag_want = Vector2.ZERO
+		_drag_got = Vector2.ZERO
+		_block_shown = false
 		_mode = Mode.MOVE
 		store.begin_gesture()
 	else:

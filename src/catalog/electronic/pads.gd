@@ -420,23 +420,6 @@ func strike_points(p: Dictionary) -> Array[Dictionary]:
 	return []
 
 
-func collision_shapes(p: Dictionary) -> Array[Dictionary]:
-	match id:
-		"mesh_pad":
-			return [DrumCommon.upright_cylinder(Vector3(0, MESH_PAD_DEPTH * 0.5, 0), Units.to_m(p["diameter"], "in") * 0.5 + 0.012, MESH_PAD_DEPTH * 0.5)]
-		"cymbal_pad":
-			return [DrumCommon.upright_cylinder(Vector3(0, 0.01, 0), Units.to_m(p["size"], "in") * 0.5, 0.02)]
-		"kick_trigger_pad":
-			var h := Units.to_m(p["height"], "cm")
-			return [DrumCommon.upright_cylinder(Vector3(0, (h + 0.02) * 0.5, -0.08), Units.to_m(p["width"], "cm") * 0.5 + 0.03, (h + 0.02) * 0.5)]
-		"multi_pad":
-			return [DrumCommon.upright_cylinder(Vector3(0, SLAB * 0.5, 0), maxf(Units.to_m(p["width"], "cm"), Units.to_m(p["depth"], "cm")) * 0.55, SLAB * 0.5)]
-		"drum_module":
-			var h := Units.to_m(p["height"], "cm")
-			return [DrumCommon.upright_cylinder(Vector3(0, h * 0.5 + 0.02, 0), Units.to_m(p["width"], "cm") * 0.5, h * 0.5)]
-	return []
-
-
 func parts_label(p: Dictionary, display: String) -> String:
 	match id:
 		"mesh_pad":

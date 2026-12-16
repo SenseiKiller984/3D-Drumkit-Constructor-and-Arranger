@@ -67,13 +67,3 @@ func build(p: Dictionary) -> Node3D:
 	hook.transform = Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3(0, h - 0.01, 0))
 	root.add_child(hook)
 	return root
-
-
-func collision_shapes(p: Dictionary) -> Array[Dictionary]:
-	var w := _w(p)
-	var h := _h(p)
-	return [
-		{"type": "capsule", "a": Vector3(-w, 0.03, 0), "b": Vector3(-w, h, 0), "radius": POST_R},
-		{"type": "capsule", "a": Vector3(w, 0.03, 0), "b": Vector3(w, h, 0), "radius": POST_R},
-		{"type": "capsule", "a": Vector3(-w, h, 0), "b": Vector3(w, h, 0), "radius": POST_R},
-	]

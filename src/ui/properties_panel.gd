@@ -309,6 +309,7 @@ func _apply_place(id: String, key: String, v: float) -> void:
 	var reason := store.set_placement(id, p)
 	if reason != "":
 		toast_requested.emit(reason)
+		refresh.call_deferred()
 
 
 func _fill_sockets(it: Dictionary, parent: Dictionary, pt: PartType) -> void:

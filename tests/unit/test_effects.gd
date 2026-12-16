@@ -79,3 +79,17 @@ func test_compatibility_renderer_never_enables_unsupported() -> void:
 	assert_eq(vp.screen_space_aa, Viewport.SCREEN_SPACE_AA_DISABLED, "no SMAA outside Forward+/Mobile")
 	sv.free()
 	vp.free()
+
+
+## The view's own first setup already follows the renderer it is given, so on
+## Compatibility the Forward+ only effects are not switched on even before the
+## app applies the saved switches.
+func test_first_setup_follows_the_renderer() -> void:
+	var sv := StageView.new("gl_compatibility")
+	var e := sv.environment()
+	assert_false(e.ssao_enabled or e.ssil_enabled or e.ssr_enabled or e.sdfgi_enabled, "Forward+ only effects stay off from the start")
+	assert_true(e.glow_enabled, "glow, which works there, is on")
+	sv.free()
+	var plus := StageView.new("forward_plus")
+	assert_true(plus.environment().ssr_enabled and plus.environment().ssil_enabled, "Forward+ gets the defaults")
+	plus.free()

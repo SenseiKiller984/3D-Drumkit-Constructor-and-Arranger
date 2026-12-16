@@ -178,15 +178,6 @@ func _clamp(at: Vector3, size: Vector3, bolt_dir: Vector3, finish: String, dark:
 	return Detail.tag(n, "rack_clamp")
 
 
-func collision_shapes(p: Dictionary) -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
-	for s in sockets(p):
-		var pts := s.points()
-		for i in range(1, pts.size()):
-			out.append({"type": "capsule", "a": pts[i - 1], "b": pts[i], "radius": BAR_R})
-	return out
-
-
 func parts_label(p: Dictionary, _display: String) -> String:
 	match p.get("shape", "wrap"):
 		"straight":

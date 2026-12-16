@@ -104,9 +104,5 @@ static func add_l_arm(root: Node3D, from: Vector3, post: Vector3, axis: Vector3,
 	root.add_child(MeshKit.tube(elbow, post + axis * 0.05, 0.0085, hw, 10))
 
 
-func collision_shapes(p: Dictionary) -> Array[Dictionary]:
-	return [{"type": "capsule", "a": Vector3(0, 0.35, 0), "b": _top(p), "radius": 0.025}]
-
-
 func parts_label(_p: Dictionary, _display: String) -> String:
 	return name

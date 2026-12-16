@@ -133,6 +133,21 @@ func test_second_tom_goes_on_the_free_holder_post() -> void:
 	assert_eq(ids, ["hoop"], "a full holder leaves only the hoop")
 
 
+## With every spot on the hoop taken, the hoop route is no longer offered,
+## and asking for it says there is no room instead of clamping the tom
+## somewhere it doesn't fit.
+func test_a_full_hoop_says_there_is_no_room() -> void:
+	var s := _kick_store()
+	var kick := _kick_id(s)
+	for sid in PlanAdd.HOOP_SOCKETS:
+		for a in PlanAdd.HOOP_ALONG:
+			assert_eq(s.add_items([{"ref": "c", "type": "hoop_clamp", "params": {}, "placement": KitDoc.mount_placement(kick, sid, a, 0.0)}]).size(), 1, "setup: clamp at %s %s" % [sid, a])
+	var ids: Array = PlanAdd.routes(s.doc, "rack_tom", kick).map(func(r: Dictionary) -> String: return r["id"])
+	assert_eq(ids, ["shell"], "only the shell mount is left")
+	var plan := PlanAdd.plan(s.doc, "rack_tom", kick, Vector2.ZERO, "multi_clamp", "hoop")
+	assert_eq(plan.get("error", ""), "There's no room on the bass drum hoop for the rack tom.")
+
+
 func test_shell_mounted_toms_face_the_drummer() -> void:
 	var s := _kick_store(true)
 	var kick := _kick_id(s)

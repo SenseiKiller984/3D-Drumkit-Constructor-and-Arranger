@@ -37,7 +37,7 @@ func build(p: Dictionary) -> Node3D:
 	root.name = "CymbalArm"
 	var finish: String = p.get("hardware", "chrome")
 	var hw := Materials.hardware(finish)
-	root.add_child(MeshKit.tube(Vector3(0, -0.04, 0), Vector3.ZERO, 0.011, hw, 12))
+	root.add_child(MeshKit.tube(Vector3(0, -0.02, 0), Vector3.ZERO, 0.011, hw, 12))
 	var knuckle := MeshKit.sphere(0.016, hw, 12)
 	root.add_child(knuckle)
 	root.add_child(MeshKit.tube(Vector3.ZERO, _tip(p), 0.0085, hw, 12))

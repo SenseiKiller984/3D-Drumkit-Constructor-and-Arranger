@@ -99,7 +99,6 @@ func test_rug_is_flat_and_left_out_of_the_footprint() -> void:
 	var t := _t("drum_rug")
 	assert_false(t.in_footprint)
 	assert_true(t.background)
-	assert_eq(t.collision_shapes(t.defaults()).size(), 0)
 	var n := t.build(t.defaults())
 	var b := MeshKit.aabb_of(n)
 	n.free()

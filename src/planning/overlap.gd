@@ -1,70 +1,130 @@
 class_name Overlap
-## Pieces that pass through each other, from their collision shapes (local
-## cylinders and capsules). Bounding spheres rule out far pairs. Tubes
-## (capsules) are tested exactly: against a tube by the distance between their
-## axes, against a cylinder by the distance to its axis within its height, so
-## thin tubes and discs cannot slip between sample points. Two cylinders test
-## sample points of each inside the other. A piece never overlaps
-## the pieces it hangs from or that hang from it, and background pieces (the
-## rug) never overlap anything.
+## Pieces that pass through each other. Each piece's shapes come from its
+## model (ModelShapes: cylinders, capsules and boxes), so every bar, leg and
+## bracket counts. Bounding spheres rule out far pairs; tubes against tubes
+## use the distance between their axes, and every other pair is tested
+## exactly with GJK on the two convex shapes. Shapes must sink more than
+## SLACK into each other, so pieces resting against each other do not count.
+## A piece never overlaps the piece it hangs on or the pieces hung directly
+## on it, since those meet at the mount; anything further up or down the
+## chain must stay clear (a module's bracket through the stand it is clamped
+## to is an overlap). Background pieces (the rug) never overlap anything.
 
-const ANGLES := 12
-const AXIS_POINTS := 9
-const AROUND := 6
+const SLACK := 0.001
+const GJK_STEPS := 64
+const WORLD_CACHE_MAX := 2048
+
+## Each piece's shapes in world space from the last check, by item id:
+## {"local": ModelShapes' array, "xform", "shapes"}. A drag checks the same
+## kit over and over with only the moved pieces changed.
+static var _world_cache := {}
 
 
-static func check(doc: Dictionary, world: Dictionary) -> Array[Dictionary]:
+## Overlap warnings. With `only` ({id: true}), just the pairs that involve
+## one of those pieces.
+static func check(doc: Dictionary, world: Dictionary, only: Dictionary = {}) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	var xforms: Dictionary = world["xforms"]
 	var display: String = doc.get("units", "in")
-	var entries: Array[Dictionary] = []
-	for it in doc["items"]:
-		var t := PartRegistry.get_type(it["type"])
-		if t == null or t.background or not xforms.has(it["id"]):
-			continue
-		var shapes: Array[Dictionary] = []
-		for s in t.collision_shapes(it["params"]):
-			shapes.append(to_world(s, xforms[it["id"]]))
-		if shapes.is_empty():
-			continue
-		entries.append({"item": it, "type": t, "shapes": shapes, "ancestors": _ancestors(doc, it)})
+	for pair in pairs(doc, world, only):
+		var a: Dictionary = pair[0]
+		var b: Dictionary = pair[1]
+		out.append({
+			"kind": "overlap",
+			"ids": PackedStringArray([a["id"], b["id"]]),
+			"message": "%s overlaps %s." % [
+				(a["type"] as PartType).parts_label(a["item"]["params"], display),
+				(b["type"] as PartType).parts_label(b["item"]["params"], display),
+			],
+		})
+	return out
+
+
+## The overlapping pairs as [entry, entry] (each {id, item, type, ...}).
+static func pairs(doc: Dictionary, world: Dictionary, only: Dictionary = {}) -> Array:
+	var out: Array = []
+	var entries := _entries(doc, world)
 	for i in entries.size():
 		for j in range(i + 1, entries.size()):
 			var a: Dictionary = entries[i]
 			var b: Dictionary = entries[j]
-			var a_id: String = a["item"]["id"]
-			var b_id: String = b["item"]["id"]
-			if a["ancestors"].has(b_id) or b["ancestors"].has(a_id):
+			if not only.is_empty() and not only.has(a["id"]) and not only.has(b["id"]):
 				continue
-			if _items_overlap(a["shapes"], b["shapes"]):
-				out.append({
-					"kind": "overlap",
-					"ids": PackedStringArray([a_id, b_id]),
-					"message": "%s overlaps %s." % [
-						(a["type"] as PartType).parts_label(a["item"]["params"], display),
-						(b["type"] as PartType).parts_label(b["item"]["params"], display),
-					],
-				})
+			if a["parent"] == b["id"] or b["parent"] == a["id"]:
+				continue
+			if (a["center"] as Vector3).distance_to(b["center"]) > float(a["radius"]) + float(b["radius"]):
+				continue
+			if _items_overlap(_near(_world_shapes(a), b), _near(_world_shapes(b), a)):
+				out.append([a, b])
 	return out
 
 
-static func _ancestors(doc: Dictionary, it: Dictionary) -> Dictionary:
+## "a|b" keys (ids sorted) of the overlapping pairs.
+static func pair_keys(doc: Dictionary, world: Dictionary, only: Dictionary = {}) -> Dictionary:
 	var out := {}
-	var cur := it
-	while cur["placement"].get("kind", "") == "mount":
-		var pid: String = cur["placement"]["parent"]
-		if out.has(pid):
-			break
-		out[pid] = true
-		cur = KitDoc.find_item(doc, pid)
-		if cur.is_empty():
-			break
+	for pair in pairs(doc, world, only):
+		out[key_of(pair[0]["id"], pair[1]["id"])] = true
 	return out
 
 
-static func _items_overlap(a: Array[Dictionary], b: Array[Dictionary]) -> bool:
+static func key_of(a: String, b: String) -> String:
+	return "%s|%s" % [a, b] if a < b else "%s|%s" % [b, a]
+
+
+static func _entries(doc: Dictionary, world: Dictionary) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var xforms: Dictionary = world["xforms"]
+	for it in doc["items"]:
+		var t := PartRegistry.get_type(it["type"])
+		if t == null or t.background or not xforms.has(it["id"]):
+			continue
+		var local := ModelShapes.bounds_of(t, it["params"])
+		if local.is_empty():
+			continue
+		var xf: Transform3D = xforms[it["id"]]
+		out.append({
+			"id": it["id"], "item": it, "type": t, "xform": xf,
+			"center": xf * (local["center"] as Vector3), "radius": local["radius"],
+			"parent": it["placement"].get("parent", "") if it["placement"].get("kind", "") == "mount" else "",
+		})
+	return out
+
+
+static func _world_shapes(e: Dictionary) -> Array:
+	if e.has("shapes"):
+		return e["shapes"]
+	var xf: Transform3D = e["xform"]
+	var local := ModelShapes.of(e["type"], e["item"]["params"])
+	var kept: Dictionary = _world_cache.get(e["id"], {})
+	if not kept.is_empty() and is_same(kept["local"], local) and kept["xform"] == xf:
+		e["shapes"] = kept["shapes"]
+		return e["shapes"]
+	var shapes: Array = []
+	for s in local:
+		var w := to_world(s, xf)
+		var bd := bounds(w)
+		w["bc"] = bd["center"]
+		w["br"] = bd["radius"]
+		shapes.append(w)
+	if _world_cache.size() >= WORLD_CACHE_MAX:
+		_world_cache.clear()
+	_world_cache[e["id"]] = {"local": local, "xform": xf, "shapes": shapes}
+	e["shapes"] = shapes
+	return shapes
+
+
+## The shapes that reach into the sphere around entry `other`: only those can
+## touch any of its shapes.
+static func _near(shapes: Array, other: Dictionary) -> Array:
+	var c: Vector3 = other["center"]
+	var r: float = other["radius"]
+	return shapes.filter(func(sh: Dictionary) -> bool: return (sh["bc"] as Vector3).distance_to(c) <= float(sh["br"]) + r)
+
+
+static func _items_overlap(a: Array, b: Array) -> bool:
 	for sa in a:
 		for sb in b:
+			if (sa["bc"] as Vector3).distance_to(sb["bc"]) > float(sa["br"]) + float(sb["br"]):
+				continue
 			if shapes_overlap(sa, sb):
 				return true
 	return false
@@ -76,24 +136,20 @@ static func shapes_overlap(a: Dictionary, b: Dictionary) -> bool:
 	if (ba["center"] as Vector3).distance_to(bb["center"]) > float(ba["radius"]) + float(bb["radius"]):
 		return false
 	if a["type"] == "capsule" and b["type"] == "capsule":
-		return segment_distance(a["a"], a["b"], b["a"], b["b"]) <= float(a["radius"]) + float(b["radius"])
-	if a["type"] == "capsule":
-		return capsule_hits_cylinder(a, b)
-	if b["type"] == "capsule":
-		return capsule_hits_cylinder(b, a)
-	for p in samples(a):
-		if contains(b, p):
-			return true
-	for p in samples(b):
-		if contains(a, p):
-			return true
-	return false
+		return segment_distance(a["a"], a["b"], b["a"], b["b"]) < float(a["radius"]) + float(b["radius"]) - SLACK
+	return gjk(_shrunk(a, SLACK * 0.5), _shrunk(b, SLACK * 0.5))
 
 
-## A local collision shape moved into world space.
+## A local shape moved into world space (rigid `xf`).
 static func to_world(s: Dictionary, xf: Transform3D) -> Dictionary:
-	if s["type"] == "capsule":
-		return {"type": "capsule", "a": xf * (s["a"] as Vector3), "b": xf * (s["b"] as Vector3), "radius": s["radius"]}
+	match s["type"]:
+		"capsule":
+			return {"type": "capsule", "a": xf * (s["a"] as Vector3), "b": xf * (s["b"] as Vector3), "radius": s["radius"]}
+		"box":
+			return {
+				"type": "box", "center": xf * (s["center"] as Vector3), "half": s["half"],
+				"axes": [(xf.basis * (s["axes"][0] as Vector3)).normalized(), (xf.basis * (s["axes"][1] as Vector3)).normalized(), (xf.basis * (s["axes"][2] as Vector3)).normalized()],
+			}
 	return {
 		"type": "cylinder", "center": xf * (s["center"] as Vector3),
 		"axis": (xf.basis * (s["axis"] as Vector3)).normalized(),
@@ -102,90 +158,172 @@ static func to_world(s: Dictionary, xf: Transform3D) -> Dictionary:
 
 
 static func bounds(s: Dictionary) -> Dictionary:
-	if s["type"] == "capsule":
-		var a: Vector3 = s["a"]
-		var b: Vector3 = s["b"]
-		return {"center": (a + b) * 0.5, "radius": a.distance_to(b) * 0.5 + float(s["radius"])}
+	match s["type"]:
+		"capsule":
+			var a: Vector3 = s["a"]
+			var b: Vector3 = s["b"]
+			return {"center": (a + b) * 0.5, "radius": a.distance_to(b) * 0.5 + float(s["radius"])}
+		"box":
+			return {"center": s["center"], "radius": (s["half"] as Vector3).length()}
 	var r: float = s["radius"]
 	var h: float = s["half_height"]
 	return {"center": s["center"], "radius": sqrt(r * r + h * h)}
 
 
-## Sample points of a shape. Cylinder: three slices (centre and ends, kept
-## just inside), each with its centre and rings at 0.5 and 0.95 of the
-## radius. Capsule: points along its axis and a ring around its middle.
-static func samples(s: Dictionary) -> PackedVector3Array:
-	var out := PackedVector3Array()
-	if s["type"] == "capsule":
-		var a: Vector3 = s["a"]
-		var b: Vector3 = s["b"]
-		for i in AXIS_POINTS:
-			out.append(a.lerp(b, float(i) / (AXIS_POINTS - 1)))
-		var axis := (b - a).normalized() if a.distance_to(b) > 1e-6 else Vector3.UP
-		var frame := _perp(axis)
-		var mid := (a + b) * 0.5
-		var r: float = float(s["radius"]) * 0.95
-		for i in AROUND:
-			var ang := TAU * i / AROUND
-			out.append(mid + (frame[0] * cos(ang) + frame[1] * sin(ang)) * r)
-		return out
-	var c: Vector3 = s["center"]
-	var ax: Vector3 = s["axis"]
-	var f := _perp(ax)
-	var rad: float = s["radius"]
-	var h: float = float(s["half_height"]) * 0.9
-	for t in [-h, 0.0, h]:
-		var sc: Vector3 = c + ax * float(t)
-		out.append(sc)
-		for k in [0.5, 0.95]:
-			for i in ANGLES:
-				var ang := TAU * i / ANGLES
-				out.append(sc + (f[0] * cos(ang) + f[1] * sin(ang)) * rad * float(k))
-	return out
-
-
 static func contains(s: Dictionary, p: Vector3) -> bool:
-	if s["type"] == "capsule":
-		var a: Vector3 = s["a"]
-		var b: Vector3 = s["b"]
-		var ab := b - a
-		var t := 0.0 if ab.length_squared() < 1e-12 else clampf((p - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
-		return p.distance_to(a + ab * t) <= float(s["radius"])
+	match s["type"]:
+		"capsule":
+			var a: Vector3 = s["a"]
+			var ab: Vector3 = (s["b"] as Vector3) - a
+			var t := 0.0 if ab.length_squared() < 1e-12 else clampf((p - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
+			return p.distance_to(a + ab * t) <= float(s["radius"])
+		"box":
+			var v: Vector3 = p - (s["center"] as Vector3)
+			var h: Vector3 = s["half"]
+			for i in 3:
+				if absf(v.dot(s["axes"][i])) > h[i] + 1e-9:
+					return false
+			return true
 	var d: Vector3 = p - (s["center"] as Vector3)
 	var ax: Vector3 = s["axis"]
 	var along := d.dot(ax)
-	if absf(along) > float(s["half_height"]):
+	if absf(along) > float(s["half_height"]) + 1e-9:
 		return false
-	return (d - ax * along).length() <= float(s["radius"])
+	return (d - ax * along).length() <= float(s["radius"]) + 1e-9
 
 
-## A tube against a cylinder: the part of the tube's axis within the
-## cylinder's height (widened by the tube's radius) must come within the two
-## radii of the cylinder's axis.
-static func capsule_hits_cylinder(cap: Dictionary, cyl: Dictionary) -> bool:
-	var c: Vector3 = cyl["center"]
-	var ax: Vector3 = cyl["axis"]
-	var h: float = cyl["half_height"]
-	var r: float = cap["radius"]
-	var a: Vector3 = cap["a"]
-	var b: Vector3 = cap["b"]
-	var ta := (a - c).dot(ax)
-	var tb := (b - c).dot(ax)
-	var lim := h + r
-	var s0 := 0.0
-	var s1 := 1.0
-	var dt := tb - ta
-	if absf(dt) < 1e-9:
-		if absf(ta) > lim:
+## The shape made `m` smaller all round.
+static func _shrunk(s: Dictionary, m: float) -> Dictionary:
+	var o := s.duplicate()
+	match s["type"]:
+		"capsule":
+			o["radius"] = maxf(float(s["radius"]) - m, 0.0)
+		"box":
+			var h: Vector3 = s["half"]
+			o["half"] = Vector3(maxf(h.x - m, 0.0), maxf(h.y - m, 0.0), maxf(h.z - m, 0.0))
+		_:
+			o["radius"] = maxf(float(s["radius"]) - m, 0.0)
+			o["half_height"] = maxf(float(s["half_height"]) - m, 0.0)
+	return o
+
+
+## The point of a shape furthest along `d`.
+static func support(s: Dictionary, d: Vector3) -> Vector3:
+	match s["type"]:
+		"capsule":
+			var a: Vector3 = s["a"]
+			var b: Vector3 = s["b"]
+			var p := a if a.dot(d) >= b.dot(d) else b
+			var len := d.length()
+			return p + d * (float(s["radius"]) / len) if len > 1e-12 else p
+		"box":
+			var p: Vector3 = s["center"]
+			var h: Vector3 = s["half"]
+			for i in 3:
+				var ax: Vector3 = s["axes"][i]
+				p += ax * (h[i] if ax.dot(d) >= 0.0 else -h[i])
+			return p
+	var ax: Vector3 = s["axis"]
+	var along := d.dot(ax)
+	var p: Vector3 = (s["center"] as Vector3) + ax * (float(s["half_height"]) if along >= 0.0 else -float(s["half_height"]))
+	var side := d - ax * along
+	var sl := side.length()
+	if sl > 1e-12:
+		p += side * (float(s["radius"]) / sl)
+	return p
+
+
+## True when two convex shapes share a point (GJK).
+static func gjk(a: Dictionary, b: Dictionary) -> bool:
+	var d: Vector3 = (bounds(a)["center"] as Vector3) - (bounds(b)["center"] as Vector3)
+	if d.length_squared() < 1e-18:
+		d = Vector3.RIGHT
+	var p := support(a, d) - support(b, -d)
+	var simplex: Array[Vector3] = [p]
+	d = -p
+	for i in GJK_STEPS:
+		if d.length_squared() < 1e-24:
+			return true
+		p = support(a, d) - support(b, -d)
+		if p.dot(d) <= 0.0:
 			return false
-	else:
-		var u0 := (-lim - ta) / dt
-		var u1 := (lim - ta) / dt
-		s0 = maxf(s0, minf(u0, u1))
-		s1 = minf(s1, maxf(u0, u1))
-		if s0 > s1:
-			return false
-	return segment_distance(a.lerp(b, s0), a.lerp(b, s1), c - ax * h, c + ax * h) <= float(cyl["radius"]) + r
+		simplex.append(p)
+		d = _next(simplex)
+		if d == Vector3.ZERO:
+			return true
+	return false
+
+
+## Moves the simplex to the part nearest the origin and returns the next
+## search direction, or zero when the simplex holds the origin.
+static func _next(s: Array[Vector3]) -> Vector3:
+	match s.size():
+		2:
+			return _line(s)
+		3:
+			return _triangle(s)
+	return _tetra(s)
+
+
+static func _line(s: Array[Vector3]) -> Vector3:
+	var a := s[1]
+	var b := s[0]
+	var ab := b - a
+	var ao := -a
+	if ab.dot(ao) > 0.0:
+		var d := ab.cross(ao).cross(ab)
+		return d if d.length_squared() > 1e-24 else Vector3.ZERO
+	s.assign([a])
+	return ao
+
+
+static func _triangle(s: Array[Vector3]) -> Vector3:
+	var a := s[2]
+	var b := s[1]
+	var c := s[0]
+	var ab := b - a
+	var ac := c - a
+	var ao := -a
+	var abc := ab.cross(ac)
+	if abc.cross(ac).dot(ao) > 0.0:
+		if ac.dot(ao) > 0.0:
+			s.assign([c, a])
+			var d := ac.cross(ao).cross(ac)
+			return d if d.length_squared() > 1e-24 else Vector3.ZERO
+		s.assign([b, a])
+		return _line(s)
+	if ab.cross(abc).dot(ao) > 0.0:
+		s.assign([b, a])
+		return _line(s)
+	var side := abc.dot(ao)
+	if side > 0.0:
+		s.assign([c, b, a])
+		return abc
+	if side < 0.0:
+		s.assign([b, c, a])
+		return -abc
+	return Vector3.ZERO
+
+
+static func _tetra(s: Array[Vector3]) -> Vector3:
+	var a := s[3]
+	var b := s[2]
+	var c := s[1]
+	var d := s[0]
+	var ab := b - a
+	var ac := c - a
+	var ad := d - a
+	var ao := -a
+	if ab.cross(ac).dot(ao) > 0.0:
+		s.assign([c, b, a])
+		return _triangle(s)
+	if ac.cross(ad).dot(ao) > 0.0:
+		s.assign([d, c, a])
+		return _triangle(s)
+	if ad.cross(ab).dot(ao) > 0.0:
+		s.assign([b, d, a])
+		return _triangle(s)
+	return Vector3.ZERO
 
 
 ## Shortest distance between segments p1-q1 and p2-q2.
@@ -220,7 +358,8 @@ static func segment_distance(p1: Vector3, q1: Vector3, p2: Vector3, q2: Vector3)
 	return (p1 + d1 * s).distance_to(p2 + d2 * t)
 
 
-static func _perp(axis: Vector3) -> Array[Vector3]:
+## Two unit vectors at right angles to `axis` and to each other.
+static func perpendicular(axis: Vector3) -> Array[Vector3]:
 	var other := Vector3.RIGHT if absf(axis.x) < 0.9 else Vector3.FORWARD
 	var u := axis.cross(other).normalized()
 	return [u, axis.cross(u).normalized()]

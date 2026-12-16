@@ -91,11 +91,5 @@ func strike_points(p: Dictionary) -> Array[Dictionary]:
 	return [DrumCommon.batter_strike(Vector3(0, batter_height(p), 0), r)]
 
 
-func collision_shapes(p: Dictionary) -> Array[Dictionary]:
-	var r := Units.to_m(p["diameter"], "in") * 0.5
-	var bh := batter_height(p)
-	return [DrumCommon.upright_cylinder(Vector3(0, bh * 0.5, 0), r + 0.02, bh * 0.5)]
-
-
 func parts_label(p: Dictionary, display: String) -> String:
 	return DrumCommon.label("Floor tom", p, display)

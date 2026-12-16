@@ -89,14 +89,5 @@ func strike_points(p: Dictionary) -> Array[Dictionary]:
 	return [{"id": "top", "label": "Top cymbal", "limb": "hand", "pos": Vector3(0, y, 0), "normal": Vector3.UP, "ring": r * 0.7}]
 
 
-func collision_shapes(p: Dictionary) -> Array[Dictionary]:
-	var r := Units.to_m(p["size"], "in") * 0.5
-	var bottom := CymbalMesh.profile("hihat", p["size"], p["bottom_weight"])
-	var top := CymbalMesh.profile("hihat", p["size"], p["top_weight"])
-	var lo := CymbalMesh.edge_y(bottom).y
-	var hi := top_origin_y(p) + CymbalMesh.top_y(top)
-	return [{"type": "cylinder", "center": Vector3(0, (lo + hi) * 0.5, 0), "axis": Vector3.UP, "radius": r, "half_height": maxf((hi - lo) * 0.5, 0.015)}]
-
-
 func parts_label(p: Dictionary, display: String) -> String:
 	return "Hi-hat cymbals %s (pair)" % Units.format_param(p["size"], "in", display)

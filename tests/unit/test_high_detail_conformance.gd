@@ -38,7 +38,7 @@ func _attachment(t: PartType, p: Dictionary) -> String:
 	for s in t.sockets(p):
 		parts.append("%s %s" % [s.id, s.pose(0.5)])
 	parts.append(str(t.strike_points(p)))
-	parts.append(str(t.collision_shapes(p)))
+	parts.append(str(ModelShapes.of(t, p)))
 	parts.append(str(t.mount_offset(p)))
 	parts.append(t.parts_label(p, "in"))
 	return "\n".join(parts)

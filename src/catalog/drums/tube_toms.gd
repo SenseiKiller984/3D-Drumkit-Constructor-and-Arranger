@@ -94,13 +94,5 @@ func strike_points(p: Dictionary) -> Array[Dictionary]:
 	return out
 
 
-func collision_shapes(p: Dictionary) -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
-	for tube in _tubes(p):
-		var len_m := Units.to_m(tube[1], "in")
-		out.append(DrumCommon.upright_cylinder(Vector3(tube[0], -len_m * 0.5, 0), _r(p) + 0.01, len_m * 0.5))
-	return out
-
-
 func parts_label(p: Dictionary, display: String) -> String:
 	return "Tube toms (%d × %s)" % [_count(p), Units.format_param(p["diameter"], "in", display)]

@@ -33,7 +33,7 @@ func build(p: Dictionary) -> Node3D:
 	root.name = "TomArm"
 	var hw := Materials.hardware(p.get("hardware", "chrome"))
 	var h := Units.to_m(p["height"], "cm")
-	root.add_child(MeshKit.tube(Vector3(0, -0.04, 0), Vector3(0, h - 0.03, 0), 0.011, hw, 12))
+	root.add_child(MeshKit.tube(Vector3(0, -0.02, 0), Vector3(0, h - 0.03, 0), 0.011, hw, 12))
 	var pose := _pose(p)
 	TomStand.add_l_arm(root, Vector3(0, h - 0.03, 0), pose[0], pose[1], hw)
 	return root

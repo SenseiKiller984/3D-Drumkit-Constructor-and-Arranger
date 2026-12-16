@@ -26,16 +26,18 @@ func test_high_kits_within_triangle_budget() -> void:
 
 
 ## Build and merge: what KitView does at once for one edited High piece (its
-## picking shapes follow a moment later, from the Normal model).
+## picking shapes follow a moment later, from the Normal model). Every part
+## at its defaults, smallest and largest sizes: the most detailed piece too.
 func test_high_piece_rebuild_is_fast() -> void:
 	for t in PartRegistry.all():
-		var best := INF
-		for run in 3:
-			var t0 := Time.get_ticks_usec()
-			var n := KitStats.build_piece(t, t.defaults())
-			best = minf(best, (Time.get_ticks_usec() - t0) / 1000.0)
-			n.free()
-		assert_true(best <= 50.0, "%s rebuild %.1f ms (budget 50)" % [t.id, best])
+		for set in KitStats.param_sets(t):
+			var best := INF
+			for run in 3:
+				var t0 := Time.get_ticks_usec()
+				var n := KitStats.build_piece(t, set[1])
+				best = minf(best, (Time.get_ticks_usec() - t0) / 1000.0)
+				n.free()
+			assert_true(best <= 50.0, "%s (%s) rebuild %.1f ms (budget 50)" % [t.id, set[0], best])
 
 
 func test_high_switch_is_fast() -> void:

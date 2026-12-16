@@ -456,28 +456,6 @@ func strike_points(p: Dictionary) -> Array[Dictionary]:
 	return []
 
 
-func collision_shapes(p: Dictionary) -> Array[Dictionary]:
-	match id:
-		"bongos":
-			var top := Units.to_m(p["height"], "cm")
-			var out: Array[Dictionary] = []
-			for d in _pair(p):
-				out.append(DrumCommon.upright_cylinder(Vector3(d[0], top - BONGO_DEPTH * 0.5, 0), d[1] + 0.01, BONGO_DEPTH * 0.5))
-			return out
-		"conga":
-			var top := Units.to_m(p["length"], "cm") + _conga_lift(p)
-			return [DrumCommon.upright_cylinder(Vector3(0, top * 0.5, 0), _r(p) * 1.2, top * 0.5)]
-		"djembe", "darbuka":
-			var h := Units.to_m(p["height"], "cm")
-			return [DrumCommon.upright_cylinder(Vector3(0, h * 0.5, 0), _r(p) * 1.1, h * 0.5)]
-		"cajon":
-			var h := Units.to_m(p["height"], "cm")
-			return [DrumCommon.upright_cylinder(Vector3(0, h * 0.5, 0), maxf(Units.to_m(p["width"], "cm"), Units.to_m(p["depth"], "cm")) * 0.6, h * 0.5)]
-		"frame_drum":
-			return [DrumCommon.upright_cylinder(Vector3.ZERO, _r(p) + 0.01, Units.to_m(p["depth"], "in") * 0.5)]
-	return []
-
-
 func parts_label(p: Dictionary, display: String) -> String:
 	match id:
 		"bongos":

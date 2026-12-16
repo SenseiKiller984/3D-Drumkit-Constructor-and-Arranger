@@ -136,13 +136,5 @@ func strike_points(_p: Dictionary) -> Array[Dictionary]:
 	return [{"id": "foot", "label": "Footboard", "limb": "foot", "pos": FOOTBOARD, "normal": Vector3.UP, "ring": 0.0}]
 
 
-func collision_shapes(p: Dictionary) -> Array[Dictionary]:
-	var h := Units.to_m(p["height"], "cm")
-	return [
-		{"type": "capsule", "a": Vector3(0, 0.35, 0), "b": Vector3(0, h, 0), "radius": 0.03},
-		{"type": "capsule", "a": Vector3(0, 0.03, 0.04), "b": Vector3(0, 0.03, 0.3), "radius": 0.05},
-	]
-
-
 func parts_label(p: Dictionary, _display: String) -> String:
 	return "Hi-hat stand, %s legs" % ("two" if p.get("legs", "three") == "two" else "three")

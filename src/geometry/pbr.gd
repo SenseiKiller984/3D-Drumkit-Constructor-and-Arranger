@@ -31,7 +31,18 @@ const VINYL_SCALE := 120.0
 const PAD_RUBBER_SCALE := 160.0
 const ROPE_SCALE := 400.0
 
+## Most materials kept at once: every colour tried makes one, so the cache is
+## emptied when it fills (pieces built keep theirs).
+const CACHE_MAX := 256
+
 static var _cache: Dictionary = {}
+
+
+static func _put(key: String, m: StandardMaterial3D) -> StandardMaterial3D:
+	if _cache.size() >= CACHE_MAX:
+		_cache.clear()
+	_cache[key] = m
+	return m
 
 
 static func drum(finish: String, color: Color) -> StandardMaterial3D:
@@ -64,7 +75,7 @@ static func drum(finish: String, color: Color) -> StandardMaterial3D:
 			m.albedo_texture = SurfaceMaps.get_map("pearl_albedo")
 			m.roughness = 0.2
 			m.clearcoat_enabled = false
-	_cache[key] = m
+	_put(key, m)
 	return m
 
 
@@ -84,7 +95,7 @@ static func hardware(finish: String) -> StandardMaterial3D:
 		_:
 			m = _new(key, CHROME, 0.05)
 			m.metallic = 1.0
-	_cache[key] = m
+	_put(key, m)
 	return m
 
 
@@ -105,7 +116,7 @@ static func threaded(finish: String) -> StandardMaterial3D:
 			m = _new(key, CHROME, 0.12)
 			m.metallic = 1.0
 	_normal(m, "thread_normal", 1.0)
-	_cache[key] = m
+	_put(key, m)
 	return m
 
 
@@ -128,7 +139,7 @@ static func cymbal(finish: String) -> StandardMaterial3D:
 	if v[5]:
 		m.roughness_texture = SurfaceMaps.get_map("patina_roughness")
 		m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
-	_cache[key] = m
+	_put(key, m)
 	return m
 
 
@@ -146,7 +157,7 @@ static func gong(finish: String) -> StandardMaterial3D:
 	if v[5]:
 		m.roughness_texture = SurfaceMaps.get_map("patina_roughness")
 		m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
-	_cache[key] = m
+	_put(key, m)
 	return m
 
 
@@ -171,14 +182,14 @@ static func head(kind: String) -> StandardMaterial3D:
 			m = _new(key, Color8(238, 236, 226), 0.8)
 			_normal(m, "coating_normal", 0.5)
 			_triplanar(m, COATING_SCALE)
-	_cache[key] = m
+	_put(key, m)
 	return m
 
 
 static func plastic(color: Color, roughness: float = 0.5) -> StandardMaterial3D:
 	var key := "plastic:%s:%.3f" % [color.to_html(), roughness]
 	if not _cache.has(key):
-		_cache[key] = _new(key, color, roughness)
+		_put(key, _new(key, color, roughness))
 	return _cache[key]
 
 
@@ -189,13 +200,13 @@ static func felt(color := Color(0.55, 0.12, 0.1)) -> StandardMaterial3D:
 		var m := _new(key, color, 1.0)
 		_normal(m, "felt_normal", 1.0)
 		_triplanar(m, FELT_SCALE)
-		_cache[key] = m
+		_put(key, m)
 	return _cache[key]
 
 
 static func rubber() -> StandardMaterial3D:
 	if not _cache.has("rubber"):
-		_cache["rubber"] = _new("rubber", Color8(8, 8, 8), 0.85)
+		_put("rubber", _new("rubber", Color8(8, 8, 8), 0.85))
 	return _cache["rubber"]
 
 
@@ -280,7 +291,7 @@ static func surface(kind: String, color := Color.WHITE) -> StandardMaterial3D:
 			_triplanar(m, CLOTH_SCALE)
 		_:  # "painted"
 			m = _new(key, color, 0.45)
-	_cache[key] = m
+	_put(key, m)
 	return m
 
 

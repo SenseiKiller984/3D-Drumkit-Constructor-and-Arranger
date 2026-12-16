@@ -121,13 +121,6 @@ func build(p: Dictionary) -> Node3D:
 	return root
 
 
-func collision_shapes(p: Dictionary) -> Array[Dictionary]:
-	var out: Array[Dictionary] = [{"type": "capsule", "a": Vector3(0, Units.to_m(_base_cm(), "cm"), 0), "b": _pivot(p), "radius": 0.025}]
-	if _is_boom(p):
-		out.append({"type": "capsule", "a": _pivot(p), "b": _knuckle(p), "radius": 0.015})
-	return out
-
-
 func parts_label(p: Dictionary, _display: String) -> String:
 	if _config.get("styled", false):
 		return "%s (%s)" % [name, "boom" if _is_boom(p) else "straight"]

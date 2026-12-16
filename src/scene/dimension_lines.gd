@@ -8,6 +8,7 @@ const COLOR := Color(0.86, 0.88, 0.92)
 const OFFSET := 0.22
 const TICK := 0.06
 const Y := 0.012
+const SIDES := 6
 ## Room a view needs around the footprint to show the lines and labels.
 const MARGIN := 0.42
 
@@ -45,11 +46,11 @@ func labels() -> PackedStringArray:
 
 
 func _dimension(a: Vector3, b: Vector3, toward_kit: Vector3, length: float, display: String) -> void:
-	add_child(MeshKit.tube(a, b, 0.004, _mat, 6))
+	add_child(_rod(a, b, 0.004))
 	for p in [a, b]:
-		add_child(MeshKit.tube(p - toward_kit * TICK, p + toward_kit * TICK, 0.004, _mat, 6))
+		add_child(_rod(p - toward_kit * TICK, p + toward_kit * TICK, 0.004))
 		# Extension line back to the footprint edge.
-		add_child(MeshKit.tube(p + toward_kit * TICK, p + toward_kit * OFFSET, 0.002, _mat, 6))
+		add_child(_rod(p + toward_kit * TICK, p + toward_kit * OFFSET, 0.002))
 	var l := Label3D.new()
 	l.text = Units.format_length(length, display)
 	l.position = (a + b) * 0.5 - toward_kit * 0.09 + Vector3(0, 0.02, 0)
@@ -65,3 +66,11 @@ func _dimension(a: Vector3, b: Vector3, toward_kit: Vector3, length: float, disp
 	l.double_sided = true
 	add_child(l)
 	_labels.append(l)
+
+
+## One rod of the lines, six-sided at every detail level: they are an
+## overlay, not part of a model.
+func _rod(a: Vector3, b: Vector3, radius: float) -> MeshInstance3D:
+	var mi := MeshKit.tube(a, b, radius, _mat, SIDES)
+	(mi.mesh as CylinderMesh).radial_segments = SIDES
+	return mi

@@ -280,13 +280,6 @@ func strike_points(p: Dictionary) -> Array[Dictionary]:
 	return [DrumCommon.strike("batter", "Batter head", _centre(p) + n * Units.to_m(p["depth"], "in") * 0.5, n, _r(p) * 0.35)]
 
 
-func collision_shapes(p: Dictionary) -> Array[Dictionary]:
-	if id == "timpani":
-		var hh := Units.to_m(p["head_height"], "cm")
-		return [DrumCommon.upright_cylinder(Vector3(0, hh * 0.5, 0), _r(p) + 0.03, hh * 0.5)]
-	return [{"type": "cylinder", "center": _centre(p), "axis": _axis(p), "radius": _r(p) + 0.03, "half_height": Units.to_m(p["depth"], "in") * 0.5}]
-
-
 func parts_label(p: Dictionary, display: String) -> String:
 	if id == "timpani":
 		return "Timpani %s" % Units.format_param(p["diameter"], "in", display)

@@ -71,16 +71,30 @@ static func _build(parts: Array) -> ArrayMesh:
 			indexed = (am.surface_get_format(s) & Mesh.ARRAY_FORMAT_INDEX) != 0
 		var src := mesh
 		var src_s := s
-		if not indexed:
+		var make_tangents := _needs_tangents(mesh, s)
+		if not indexed or make_tangents:
 			var ix := SurfaceTool.new()
 			ix.create_from(mesh, s)
-			ix.index()
+			if not indexed:
+				ix.index()
+			if make_tangents:
+				ix.generate_tangents()
 			src = ix.commit()
 			src_s = 0
 		st.append_from(src, src_s, p[2])
 		any = true
 	if not any:
 		return null
-	# Every High detail shape carries real tangents (primitives and MeshKit.lathe),
-	# so normal maps keep working after the merge.
 	return st.commit()
+
+
+## Whether surface `s` of `mesh` came without tangents of its own. Godot gives
+## such an ArrayMesh stand-ins that ignore the texture, which merging would
+## keep and normal maps would show; primitives and MeshKit's meshes (marked
+## "tangents") have real ones. Without UVs and normals there is nothing to
+## make them from.
+static func _needs_tangents(mesh: Mesh, s: int) -> bool:
+	if not (mesh is ArrayMesh) or mesh.get_meta("tangents", false):
+		return false
+	var need := Mesh.ARRAY_FORMAT_TEX_UV | Mesh.ARRAY_FORMAT_NORMAL
+	return ((mesh as ArrayMesh).surface_get_format(s) & need) == need

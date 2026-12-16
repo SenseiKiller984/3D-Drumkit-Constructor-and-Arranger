@@ -86,8 +86,9 @@ static func lathe(profile: PackedVector2Array, segments: int = 48, uv_mode: Stri
 	arrays[Mesh.ARRAY_INDEX] = idx
 	if with_tangents:
 		arrays[Mesh.ARRAY_TANGENT] = tans
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var mesh := _array_mesh(arrays)
+	# Planning reads this to treat the shape as a cylinder (ModelShapes).
+	mesh.set_meta("lathe_radius", r_max)
 	return mesh
 
 
@@ -185,8 +186,7 @@ static func _lathe_high(profile: PackedVector2Array, segments: int, uv_mode: Str
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	arrays[Mesh.ARRAY_INDEX] = idx
 	arrays[Mesh.ARRAY_TANGENT] = tans
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var mesh := _array_mesh(arrays)
 	return mesh
 
 
@@ -267,8 +267,7 @@ static func oval_disc(ax: float, az: float, thick: float, mat: Material, segment
 	arrays[Mesh.ARRAY_TANGENT] = tans
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	arrays[Mesh.ARRAY_INDEX] = idx
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var mesh := _array_mesh(arrays)
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	mi.material_override = mat
@@ -335,8 +334,7 @@ static func surface_grid(f: Callable, nu: int, nv: int, flip := false, closed_u 
 	arrays[Mesh.ARRAY_TANGENT] = tans
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	arrays[Mesh.ARRAY_INDEX] = idx
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var mesh := _array_mesh(arrays)
 	return mesh
 
 
@@ -481,8 +479,7 @@ static func tube_path(pts: PackedVector3Array, radius: float, sides: int = 8) ->
 	arrays[Mesh.ARRAY_TANGENT] = tans
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	arrays[Mesh.ARRAY_INDEX] = idx
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var mesh := _array_mesh(arrays)
 	return mesh
 
 
@@ -547,8 +544,7 @@ static func rounded_box(size: Vector3, radius: float, steps: int = 3) -> ArrayMe
 	arrays[Mesh.ARRAY_TANGENT] = tans
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	arrays[Mesh.ARRAY_INDEX] = idx
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var mesh := _array_mesh(arrays)
 	return mesh
 
 
@@ -606,8 +602,7 @@ static func quads_mesh(quads: Array) -> ArrayMesh:
 	arrays[Mesh.ARRAY_TANGENT] = tans
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	arrays[Mesh.ARRAY_INDEX] = idx
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var mesh := _array_mesh(arrays)
 	return mesh
 
 
@@ -772,3 +767,13 @@ static func _add_mesh(n: Node, xf: Transform3D, acc: Dictionary) -> void:
 		else:
 			acc["box"] = b
 			acc["has"] = true
+
+
+## An ArrayMesh of `arrays`, marked "tangents" when they carry their own so
+## MeshMerge keeps those instead of making new ones.
+static func _array_mesh(arrays: Array) -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	if arrays[Mesh.ARRAY_TANGENT] != null:
+		mesh.set_meta("tangents", true)
+	return mesh

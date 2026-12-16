@@ -1,7 +1,7 @@
 class_name PartType
 extends RefCounted
 ## Base class for every catalog part. Subclasses set the fields in _init and
-## override build(), plus sockets()/strike_points()/collision_shapes() as needed.
+## override build(), plus sockets()/strike_points() as needed.
 ## Local space is metres. Floor parts have their origin at floor level.
 
 var id: String = ""
@@ -34,11 +34,6 @@ func mount_offset(_p: Dictionary) -> Transform3D:
 
 ## [{id, label, limb ("hand"|"foot"), pos: Vector3, normal: Vector3, ring: float}], local.
 func strike_points(_p: Dictionary) -> Array[Dictionary]:
-	return []
-
-
-## [{type:"cylinder", center, axis, radius, half_height} | {type:"capsule", a, b, radius}], local.
-func collision_shapes(_p: Dictionary) -> Array[Dictionary]:
 	return []
 
 
