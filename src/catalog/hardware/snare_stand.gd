@@ -108,9 +108,5 @@ func _cradle(tip: Vector3) -> Node3D:
 	return Detail.tag(c, "cradle_tip")
 
 
-func collision_shapes(p: Dictionary) -> Array[Dictionary]:
-	return [{"type": "capsule", "a": Vector3(0, 0.25, 0), "b": Vector3(0, Units.to_m(p["height"], "cm") - 0.05, 0), "radius": 0.02}]
-
-
 func parts_label(_p: Dictionary, _display: String) -> String:
 	return name

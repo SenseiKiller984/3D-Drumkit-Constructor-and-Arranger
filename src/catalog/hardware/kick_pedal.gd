@@ -168,14 +168,6 @@ func strike_points(p: Dictionary) -> Array[Dictionary]:
 	return out
 
 
-func collision_shapes(p: Dictionary) -> Array[Dictionary]:
-	var out: Array[Dictionary] = [{"type": "capsule", "a": Vector3(0, 0.03, 0.02), "b": Vector3(0, 0.03, 0.28), "radius": 0.05}]
-	if p.get("style", "single") == "double":
-		var f := slave_frame(p)
-		out.append({"type": "capsule", "a": f * Vector3(0, 0.03, 0.02), "b": f * Vector3(0, 0.03, 0.28), "radius": 0.05})
-	return out
-
-
 func parts_label(p: Dictionary, _display: String) -> String:
 	var style := "Double" if p.get("style", "single") == "double" else "Single"
 	return "%s bass drum pedal, %s drive" % [style, p.get("drive", "chain")]

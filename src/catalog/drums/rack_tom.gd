@@ -100,9 +100,5 @@ func strike_points(p: Dictionary) -> Array[Dictionary]:
 	return [DrumCommon.batter_strike(Vector3(0, Units.to_m(p["depth"], "in") * 0.5, 0), _radius(p))]
 
 
-func collision_shapes(p: Dictionary) -> Array[Dictionary]:
-	return [DrumCommon.upright_cylinder(Vector3.ZERO, _radius(p) + 0.015, Units.to_m(p["depth"], "in") * 0.5 + 0.008)]
-
-
 func parts_label(p: Dictionary, display: String) -> String:
 	return DrumCommon.label("Concert tom" if p.get("single_headed", false) else "Rack tom", p, display)

@@ -71,9 +71,5 @@ func strike_points(p: Dictionary) -> Array[Dictionary]:
 	return [DrumCommon.strike("batter", "Batter head", Vector3(0, head_height(p), 0), _axis(p), _radius(p) * 0.3)]
 
 
-func collision_shapes(p: Dictionary) -> Array[Dictionary]:
-	return [{"type": "cylinder", "center": _centre(p), "axis": _axis(p), "radius": _radius(p) + 0.02, "half_height": Units.to_m(p["depth"], "in") * 0.5}]
-
-
 func parts_label(p: Dictionary, display: String) -> String:
 	return DrumCommon.label("Gong bass drum", p, display)

@@ -165,10 +165,5 @@ func _high_parts(root: Node3D, p: Dictionary, r: float, h: float, cy: float, hw:
 		root.add_child(key)
 
 
-func collision_shapes(p: Dictionary) -> Array[Dictionary]:
-	var r := _radius(p)
-	return [{"type": "cylinder", "center": Vector3(0, _centre_y(p), 0), "axis": Vector3(0, 0, 1), "radius": r + _hoop_extra(p), "half_height": _depth(p) * 0.5 + 0.005}]
-
-
 func parts_label(p: Dictionary, display: String) -> String:
 	return DrumCommon.label("Bass drum", p, display)

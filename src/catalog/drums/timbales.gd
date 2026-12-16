@@ -71,14 +71,5 @@ func strike_points(p: Dictionary) -> Array[Dictionary]:
 	]
 
 
-func collision_shapes(p: Dictionary) -> Array[Dictionary]:
-	var depth := Units.to_m(DEPTH_IN, "in")
-	var out: Array[Dictionary] = []
-	for d in _drums(p):
-		out.append(DrumCommon.upright_cylinder(Vector3(d[0], _top(p) - depth * 0.5, 0), d[1] + 0.015, depth * 0.5))
-	out.append({"type": "capsule", "a": Vector3(0, 0.3, 0), "b": Vector3(0, _top(p) - depth, 0), "radius": 0.02})
-	return out
-
-
 func parts_label(p: Dictionary, display: String) -> String:
 	return "Timbales %s + %s" % [Units.format_param(p["small"], "in", display), Units.format_param(p["large"], "in", display)]

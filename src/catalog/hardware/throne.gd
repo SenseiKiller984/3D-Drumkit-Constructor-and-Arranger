@@ -157,11 +157,6 @@ static func _poly_at(pts: PackedVector2Array, s: float) -> Vector2:
 	return pts[pts.size() - 1]
 
 
-func collision_shapes(p: Dictionary) -> Array[Dictionary]:
-	var seat_h := Units.to_m(p["seat_height"], "cm")
-	return [{"type": "cylinder", "center": Vector3(0, seat_h - 0.045, 0), "axis": Vector3.UP, "radius": Units.to_m(p["seat_diameter"], "cm") * 0.5, "half_height": 0.045}]
-
-
 func parts_label(p: Dictionary, _display: String) -> String:
 	var s := "Throne, %s seat" % ("saddle" if p.get("seat", "round") == "saddle" else "round")
 	return s + (" with backrest" if p.get("backrest", false) else "")

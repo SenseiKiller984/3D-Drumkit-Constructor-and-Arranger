@@ -76,9 +76,3 @@ func strike_points(_p: Dictionary) -> Array[Dictionary]:
 	if _pedal:
 		return [{"id": "foot", "label": "Footboard", "limb": "foot", "pos": FOOT, "normal": Vector3.UP, "ring": 0.0}]
 	return []
-
-
-func collision_shapes(_p: Dictionary) -> Array[Dictionary]:
-	if _pedal:
-		return [{"type": "capsule", "a": Vector3(0, 0.03, -0.02), "b": Vector3(0, 0.03, 0.28), "radius": 0.05}]
-	return [{"type": "capsule", "a": Vector3(0, -0.03, 0), "b": Vector3(0, TOP_H, 0), "radius": 0.025}]

@@ -348,26 +348,6 @@ func strike_points(p: Dictionary) -> Array[Dictionary]:
 	return []
 
 
-func collision_shapes(p: Dictionary) -> Array[Dictionary]:
-	match id:
-		"cowbell":
-			var c := _cowbell(p)
-			return [{"type": "capsule", "a": Vector3(0, c["y"], c["z0"]), "b": Vector3(0, c["y"], c["z0"] + c["len"]), "radius": c["mouth"] * 0.7}]
-		"jam_block":
-			var b := _block(p)
-			return [{"type": "capsule", "a": Vector3(0, CLAMP_TOP + 0.01 + b.y * 0.5, 0), "b": Vector3(0, CLAMP_TOP + 0.01 + b.y * 0.5, b.z * 0.8), "radius": b.x * 0.55}]
-		"tambourine":
-			var r := Units.to_m(p["diameter"], "in") * 0.5
-			return [DrumCommon.upright_cylinder(Vector3(0, CLAMP_TOP + 0.022, r + 0.015), r + 0.005, 0.025)]
-		"bar_chimes":
-			var l := Units.to_m(p["length"], "cm")
-			return [{"type": "capsule", "a": Vector3(-l * 0.5, _chime_y() - 0.08, 0), "b": Vector3(l * 0.5, _chime_y() - 0.08, 0), "radius": 0.09}]
-		"triangle":
-			var t := _triangle(p)
-			return [{"type": "capsule", "a": t["top"], "b": (t["left"] + t["right"]) * 0.5, "radius": Units.to_m(p["size"], "in") * 0.35}]
-	return []
-
-
 func parts_label(p: Dictionary, display: String) -> String:
 	match id:
 		"cowbell":

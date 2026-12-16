@@ -47,12 +47,6 @@ func strike_points(p: Dictionary) -> Array[Dictionary]:
 	return [{"id": "bow", "label": "Bow", "limb": "hand", "pos": Vector3(0, y, 0), "normal": Vector3.UP, "ring": r * 0.75}]
 
 
-func collision_shapes(p: Dictionary) -> Array[Dictionary]:
-	var r := Units.to_m(p["size"], "in") * 0.5
-	var y := surface_height(_profile(p), r * 0.75, p.get("inverted", false), p["weight"])
-	return [{"type": "cylinder", "center": Vector3(0, y, 0), "axis": Vector3.UP, "radius": r, "half_height": 0.015}]
-
-
 func parts_label(p: Dictionary, display: String) -> String:
 	var s := "%s cymbal %s" % [KIND_NAMES.get(p["kind"], "Crash"), Units.format_param(p["size"], "in", display)]
 	if p.get("rivets", false):

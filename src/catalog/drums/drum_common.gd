@@ -69,10 +69,6 @@ static func batter_strike(pos: Vector3, radius: float) -> Dictionary:
 	return {"id": "batter", "label": "Batter head", "limb": "hand", "pos": pos, "normal": Vector3.UP, "ring": radius * 0.3}
 
 
-static func upright_cylinder(center: Vector3, radius: float, half_height: float) -> Dictionary:
-	return {"type": "cylinder", "center": center, "axis": Vector3.UP, "radius": radius, "half_height": half_height}
-
-
 ## Where a tom arm's rod ends for a drum hung by a side bracket: under the
 ## bracket on the drum's -Z side, just below its bottom edge. The drum's
 ## mount_offset is the negation of this point.

@@ -114,10 +114,6 @@ func strike_points(p: Dictionary) -> Array[Dictionary]:
 	return [{"id": "face", "label": "Gong face", "limb": "hand", "pos": Vector3(0, 0, THICK), "normal": Vector3(0, 0, 1), "ring": 0.5 * _r(p)}]
 
 
-func collision_shapes(p: Dictionary) -> Array[Dictionary]:
-	return [{"type": "cylinder", "center": Vector3.ZERO, "axis": Vector3(0, 0, 1), "radius": _r(p), "half_height": 0.03}]
-
-
 func parts_label(p: Dictionary, display: String) -> String:
 	var kind_name := "Gong"
 	for k in KINDS:
