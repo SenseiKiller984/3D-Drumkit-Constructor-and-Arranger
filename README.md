@@ -57,7 +57,8 @@ available.
 
 | Action | Control |
 | --- | --- |
-| Add a part | Click it in the catalog, or drag it into the 3D view |
+| Add a part | Click it in the catalog, or drag it into the 3D view: a see-through preview shows where it will go, red where it would go through something |
+| Cancel a drag from the catalog | Esc |
 | Select | Click a piece |
 | Add to or remove from the selection | Shift+click |
 | Box select | Shift+drag on empty space |

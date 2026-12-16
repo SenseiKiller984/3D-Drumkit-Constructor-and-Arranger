@@ -60,6 +60,7 @@ static func run(main: Node) -> bool:
 	check(main.stage_view.mode() == "floor", "undo returns to floor")
 	await _interface(main)
 	await _hands_on(main)
+	await _drag_and_drop(main)
 	await _warnings(main)
 	await _measure_and_lists(main)
 	await _quality(main)
@@ -235,6 +236,144 @@ static func _hands_on(main: Node) -> void:
 	main.interaction.handle_key(esc)
 	check(main.selection.is_empty(), "Escape clears the selection")
 	await _tom_on_kick(main)
+
+
+## Godot drops a GUI drag where the real cursor is, so a catalog drag moves
+## it as well as sending the event.
+static func _drag_move(main: Node, from: Vector2, to: Vector2) -> void:
+	Input.warp_mouse(to)
+	await _move_to(main, from, to)
+
+
+static func _drag_release(main: Node, pos: Vector2) -> void:
+	Input.warp_mouse(pos)
+	await _mouse(main, pos, false)
+
+
+## Presses on a catalog entry and moves far enough to start dragging it.
+## Returns the press point, or null when no drag started.
+static func _start_drag(main: Node, type_id: String, query: String) -> Variant:
+	main.catalog.set_query(query)
+	await frames(main, 1)
+	var entry: Button = main.catalog.entry_for(type_id)
+	check(entry != null and entry.is_visible_in_tree(), "catalog shows " + type_id)
+	if entry == null:
+		return null
+	var a := entry.get_global_rect().get_center().round()
+	Input.warp_mouse(a)
+	await _mouse(main, a, true)
+	await _drag_move(main, a, a + Vector2(15, 0))
+	await _drag_move(main, a + Vector2(15, 0), a + Vector2(30, 0))
+	var dragging: bool = main.get_viewport().gui_is_dragging()
+	check(dragging, "dragging %s from the catalog" % type_id)
+	return a if dragging else null
+
+
+## Dragging parts in from the catalog: a see-through preview follows the
+## pointer, red where the drop would be refused; Esc cancels; over a bass
+## drum it snaps on and the drop asks which way.
+static func _drag_and_drop(main: Node) -> void:
+	var store: KitStore = main.store
+	main.apply_starter("Rock 5-piece")
+	main.select(PackedStringArray())
+	main.set_view("front", true)
+	await frames(main, 3)
+	await main.get_tree().physics_frame
+	await main.get_tree().physics_frame
+	var cam: Camera3D = main.camera_rig.camera()
+	var origin: Vector2 = main.view_container.get_global_rect().position
+	# Whole pixels: the real cursor can only stand on those.
+	var clear := (origin + cam.unproject_position(Vector3(1.1, 0, 0.5))).round()
+	check(main.view_container.get_global_rect().has_point(clear), "the clear spot is in the view")
+	var toms := _count(store, "floor_tom")
+	var kit_before := JSON.stringify(store.doc)
+	# Over a clear spot: a pale preview, and the kit untouched.
+	var a: Variant = await _start_drag(main, "floor_tom", "Floor tom")
+	if a == null:
+		return
+	await _drag_move(main, a + Vector2(30, 0), clear)
+	check(main.drag_preview.visible, "the preview shows over the view")
+	check(not main.drag_preview.blocked, "the preview is pale over a clear spot")
+	check(JSON.stringify(store.doc) == kit_before, "hovering changes nothing")
+	# Back over the catalog: hidden.
+	await _drag_move(main, clear, a)
+	await frames(main, 1)
+	check(not main.drag_preview.visible, "the preview hides off the view")
+	# The drop lands where the preview was.
+	await _drag_move(main, a, clear)
+	var want: Vector2 = main.floor_point(clear - origin)
+	await _drag_release(main, clear)
+	check(_count(store, "floor_tom") == toms + 1, "the drop added a floor tom")
+	check(not main.drag_preview.visible, "the preview hides after the drop")
+	if _count(store, "floor_tom") == toms + 1:
+		var it := KitDoc.find_item(store.doc, main.selection[0]) if main.selection.size() == 1 else {}
+		check(not it.is_empty() and it["type"] == "floor_tom", "the dropped floor tom is selected")
+		if not it.is_empty():
+			check(Vector2(it["placement"]["x"], it["placement"]["z"]).distance_to(want) < 0.001, "it landed under the pointer")
+		store.undo()
+		await frames(main, 1)
+		check(_count(store, "floor_tom") == toms, "one undo takes the drop back")
+	# Into the floor tom's own spot: red, and the drop is refused.
+	var old := KitDoc.find_item(store.doc, _first(store, "floor_tom"))
+	var into := (origin + cam.unproject_position(Vector3(old["placement"]["x"], 0, old["placement"]["z"]))).round()
+	a = await _start_drag(main, "floor_tom", "Floor tom")
+	if a == null:
+		return
+	await _drag_move(main, a + Vector2(30, 0), into)
+	check(main.drag_preview.visible and main.drag_preview.blocked, "the preview is red over another piece")
+	await _drag_release(main, into)
+	check(_count(store, "floor_tom") == toms, "a red drop adds nothing")
+	check(main.last_toast.contains("would go through"), "a red drop says why: '%s'" % main.last_toast)
+	# The kit changes under the preview: the next look is fresh.
+	a = await _start_drag(main, "floor_tom", "Floor tom")
+	if a == null:
+		return
+	await _drag_move(main, a + Vector2(30, 0), clear)
+	check(not main.drag_preview.blocked, "pale again over the clear spot")
+	var p: Vector2 = main.floor_point(clear - origin)
+	store.add_items([{"ref": "r0", "type": "floor_tom", "params": {}, "placement": KitDoc.floor_placement(p.x, p.y)}], {}, false)
+	var again: Dictionary = main.preview_drop("floor_tom", clear - origin)
+	check(again.get("reason", "") != "" and main.drag_preview.blocked, "a kit change mid-drag shows a fresh preview")
+	store.undo()
+	# Esc cancels the drag.
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.physical_keycode = KEY_ESCAPE
+	esc.pressed = true
+	Input.parse_input_event(esc)
+	Input.flush_buffered_events()
+	await frames(main, 1)
+	check(not main.get_viewport().gui_is_dragging(), "Esc cancels the drag")
+	check(not main.drag_preview.visible, "the preview hides on Esc")
+	check(_count(store, "floor_tom") == toms, "a cancelled drag adds nothing")
+	await _drag_release(main, clear)
+	# Over a bass drum the preview snaps on and the drop asks which way.
+	var b := KitBuilder.new()
+	var kick := b.on_floor("kick_drum", 0, -50)
+	store.replace_doc(b.doc("Drop"))
+	main.select(PackedStringArray())
+	main.set_view("front", true)
+	await frames(main, 3)
+	await main.get_tree().physics_frame
+	await main.get_tree().physics_frame
+	var on_kick: Variant = _point_on(main, kick)
+	check(on_kick != null, "the bass drum can be pointed at")
+	a = await _start_drag(main, "rack_tom", "Rack tom")
+	if a != null and on_kick != null:
+		on_kick = (on_kick as Vector2).round()
+		await _drag_move(main, a + Vector2(30, 0), on_kick)
+		check(main.drag_preview.visible and not main.drag_preview.blocked, "a pale rack tom over the bass drum")
+		check(main.kit_view.highlighted("hover") == PackedStringArray([kick]), "the bass drum lights up")
+		await _drag_release(main, on_kick)
+		check(main.route_menu.visible, "dropping on the bass drum asks which way")
+		main.choose_route(1)
+		await frames(main, 1)
+		check(_count(store, "rack_tom") == 1 and _count(store, "hoop_clamp") == 1, "the rack tom went on a hoop clamp")
+		check(main.kit_view.highlighted("hover").is_empty(), "the highlight goes with the drag")
+	main.catalog.set_query("")
+	main.apply_starter("Rock 5-piece")
+	main.select(PackedStringArray())
+	await frames(main, 1)
 
 
 ## With the kick selected, adding a rack tom asks: shell mount or hoop clamp.
