@@ -121,7 +121,7 @@ func test_stands_have_a_clamp_tube() -> void:
 
 
 func test_default_holders() -> void:
-	var want := {"snare_drum": "snare_stand", "rack_tom": "tom_stand", "cymbal": "boom_cymbal_stand", "cymbal_stack": "boom_cymbal_stand", "hihat_cymbals": "hihat_stand", "kick_pedal": "kick_drum"}
+	var want := {"snare_drum": "snare_stand", "rack_tom": "tom_stand", "crash_cymbal": "boom_cymbal_stand", "cymbal_stack": "boom_cymbal_stand", "hihat_cymbals": "hihat_stand", "kick_pedal": "kick_drum"}
 	for id in want:
 		assert_eq(PartRegistry.get_type(id).default_holder, want[id], id)
 

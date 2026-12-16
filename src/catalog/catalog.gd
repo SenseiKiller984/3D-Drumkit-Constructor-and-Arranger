@@ -5,7 +5,10 @@ class_name Catalog
 static func _types() -> Array[PartType]:
 	return [
 		KickDrum.new(), SnareDrum.new(), RackTom.new(), FloorTom.new(),
-		Cymbal.new(), HihatCymbals.new(), CymbalStack.new(),
+		Cymbal.new("crash_cymbal"), Cymbal.new("splash_cymbal"), Cymbal.new("crash_ride_cymbal"),
+		Cymbal.new("ride_cymbal"), Cymbal.new("china_cymbal"), Cymbal.new("pang_cymbal"),
+		Cymbal.new("swish_cymbal"), Cymbal.new("effect_cymbal"), Cymbal.new("bell_cymbal"),
+		HihatCymbals.new(), CymbalStack.new(),
 		Throne.new(), KickPedal.new(), HihatStand.new(),
 		CymbalStand.new("straight_cymbal_stand"), CymbalStand.new("boom_cymbal_stand"),
 		SnareStand.new(), TomStand.new("tom_stand"), TomStand.new("double_tom_stand"),

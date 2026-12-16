@@ -53,8 +53,8 @@ func test_a_floor_part_drops_where_the_pointer_is() -> void:
 
 func test_a_cymbal_over_open_floor_brings_its_stand() -> void:
 	var s := KitStore.new(StarterKits.build("Rock 5-piece"))
-	var r := DropPlan.compute(s, "cymbal", "", Vector2(2.0, 1.0))
-	assert_eq(_types(r["work"], r["ids"]), ["boom_cymbal_stand", "cymbal"])
+	var r := DropPlan.compute(s, "crash_cymbal", "", Vector2(2.0, 1.0))
+	assert_eq(_types(r["work"], r["ids"]), ["boom_cymbal_stand", "crash_cymbal"])
 	var stand: Transform3D = KitWorld.compute(r["work"])["xforms"][r["ids"][0]]
 	assert_near(stand.origin.x, 2.0)
 	assert_near(stand.origin.z, 1.0)
@@ -64,9 +64,9 @@ func test_over_a_free_stand_the_part_mounts_on_it() -> void:
 	var b := KitBuilder.new()
 	var stand := b.on_floor("boom_cymbal_stand", 0, 0)
 	var s := KitStore.new(b.doc("Drop"))
-	var r := DropPlan.compute(s, "cymbal", stand, Vector2(1.5, 1.5))
+	var r := DropPlan.compute(s, "crash_cymbal", stand, Vector2(1.5, 1.5))
 	assert_eq(r["target"], stand)
-	assert_eq(_types(r["work"], r["ids"]), ["cymbal"])
+	assert_eq(_types(r["work"], r["ids"]), ["crash_cymbal"])
 	assert_eq(KitDoc.find_item(r["work"], r["ids"][0])["placement"]["parent"], stand)
 
 
@@ -87,7 +87,7 @@ func test_an_arm_over_open_floor_has_nothing_to_go_on() -> void:
 
 func test_the_drop_lands_where_the_preview_showed() -> void:
 	var s := KitStore.new(StarterKits.build("Rock 5-piece"))
-	var r := DropPlan.compute(s, "cymbal", "", Vector2(2.0, 1.0))
+	var r := DropPlan.compute(s, "crash_cymbal", "", Vector2(2.0, 1.0))
 	var want: Dictionary = KitWorld.compute(r["work"])["xforms"]
 	var ids := s.add_items(r["specs"], r["updates"], false)
 	var got: Dictionary = KitWorld.compute(s.doc)["xforms"]
@@ -101,7 +101,7 @@ func _empty_store() -> KitStore:
 
 
 func test_the_preview_shows_each_new_piece_where_it_will_go() -> void:
-	var r := DropPlan.compute(_empty_store(), "cymbal", "", Vector2(1.0, 0.5))
+	var r := DropPlan.compute(_empty_store(), "crash_cymbal", "", Vector2(1.0, 0.5))
 	var p := DragPreview.new()
 	p.show_result(r)
 	assert_true(p.visible)
@@ -140,19 +140,19 @@ func test_the_preview_turns_red_when_the_drop_would_be_refused() -> void:
 func test_the_preview_reuses_its_models() -> void:
 	var s := _empty_store()
 	var p := DragPreview.new()
-	p.show_result(DropPlan.compute(s, "cymbal", "", Vector2(1.0, 0.5)))
+	p.show_result(DropPlan.compute(s, "crash_cymbal", "", Vector2(1.0, 0.5)))
 	var built := p.build_count
-	p.show_result(DropPlan.compute(s, "cymbal", "", Vector2(-1.0, 0.2)))
+	p.show_result(DropPlan.compute(s, "crash_cymbal", "", Vector2(-1.0, 0.2)))
 	assert_eq(p.build_count, built)
 	p.free()
 
 
 func test_nothing_to_show_hides_the_preview() -> void:
 	var p := DragPreview.new()
-	p.show_result(DropPlan.compute(_empty_store(), "cymbal", "", Vector2.ZERO))
+	p.show_result(DropPlan.compute(_empty_store(), "crash_cymbal", "", Vector2.ZERO))
 	p.show_result(DropPlan.compute(_empty_store(), "tom_arm", "", Vector2.ZERO))
 	assert_false(p.visible)
-	p.show_result(DropPlan.compute(_empty_store(), "cymbal", "", Vector2.ZERO))
+	p.show_result(DropPlan.compute(_empty_store(), "crash_cymbal", "", Vector2.ZERO))
 	p.hide_preview()
 	assert_false(p.visible)
 	p.free()

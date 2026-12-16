@@ -106,15 +106,15 @@ static func _interface(main: Node) -> void:
 	await frames(main, 1)
 	check(main.properties.settings_panel() != null, "kit settings shown with nothing selected")
 	var stands := _count(store, "boom_cymbal_stand")
-	var cymbals := _count(store, "cymbal")
-	var entry: Button = main.catalog.entry_for("cymbal")
+	var cymbals := _count(store, "crash_cymbal")
+	var entry: Button = main.catalog.entry_for("crash_cymbal")
 	check(entry != null, "catalog lists cymbals")
 	if entry != null:
 		entry.pressed.emit()
 		await frames(main, 1)
 	check(_count(store, "boom_cymbal_stand") == stands + 1, "crash brought a boom stand")
-	check(_count(store, "cymbal") == cymbals + 1, "crash added")
-	check(main.selection.size() == 1 and KitDoc.find_item(store.doc, main.selection[0])["type"] == "cymbal", "new crash selected")
+	check(_count(store, "crash_cymbal") == cymbals + 1, "crash added")
+	check(main.selection.size() == 1 and KitDoc.find_item(store.doc, main.selection[0])["type"] == "crash_cymbal", "new crash selected")
 	# Save, start a new kit, reopen, compare.
 	var path := "user://smoke.drumkit.json"
 	var before := KitFile.serialize(store.doc)
@@ -214,9 +214,9 @@ static func _hands_on(main: Node) -> void:
 	var ride := ""
 	var crash_stand := ""
 	for it in store.doc["items"]:
-		if it["type"] == "cymbal" and it["params"]["kind"] == "ride" and ride == "":
+		if it["type"] == "ride_cymbal" and ride == "":
 			ride = it["id"]
-		if it["type"] == "cymbal" and it["params"]["kind"] == "crash" and crash_stand == "" and it["placement"]["kind"] == "mount":
+		if it["type"] == "crash_cymbal" and crash_stand == "" and it["placement"]["kind"] == "mount":
 			crash_stand = it["placement"]["parent"]
 	var reason: String = main.interaction.try_mount(ride, crash_stand, "top", 0.5)
 	check(reason == "That mount is already in use.", "full socket refused: '%s'" % reason)
@@ -461,7 +461,7 @@ static func _warnings(main: Node) -> void:
 	check(main.status_bar.warnings.disabled, "no warnings: the button is idle")
 	var ride := ""
 	for it in store.doc["items"]:
-		if it["type"] == "cymbal" and it["params"]["kind"] == "ride":
+		if it["type"] == "ride_cymbal":
 			ride = it["id"]
 	var stand: String = KitDoc.find_item(store.doc, ride)["placement"]["parent"]
 	store.set_placement(stand, KitDoc.floor_placement(1.9, -0.2, 0.0))

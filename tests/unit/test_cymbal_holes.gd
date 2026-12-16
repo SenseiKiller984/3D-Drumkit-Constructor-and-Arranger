@@ -159,7 +159,7 @@ func test_tint_on_a_holed_cymbal_keeps_its_holes() -> void:
 	Detail.set_level("high")
 	var b := KitBuilder.new()
 	var stand := b.on_floor("boom_cymbal_stand", 0, 0)
-	var crash := b.on(stand, "top", "cymbal", {"kind": "crash", "size": 18.0, "holes": true})
+	var crash := b.on(stand, "top", "crash_cymbal", {"size": 18.0, "holes": "o_zone"})
 	var s := KitStore.new(b.doc("Holes"))
 	var v := KitView.new()
 	v.bind(s)
@@ -180,8 +180,9 @@ func test_placement_ignores_holes() -> void:
 	assert_true(MeshKit.aabb_of(plain).is_equal_approx(MeshKit.aabb_of(holed)))
 	plain.free()
 	holed.free()
-	var t := PartRegistry.get_type("cymbal")
+	var t := PartRegistry.get_type("crash_cymbal")
 	var p := t.defaults()
 	var q := p.duplicate()
-	q["holes"] = true
+	q["holes"] = "trash"
+	q["low_volume"] = true
 	assert_eq(t.strike_points(p), t.strike_points(q))

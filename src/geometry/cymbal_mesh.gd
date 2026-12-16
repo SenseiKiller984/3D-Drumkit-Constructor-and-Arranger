@@ -3,15 +3,20 @@ class_name CymbalMesh
 ## at the origin (where it sits on the felt); bell up +Y.
 
 const HOLE_R := 0.0065
-# kind: [bell diameter fraction, bell height (m at 18"), bow drop (m at 18"), upturn fraction, upturn height]
+# kind: [bell diameter fraction, bell height (m at 18"), bow drop (m at 18"), upturn fraction, upturn height,
+# and optionally a thickness factor over the weight's]
 const SHAPES := {
 	"ride": [0.27, 0.024, 0.026, 0.0, 0.0],
+	"mega_ride": [0.40, 0.034, 0.024, 0.0, 0.0],
 	"flat_ride": [0.0, 0.003, 0.012, 0.0, 0.0],
 	"crash": [0.22, 0.019, 0.024, 0.0, 0.0],
 	"crash_ride": [0.24, 0.021, 0.025, 0.0, 0.0],
 	"china": [0.20, 0.026, 0.012, 0.2, 0.018],
+	"pang": [0.22, 0.022, 0.012, 0.14, 0.009],
 	"splash": [0.24, 0.013, 0.016, 0.0, 0.0],
 	"bell": [0.55, 0.03, 0.01, 0.0, 0.0],
+	"zil_bel": [0.64, 0.04, 0.006, 0.0, 0.0, 2.5],
+	"ice_bell": [0.5, 0.034, 0.008, 0.0, 0.0],
 	"effect": [0.2, 0.02, 0.014, 0.12, 0.01],
 	"swish": [0.2, 0.022, 0.012, 0.22, 0.02],
 	"hihat": [0.25, 0.017, 0.012, 0.0, 0.0],
@@ -73,7 +78,7 @@ static func _outline(kind: String, size_in: float, weight: String, top_fine: flo
 	var shape: Array = SHAPES.get(kind, SHAPES["crash"])
 	var big_r := Units.to_m(size_in, "in") * 0.5
 	var scale := size_in / 18.0
-	var te := edge_thickness(weight)
+	var te: float = edge_thickness(weight) * (shape[5] if shape.size() > 5 else 1.0)
 	var tb := te * 2.2
 	var top := _surface(shape, big_r, scale, roundi(10 * top_fine), roundi(24 * top_fine))
 	var base := top if under_fine == top_fine else _surface(shape, big_r, scale, roundi(10 * under_fine), roundi(24 * under_fine))

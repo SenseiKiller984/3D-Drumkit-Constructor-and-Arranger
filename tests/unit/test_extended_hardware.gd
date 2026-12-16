@@ -189,8 +189,8 @@ func test_tom_on_a_selected_rack_comes_upright_on_a_clamp_and_arm() -> void:
 
 
 func test_cymbal_on_a_selected_rack_gets_a_cymbal_arm() -> void:
-	var r := PlanAdd.plan(_rack_doc(), "cymbal", "rack", Vector2.ZERO)
-	assert_eq(_types_of(r), ["multi_clamp", "cymbal_arm", "cymbal"])
+	var r := PlanAdd.plan(_rack_doc(), "crash_cymbal", "rack", Vector2.ZERO)
+	assert_eq(_types_of(r), ["multi_clamp", "cymbal_arm", "crash_cymbal"])
 
 
 func test_pieces_added_to_a_rack_spread_out() -> void:
