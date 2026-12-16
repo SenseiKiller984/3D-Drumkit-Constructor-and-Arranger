@@ -21,10 +21,43 @@ var _sections: Array[Dictionary] = []
 var _empty: Label
 
 
-## True when the part's name or description contains the query (any case).
+## True when the part's words hold the query, in any case: its name,
+## description and section, the names of its switches and of the choices it
+## offers (a Zil-Bel, O-Zone holes), but not its measurements. Hyphens,
+## slashes and spaces count alike ("hihat", "hi hat" and "hi-hat" all match),
+## and a query of several words matches when each of them is there.
 static func matches(t: PartType, query: String) -> bool:
-	var q := query.strip_edges().to_lower()
-	return q == "" or t.name.to_lower().contains(q) or t.description.to_lower().contains(q)
+	var q := _words(query)
+	if q == "":
+		return true
+	var text := _search_text(t)
+	if text.contains(q) or text.replace(" ", "").contains(q.replace(" ", "")):
+		return true
+	for w in q.split(" "):
+		if not text.contains(w):
+			return false
+	return true
+
+
+## Lower case, with hyphens, slashes, underscores and runs of spaces as one space.
+static func _words(text: String) -> String:
+	var out := text.to_lower()
+	for c in ["-", "/", "_", "(", ")", ",", "."]:
+		out = out.replace(c, " ")
+	while out.contains("  "):
+		out = out.replace("  ", " ")
+	return out.strip_edges()
+
+
+static func _search_text(t: PartType) -> String:
+	var parts: PackedStringArray = [t.name, t.description, t.subcategory]
+	for d in t.params:
+		if d.kind == "bool":
+			parts.append(d.label)
+		elif d.kind == "enum":
+			for o in d.options:
+				parts.append(str(o[1]))
+	return _words(" ".join(parts))
 
 
 func _ready() -> void:

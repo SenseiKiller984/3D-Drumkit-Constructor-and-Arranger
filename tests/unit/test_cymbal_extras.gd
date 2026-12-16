@@ -121,3 +121,21 @@ func test_label_with_every_extra() -> void:
 	assert_eq(h.parts_label(_with("hihat_cymbals", {"low_volume": true, "jingle_ring": true}), "in"), "Hi-hat cymbals 14 in (pair), low volume, with a jingle ring")
 	assert_eq(h.parts_label(_with("hihat_cymbals", {"low_volume": true}), "in"), "Hi-hat cymbals 14 in (pair), low volume")
 	assert_eq(h.parts_label(h.defaults(), "in"), "Hi-hat cymbals 14 in (pair)")
+
+
+## Rivets keep clear of holes: none sits in a hole or on its edge (in High it
+## would hang in the air), and all six stay on every size and pattern.
+func test_rivets_keep_clear_of_holes() -> void:
+	for pattern in ["trash", "o_zone", "perforated"]:
+		for size in range(6, 27):
+			var c := CymbalMesh.build("crash", size, "medium", "traditional", {"holes": pattern, "rivets": true})
+			var rivets: Array[Vector3] = []
+			for mi in c.find_children("*", "MeshInstance3D", true, false):
+				if (mi as MeshInstance3D).get_aabb().size.x < 0.006 and mi.get_parent().get_parent() == c:
+					rivets.append((mi as Node3D).position)
+			assert_eq(rivets.size(), 6, "%s %d in: six rivets" % [pattern, size])
+			for r in rivets:
+				for h in CymbalHoles.layout(pattern, size):
+					var gap := Vector2(r.x, r.z).distance_to(Vector2(h.x, h.y)) - h.z
+					assert_true(gap >= 0.0025 + 0.001, "%s %d in: a rivet %.1f mm from a hole's edge" % [pattern, size, gap * 1000.0])
+			c.free()

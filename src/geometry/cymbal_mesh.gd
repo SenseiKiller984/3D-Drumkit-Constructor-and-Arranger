@@ -3,6 +3,9 @@ class_name CymbalMesh
 ## at the origin (where it sits on the felt); bell up +Y.
 
 const HOLE_R := 0.0065
+const RIVET_R := 0.0025
+## Shapes drawn without lathe grooves, whatever the finish.
+const UNLATHED := ["zil_bel"]
 const JINGLE_D := 1.5 * 0.0254
 const CHAIN_ANGLES := [90.0, 210.0]
 # kind: [bell diameter fraction, bell height (m at 18"), bow drop (m at 18"), upturn fraction, upturn height,
@@ -121,7 +124,7 @@ static func build(kind: String, size_in: float, weight: String, finish: String, 
 	root.name = "Cymbal"
 	var body := Node3D.new()
 	root.add_child(body)
-	var mat := Materials.cymbal(finish)
+	var mat := Materials.cymbal(finish, not UNLATHED.has(kind))
 	var prof := mesh_profile(kind, size_in, weight)
 	var holes := CymbalHoles.layout(hole_pattern(opts), size_in)
 	var low_volume: bool = opts.get("low_volume", false)
@@ -145,11 +148,10 @@ static func build(kind: String, size_in: float, weight: String, finish: String, 
 	var big_r := Units.to_m(size_in, "in") * 0.5
 	if opts.get("rivets", false):
 		var rivet_mat := Materials.hardware("brushed")
-		for i in 6:
-			var ang := TAU * i / 6
-			var rr := big_r * 0.85
+		var rr := big_r * 0.85
+		for ang in rivet_angles(holes, rr):
 			var pos := Vector3(sin(ang) * rr, _surface_y(prof, rr) + 0.0004, cos(ang) * rr)
-			body.add_child(_placed(MeshKit.sphere(0.0025, rivet_mat, 8), pos))
+			body.add_child(_placed(MeshKit.sphere(RIVET_R, rivet_mat, 8), pos))
 	var inverted: bool = opts.get("inverted", false)
 	if inverted:
 		body.transform = Transform3D(Basis(Vector3.RIGHT, PI), Vector3(0, _top_y(prof), 0))
@@ -177,6 +179,33 @@ static func topper(root: Node3D, cap_y: float, hardware: String) -> void:
 
 ## Height of the face that is up at radius r: the top surface, or on an
 ## upside-down cymbal its underside turned over.
+## The six rivets' angles on the ring of radius rr: evenly spaced, each moved
+## along the ring, within its own sixth, to the nearest spot at least 1 mm
+## clear of every hole's edge (it stays put if no such spot is found).
+static func rivet_angles(holes: Array[Vector3], rr: float) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	var step := deg_to_rad(1.0)
+	var reach := int(floor(PI / 6.0 / step)) - 1
+	for i in 6:
+		var base := TAU * i / 6
+		var best := base
+		for k in reach * 2 + 1:
+			var off := (k + 1) / 2 * step * (1.0 if k % 2 == 1 else -1.0)
+			if _rivet_clear(holes, rr, base + off):
+				best = base + off
+				break
+		out.append(best)
+	return out
+
+
+static func _rivet_clear(holes: Array[Vector3], rr: float, ang: float) -> bool:
+	var p := Vector2(sin(ang), cos(ang)) * rr
+	for h in holes:
+		if p.distance_to(Vector2(h.x, h.y)) < h.z + RIVET_R + 0.001:
+			return false
+	return true
+
+
 static func _upper_y(prof: PackedVector2Array, r: float, inverted: bool) -> float:
 	return _top_y(prof) - underside_y(prof, r) if inverted else _surface_y(prof, r)
 

@@ -284,7 +284,8 @@ func _set_overlay(n: Node, key: String) -> void:
 
 
 ## A chained overlay for a combination of highlight kinds, cached by key. On a
-## cymbal surface with holes (`holed`), the tints keep its holes see-through.
+## cymbal surface with holes (`holed`), the tints and the outline keep its
+## holes see-through.
 func _overlay(key: String, holed: ShaderMaterial = null) -> Material:
 	if key == "":
 		return null
@@ -298,7 +299,8 @@ func _overlay(key: String, holed: ShaderMaterial = null) -> Material:
 	if key.contains("hover;"):
 		chain.append(tint.call(Color(1.0, 0.85, 0.55, 0.16)))
 	if key.contains("selected;"):
-		chain.append(Highlights.outline(Color(1.0, 0.62, 0.16), 0.004))
+		var orange := Color(1.0, 0.62, 0.16)
+		chain.append(Highlights.outline(orange, 0.004) if holed == null else CymbalHoles.outline(orange, 0.004, holed))
 	for i in range(chain.size() - 1):
 		chain[i].next_pass = chain[i + 1]
 	_overlay_cache[cache_key] = chain[0]

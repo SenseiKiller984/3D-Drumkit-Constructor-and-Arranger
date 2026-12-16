@@ -119,3 +119,36 @@ func test_they_go_on_a_boom_stand() -> void:
 		assert_eq(t.default_holder, "boom_cymbal_stand", id)
 		var types: Array = PlanAdd.plan(KitDoc.new_doc(), id, "", Vector2(1.0, 0.0))["specs"].map(func(s): return s["type"])
 		assert_eq(types, ["boom_cymbal_stand", id], id)
+
+
+## The biggest mesh of a built piece: a cymbal's body.
+func _body_material(n: Node) -> StandardMaterial3D:
+	var best: MeshInstance3D = null
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		if best == null or (mi as MeshInstance3D).get_aabb().get_volume() > best.get_aabb().get_volume():
+			best = mi
+	return best.material_override as StandardMaterial3D
+
+
+## The Zil-Bel is thick and unlathed: no lathe grooves in either detail level,
+## in the finish's own bronze.
+func test_zil_bel_is_unlathed() -> void:
+	var t := _t("bell_cymbal")
+	for level in ["normal", "high"]:
+		Detail.set_level(level)
+		for finish in ["traditional", "brilliant"]:
+			var zil := t.build(_with("bell_cymbal", {"kind": "zil_bel", "finish": finish}))
+			var bell := t.build(_with("bell_cymbal", {"finish": finish}))
+			var zm := _body_material(zil)
+			var bm := _body_material(bell)
+			var what := "%s %s" % [level, finish]
+			assert_eq(zm.albedo_color, bm.albedo_color, what + ": the finish's bronze")
+			if level == "normal":
+				assert_true(bm.albedo_texture != null, what + ": a bell shows lathe grooves")
+				assert_true(zm.albedo_texture == null, what + ": the Zil-Bel has none")
+			else:
+				assert_eq(bm.normal_texture, SurfaceMaps.get_map("lathe_normal"), what + ": a bell is lathed")
+				assert_eq(zm.normal_texture, SurfaceMaps.get_map("hammer_normal"), what + ": the Zil-Bel is hammered")
+				assert_false(zm.anisotropy_enabled, what + ": no groove shine")
+			zil.free()
+			bell.free()

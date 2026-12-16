@@ -202,6 +202,35 @@ func test_tint_on_a_holed_cymbal_keeps_its_holes() -> void:
 	v.free()
 
 
+## The selection outline is a grown hull drawn from behind: through a hole it
+## would fill the hole unless it cuts the same holes.
+func test_selection_outline_on_a_holed_cymbal_keeps_its_holes() -> void:
+	Detail.set_level("high")
+	var b := KitBuilder.new()
+	var stand := b.on_floor("boom_cymbal_stand", 0, 0)
+	var crash := b.on(stand, "top", "crash_cymbal", {"size": 18.0, "holes": "o_zone", "low_volume": true})
+	var s := KitStore.new(b.doc("Holes"))
+	var v := KitView.new()
+	v.bind(s)
+	for kinds in [["selected"], ["hover", "selected"], ["warning", "hover", "selected"]]:
+		for k in ["selected", "hover", "warning"]:
+			v.set_highlight(PackedStringArray([crash]) if kinds.has(k) else PackedStringArray(), k)
+		var bodies := _bodies(v.node_for(crash))
+		var body_mat := bodies[0].material_override as ShaderMaterial
+		var pass_mat := bodies[0].material_overlay
+		var n := 0
+		while pass_mat != null:
+			var m := pass_mat as ShaderMaterial
+			assert_true(m != null, "%s: pass %d is a shader" % [kinds, n])
+			if m != null:
+				for key in ["hole_count", "holes", "use_lattice", "lattice", "cut"]:
+					assert_eq(m.get_shader_parameter(key), body_mat.get_shader_parameter(key), "%s: pass %d %s" % [kinds, n, key])
+			n += 1
+			pass_mat = pass_mat.next_pass
+		assert_eq(n, kinds.size(), "%s: one pass per highlight" % [kinds])
+	v.free()
+
+
 func test_placement_ignores_holes() -> void:
 	var plain := CymbalMesh.build("crash", 18, "medium", "traditional")
 	var holed := CymbalMesh.build("crash", 18, "medium", "traditional", {"holes": "trash", "low_volume": true})

@@ -131,6 +131,24 @@ func test_labels() -> void:
 	assert_eq(_label("china_cymbal", {"holes": "perforated"}), "China cymbal 18 in with perforations")
 
 
+## Search also reads the section a part is in, its switches and its type and
+## option names, ignores hyphens and spaces, and takes the words in any order.
+func test_search_finds_settings_sections_and_spellings() -> void:
+	var finds := {
+		"hand cymbals": ["clash_cymbals"], "marching cymbals": ["clash_cymbals"], "concert cymbals": ["clash_cymbals"],
+		"low volume": ["crash_cymbal", "ride_cymbal", "hihat_cymbals"], "jingle": ["ride_cymbal", "hihat_cymbals"],
+		"chain": ["crash_cymbal"], "zil bel": ["bell_cymbal"], "zilbel": ["bell_cymbal"], "mega bell": ["ride_cymbal"],
+		"o zone": ["crash_cymbal"], "ozone": ["crash_cymbal"], "hihat pad": ["hihat_pad"], "hihat": ["hihat_cymbals"],
+		"upside down": ["crash_cymbal"],
+	}
+	for q in finds:
+		for id in finds[q]:
+			assert_true(CatalogPanel.matches(_t(id), q), "'%s' finds %s" % [q, id])
+	# Sizes and other measurements are not names: "size" doesn't find every part.
+	assert_false(CatalogPanel.matches(_t("crash_cymbal"), "size"))
+	assert_false(CatalogPanel.matches(_t("crash_cymbal"), "snare"))
+
+
 func test_search_finds_them_by_their_usual_names() -> void:
 	assert_true(CatalogPanel.matches(_t("effect_cymbal"), "o-zone"))
 	assert_true(CatalogPanel.matches(_t("effect_cymbal"), "trash"))

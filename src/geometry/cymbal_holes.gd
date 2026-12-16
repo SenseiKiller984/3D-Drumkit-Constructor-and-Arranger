@@ -183,10 +183,24 @@ static func tint(color: Color, holed: ShaderMaterial) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = _shader(_TINT)
 	m.set_shader_parameter("color", color)
-	m.set_shader_parameter("cut", holed.get_shader_parameter("cut"))
-	for k in ["holes", "hole_count", "lattice", "use_lattice"]:
-		m.set_shader_parameter(k, holed.get_shader_parameter(k))
+	_copy_holes(m, holed)
 	return m
+
+
+## Highlights.outline for a holed surface: the grown hull keeps the vertex's
+## own (x, z) in UV2, so it cuts the holes where they are and doesn't fill them.
+static func outline(color: Color, grow: float, holed: ShaderMaterial) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = _shader(_OUTLINE)
+	m.set_shader_parameter("color", color)
+	m.set_shader_parameter("grow", grow)
+	_copy_holes(m, holed)
+	return m
+
+
+static func _copy_holes(m: ShaderMaterial, holed: ShaderMaterial) -> void:
+	for k in ["cut", "holes", "hole_count", "lattice", "use_lattice"]:
+		m.set_shader_parameter(k, holed.get_shader_parameter(k))
 
 
 ## Normal detail's painted holes: one dark disc per hole on the top surface
@@ -368,6 +382,24 @@ static func _surface_code(full: bool) -> String:
 		code += "\tROUGHNESS = hole ? 0.8 : roughness;\n"
 	code += "}\n"
 	return code
+
+
+const _OUTLINE := """
+shader_type spatial;
+render_mode unshaded, cull_front, depth_draw_never;
+uniform vec4 color : source_color = vec4(1.0, 0.6, 0.15, 1.0);
+uniform float grow = 0.004;
+""" + _HOLE_TEST + """
+void vertex() {
+	VERTEX += NORMAL * grow;
+}
+void fragment() {
+	if (cut && in_hole(UV2)) {
+		discard;
+	}
+	ALBEDO = color.rgb;
+}
+"""
 
 
 const _TINT := """
