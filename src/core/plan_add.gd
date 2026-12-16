@@ -13,9 +13,15 @@ const ARM_FOR := {
 	Socket.PERCUSSION_POST: "percussion_arm",
 	Socket.HIHAT: "closed_hihat_arm",
 }
+## Pieces that take an arm of their own on a clamp, though their mount kind
+## has none in ARM_FOR (a side snare gets a holder; a snare drum doesn't).
+const ARM_FOR_TYPE := {"side_snare": "side_snare_holder"}
 ## Arms whose piece hangs back toward their +Z (the drummer); the others reach
 ## toward their -Z, so they turn their -Z toward the drummer.
 const ARMS_FACING_DRUMMER := ["tom_arm"]
+## Arms whose clamp turns its out side toward the drummer on an upright tube,
+## so a wide piece on them hangs clear of the tube.
+const CLAMPS_FACING_DRUMMER := ["side_snare_holder"]
 const ALONG_CHOICES := [0.6, 0.3, 0.85, 0.45, 0.15, 0.75, 0.95, 0.05]
 const LEVEL_TUBE := 0.7  # |axis · up| below this counts as a level tube
 ## Bass drum types and the param that switches on their shell tom mount.
@@ -256,16 +262,25 @@ static func clamp_chain(doc: Dictionary, type_id: String, parent_id: String, soc
 	return _via_clamp(doc, t, sel, stype, clamp_type, {"socket": s, "along": along}, facing)
 
 
+## The arm `t` needs on a clamp: its own (ARM_FOR_TYPE) first, then the one
+## for its mount kind (ARM_FOR); "" for none.
+static func arm_for(t: PartType) -> String:
+	var own: String = ARM_FOR_TYPE.get(t.id, "")
+	if own != "" and PartRegistry.get_type(own) != null:
+		return own
+	for k in t.mounts_on:
+		if ARM_FOR.has(k) and PartRegistry.get_type(ARM_FOR[k]) != null:
+			return ARM_FOR[k]
+	return ""
+
+
 static func _via_clamp(doc: Dictionary, t: PartType, sel: Dictionary, stype: PartType, clamp_type: String, spot: Dictionary = {}, facing: Vector3 = Vector3.ZERO) -> Array:
 	var ct := PartRegistry.get_type(clamp_type)
 	if ct == null:
 		return []
 	var arm_type := ""
 	if not t.mounts_on.has(Socket.CLAMP_OUT):
-		for k in t.mounts_on:
-			if ARM_FOR.has(k) and PartRegistry.get_type(ARM_FOR[k]) != null:
-				arm_type = ARM_FOR[k]
-				break
+		arm_type = arm_for(t)
 		if arm_type == "":
 			return []
 	if spot.is_empty():
@@ -286,6 +301,8 @@ static func _via_clamp(doc: Dictionary, t: PartType, sel: Dictionary, stype: Par
 		# tube until it stands straight up (as far as the clamp allows).
 		clamp_params = {"out_angle": clampf(rad_to_deg(acos(clampf(tube_up, -1.0, 1.0))), angle_def.min_value, angle_def.max_value)}
 		clamp_spin = spin_toward(pose, Vector3.UP)
+	elif CLAMPS_FACING_DRUMMER.has(arm_type):
+		clamp_spin = spin_toward(pose, facing if facing != Vector3.ZERO else _toward_drummer(doc, world, pose.origin))
 	var specs := [{"ref": "r0", "type": clamp_type, "params": clamp_params, "placement": KitDoc.mount_placement(sel["id"], s.id, along, clamp_spin)}]
 	var cp := ParamDef.sanitize(ct.params, clamp_params, false)
 	var clamp_world := pose * Transform3D(Basis(Vector3.UP, deg_to_rad(clamp_spin))) * ct.mount_offset(cp)
@@ -294,7 +311,7 @@ static func _via_clamp(doc: Dictionary, t: PartType, sel: Dictionary, stype: Par
 	var to_drummer := facing if facing != Vector3.ZERO else _toward_drummer(doc, world, out_pose.origin)
 	var first_type := t.id if arm_type == "" else arm_type
 	var target := to_drummer if ARMS_FACING_DRUMMER.has(first_type) else -to_drummer
-	var arm_spin := spin_toward(out_pose, target) if ARM_FOR.values().has(first_type) else 0.0
+	var arm_spin := spin_toward(out_pose, target) if ARM_FOR.values().has(first_type) or ARM_FOR_TYPE.values().has(first_type) else 0.0
 	specs.append({"ref": "r1", "type": first_type, "params": {}, "placement": _mount_ref("r0", "out", arm_spin)})
 	if arm_type != "":
 		var at := PartRegistry.get_type(arm_type)
