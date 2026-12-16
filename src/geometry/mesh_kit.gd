@@ -88,6 +88,8 @@ static func lathe(profile: PackedVector2Array, segments: int = 48, uv_mode: Stri
 		arrays[Mesh.ARRAY_TANGENT] = tans
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	# Planning reads this to treat the shape as a cylinder (ModelShapes).
+	mesh.set_meta("lathe_radius", r_max)
 	return mesh
 
 

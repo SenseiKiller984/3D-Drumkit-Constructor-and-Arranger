@@ -162,6 +162,85 @@ func test_a_stand_pole_through_a_drum_overlaps() -> void:
 	assert_eq(Overlap.check(d, KitWorld.compute(d)).size(), 1)
 
 
+## Arms and clamps on a rack collide like any other piece: here a ride on
+## its own stand sits level with a cymbal arm's bar, 10 cm off its middle.
+func test_a_cymbal_arm_through_a_ride_overlaps() -> void:
+	var b := KitBuilder.new()
+	var rack := b.on_floor("drum_rack", 0, -65, 0, {"height": 100.0})
+	var clamp := b.on(rack, "front_left", "multi_clamp", {}, 0.5)
+	var arm := b.on(clamp, "out", "cymbal_arm")
+	var d := b.doc("Arm")
+	var world := KitWorld.compute(d)
+	assert_true((world["xforms"] as Dictionary).has(arm), "the arm is on its clamp")
+	var base: Vector3 = (world["xforms"][arm] as Transform3D).origin
+	var top := KitWorld.socket_world(d, world, arm, "top", 0.5).origin
+	var mid := (base + top) * 0.5
+	var stand := b.on_floor("straight_cymbal_stand", mid.x * 100.0 + 10.0, mid.z * 100.0, 0, {"height": mid.y * 100.0, "tilt": 0.0})
+	var ride := b.on(stand, "top", "cymbal", {"kind": "ride", "size": 22.0})
+	d = b.doc("Arm through a ride")
+	var idx := KitDoc.index_of(d, stand)
+	var y: float = (KitWorld.compute(d)["xforms"][ride] as Transform3D).origin.y
+	d["items"][idx]["params"]["height"] = float(d["items"][idx]["params"]["height"]) + (mid.y - y) * 100.0
+	world = KitWorld.compute(d)
+	y = (world["xforms"][ride] as Transform3D).origin.y
+	assert_true(absf(y - mid.y) < 0.01, "setup: the ride (%.3f m) is level with the bar (%.3f m)" % [y, mid.y])
+	var w := Overlap.check(d, world)
+	assert_true(w.any(func(x: Dictionary) -> bool: return x["ids"].has(arm) and x["ids"].has(ride)),
+		"the ride cuts through the arm: %s" % str(w.map(func(x: Dictionary) -> String: return x["message"])))
+
+
+## Whatever a clamp holds, set up as adding it to a rack does, clears the
+## bar the clamp is on: it may touch its clamp, never the tube two steps up.
+func test_clamped_pieces_clear_the_bar() -> void:
+	for t in PartRegistry.all():
+		if not t.mounts_on.has(Socket.CLAMP_OUT):
+			continue
+		var b := KitBuilder.new()
+		var rack := b.on_floor("drum_rack", 0, -65, 0)
+		var ids := {}
+		for sp in PlanAdd.clamp_chain(b.doc(""), t.id, rack, "front_left", 0.5):
+			var pl: Dictionary = sp["placement"]
+			var on: String = ids[pl["parent_ref"]] if pl.has("parent_ref") else pl["parent"]
+			ids[sp["ref"]] = b.on(on, pl["socket"], sp["type"], sp["params"], pl.get("along", 0.5), pl.get("spin", 0.0))
+		assert_eq(ids.size(), 2, "%s goes on a clamp" % t.id)
+		var d := b.doc(t.id)
+		var w := Overlap.check(d, KitWorld.compute(d))
+		assert_eq(w.size(), 0, "%s: %s" % [t.id, str(w.map(func(x: Dictionary) -> String: return x["message"]))])
+
+
+## Adding a piece with the bass drum selected and the hoop route chosen, the
+## way the app does it, twice over: each one goes on, clear of the drum and of
+## what is already on the hoop (toms rise on their arm to clear the shell).
+## Tube toms are too big for a hoop, so they get no hoop route.
+func test_pieces_on_a_kick_hoop_clear_the_drum() -> void:
+	var placed := {}
+	for t in PartRegistry.all():
+		if t.is_floor() or t.background or t.id.begins_with("fx_"):
+			continue
+		var b := KitBuilder.new()
+		b.on_floor("throne", 0, 35)
+		var kick := b.on_floor("kick_drum", 0, -40)
+		var store := KitStore.new(b.doc(t.id))
+		for i in 2:
+			var plan := PlanAdd.plan(store.doc, t.id, kick, Vector2.ZERO, "multi_clamp", "hoop")
+			var specs: Array = plan.get("specs", [])
+			if specs.is_empty() or specs[0]["type"] != "hoop_clamp":
+				break
+			if store.add_items(specs, plan.get("updates", {}), true).is_empty():
+				break
+			placed[t.id] = i + 1
+		var w := Overlap.check(store.doc, KitWorld.compute(store.doc))
+		assert_eq(w.size(), 0, "%s: %s" % [t.id, str(w.map(func(x: Dictionary) -> String: return x["message"]))])
+	for id in ["rack_tom", "frame_drum", "cymbal", "cowbell", "hoop_clamp"]:
+		assert_eq(placed.get(id, 0), 2, "two of %s go on the hoop" % id)
+	var b := KitBuilder.new()
+	var kick := b.on_floor("kick_drum", 0, -40)
+	var d := b.doc("Kick")
+	assert_false(placed.has("tube_toms"), "tube toms are too big for a hoop")
+	assert_false(PlanAdd.routes(d, "tube_toms", kick).any(func(r: Dictionary) -> bool: return r["id"] == "hoop"), "no hoop route for tube toms")
+	assert_true(PlanAdd.routes(d, "rack_tom", kick).any(func(r: Dictionary) -> bool: return r["id"] == "hoop"), "setup: rack toms have one")
+
+
 func test_tilted_cylinders_that_cross_overlap() -> void:
 	# A kick lies on its side; a floor tom pushed into its shell overlaps it.
 	var b := KitBuilder.new()
@@ -177,7 +256,10 @@ func test_a_stand_pole_through_a_ride_overlaps() -> void:
 	b.on(ride, "top", "cymbal", {"kind": "ride", "size": 20.0})
 	b.on_floor("straight_cymbal_stand", 18, -60, 0, {"height": 185.0})
 	var d := b.doc("Pole through ride")
-	assert_eq(Overlap.check(d, KitWorld.compute(d)).size(), 1, "the second stand's upright passes through the ride")
+	var ride_id: String = d["items"][1]["id"]
+	var second: String = d["items"][2]["id"]
+	var w := Overlap.check(d, KitWorld.compute(d))
+	assert_true(w.any(func(x: Dictionary) -> bool: return x["ids"].has(ride_id) and x["ids"].has(second)), "the second stand's upright passes through the ride")
 
 
 func test_crossing_booms_overlap() -> void:

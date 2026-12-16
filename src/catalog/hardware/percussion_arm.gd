@@ -32,7 +32,7 @@ func build(p: Dictionary) -> Node3D:
 	var root := Node3D.new()
 	root.name = "PercussionArm"
 	var hw := Materials.hardware(p.get("hardware", "chrome"))
-	root.add_child(MeshKit.tube(Vector3(0, -0.03, 0), Vector3.ZERO, 0.009, hw, 10))
+	root.add_child(MeshKit.tube(Vector3(0, -0.02, 0), Vector3.ZERO, 0.009, hw, 10))
 	root.add_child(MeshKit.sphere(0.013, hw, 10))
 	root.add_child(MeshKit.tube(Vector3.ZERO, _tip(p), 0.0075, hw, 10))
 	var knuckle := MeshKit.sphere(0.012, hw, 10)

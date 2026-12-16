@@ -10,6 +10,8 @@ const CONFIGS := {
 }
 const FOOT := Vector3(0, 0.05, 0.2)
 const TOP_H := 0.2
+## Centre height of the top unit's cable housing, just above a clamp receiver.
+const HOUSING_Y := 0.06
 
 var _pedal := true
 
@@ -37,7 +39,7 @@ func sockets(_p: Dictionary) -> Array[Socket]:
 
 
 func cable_anchor(_p: Dictionary) -> Variant:
-	return Vector3(0, 0.04, -0.04) if _pedal else Vector3(0, -0.05, 0)
+	return Vector3(0, 0.04, -0.04) if _pedal else Vector3(0, HOUSING_Y, 0)
 
 
 func build(p: Dictionary) -> Node3D:
@@ -58,8 +60,10 @@ func build(p: Dictionary) -> Node3D:
 		root.add_child(MeshKit.tube(Vector3(0, 0.04, -0.04), Vector3(0, 0.04, -0.07), 0.006, hw, 8))
 	else:
 		root.add_child(MeshKit.tube(Vector3(0, -0.03, 0), Vector3(0, TOP_H - 0.01, 0), 0.0095, hw, 12))
+		# The cable housing rides on top of the clamp's receiver: below it
+		# is the tube the clamp holds.
 		var housing := MeshKit.box(Vector3(0.05, 0.07, 0.05), dark)
-		housing.position = Vector3(0, -0.035, 0)
+		housing.position = Vector3(0, HOUSING_Y, 0)
 		root.add_child(housing)
 		var seat := MeshKit.cylinder(0.022, 0.012, hw, 16)
 		seat.position = Vector3(0, TOP_H - 0.006, 0)
@@ -77,4 +81,4 @@ func strike_points(_p: Dictionary) -> Array[Dictionary]:
 func collision_shapes(_p: Dictionary) -> Array[Dictionary]:
 	if _pedal:
 		return [{"type": "capsule", "a": Vector3(0, 0.03, -0.02), "b": Vector3(0, 0.03, 0.28), "radius": 0.05}]
-	return [{"type": "capsule", "a": Vector3(0, -0.06, 0), "b": Vector3(0, TOP_H, 0), "radius": 0.025}]
+	return [{"type": "capsule", "a": Vector3(0, -0.03, 0), "b": Vector3(0, TOP_H, 0), "radius": 0.025}]

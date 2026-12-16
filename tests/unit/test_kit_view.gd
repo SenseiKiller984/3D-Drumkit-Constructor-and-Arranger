@@ -18,7 +18,7 @@ func test_only_changed_items_rebuild() -> void:
 	var snare_id := _first_of_type(s.doc, "snare_drum")
 	s.update_params(snare_id, {"depth": 6.5})
 	assert_eq(v.rebuild_count - before, 1)
-	s.move_floor(PackedStringArray([_first_of_type(s.doc, "floor_tom")]), 0.1, 0)
+	assert_eq(s.move_floor(PackedStringArray([_first_of_type(s.doc, "floor_tom")]), 0.1, 0), Vector2(0.1, 0), "setup: the floor tom moved")
 	assert_eq(v.rebuild_count - before, 1)
 	v.free()
 
@@ -37,13 +37,14 @@ func test_every_item_gets_a_node_at_its_world_transform() -> void:
 
 
 func test_moving_a_stand_moves_what_is_on_it() -> void:
-	var s := KitStore.new(StarterKits.build("Rock 5-piece"))
+	var b := KitBuilder.new()
+	var stand := b.on_floor("snare_stand", 0, 0)
+	var snare := b.on(stand, "basket", "snare_drum")
+	var s := KitStore.new(b.doc("Snare"))
 	var v := KitView.new()
 	v.bind(s)
-	var stand := _first_of_type(s.doc, "snare_stand")
-	var snare := _first_of_type(s.doc, "snare_drum")
 	var before := v.node_for(snare).transform.origin
-	s.move_floor(PackedStringArray([stand]), 0.2, 0.0)
+	assert_eq(s.move_floor(PackedStringArray([stand]), 0.2, 0.0), Vector2(0.2, 0.0))
 	assert_vec_near(v.node_for(snare).transform.origin, before + Vector3(0.2, 0, 0), 1e-6)
 	v.free()
 

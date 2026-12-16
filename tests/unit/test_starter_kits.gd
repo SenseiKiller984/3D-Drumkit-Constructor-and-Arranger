@@ -125,6 +125,16 @@ func test_every_starter_is_clean() -> void:
 		assert_eq(r["notes"].size(), 0, "%s file notes: %s" % [kit, str(r.get("notes"))])
 
 
+## Mirror is one click away, and refused when it would put pieces through
+## each other: every starter mirrors clean.
+func test_mirrored_starters_are_clean() -> void:
+	for kit in StarterKits.names():
+		var d := KitMirror.mirrored(StarterKits.build(kit))
+		d["drummer"]["visible"] = true
+		var warnings := KitWarnings.compute(d, KitWorld.compute(d))
+		assert_eq(warnings.size(), 0, "%s mirrored: %s" % [kit, str(warnings.map(func(x: Dictionary) -> String: return x["message"]))])
+
+
 func test_mirrored_starters_reflect_every_strike_point() -> void:
 	for kit in StarterKits.names():
 		var d := StarterKits.build(kit)

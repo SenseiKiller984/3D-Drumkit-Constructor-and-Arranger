@@ -72,6 +72,8 @@ func _ready() -> void:
 		store.doc["drummer"]["show_reach"] = args.has("reach")
 	store.changed.connect(_on_store_changed)
 	store.notice.connect(show_toast)
+	# A refused edit leaves the kit as it was: put the fields back too.
+	store.notice.connect(func(_t: String) -> void: properties.refresh.call_deferred())
 	apply_effects()
 	kit_view.bind(store)
 	interaction = Interaction.new()
@@ -449,8 +451,9 @@ func _on_selection_changed(ids: PackedStringArray) -> void:
 
 
 ## Adds a part from the catalog at a floor point, onto the selected piece if
-## it fits there. When it can go on in more than one way and no `route` is
-## given, a menu asks first. A refusal shows as a toast.
+## it fits there, moved aside to the nearest clear spot when something is in
+## the way. When it can go on in more than one way and no `route` is given, a
+## menu asks first. A refusal shows as a toast.
 func add_part(type_id: String, at: Vector2, route: String = "") -> void:
 	var sel := selection[0] if selection.size() == 1 else ""
 	if route == "":
@@ -462,7 +465,7 @@ func add_part(type_id: String, at: Vector2, route: String = "") -> void:
 	if plan.has("error"):
 		show_toast(plan["error"])
 		return
-	var ids := store.add_items(plan["specs"], plan.get("updates", {}))
+	var ids := store.add_items(plan["specs"], plan.get("updates", {}), true)
 	if ids.size() > 0:
 		select(PackedStringArray([ids[ids.size() - 1]]))
 

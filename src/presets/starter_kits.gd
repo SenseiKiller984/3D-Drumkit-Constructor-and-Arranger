@@ -29,9 +29,9 @@ static func _rock() -> Dictionary:
 	b.on_floor("throne", 0, 35)
 	var kick := b.on_floor("kick_drum", 8, -51, 0, {"tom_mount": true})
 	b.on(kick, "pedal", "kick_pedal")
-	var snare_stand := b.on_floor("snare_stand", -10, 0, 0, {"height": 60.0})
+	var snare_stand := b.on_floor("snare_stand", -12, 0, 50, {"height": 60.0})
 	b.on(snare_stand, "basket", "snare_drum")
-	var hh := b.on_floor("hihat_stand", -42, -18, 20)
+	var hh := b.on_floor("hihat_stand", -48, -18, 20)
 	b.on(hh, "top", "hihat_cymbals")
 	var holder := b.on(kick, "mount", "double_tom_holder", {"left_out": 70.0, "right_out": 70.0})
 	b.on(holder, "post_left", "rack_tom", {"diameter": 10.0, "depth": 8.0}, 0.5, -25)
@@ -81,11 +81,11 @@ static func _jazz() -> Dictionary:
 	b.on_floor("throne", 0, 35, 0, {"seat_height": 54.0})
 	var kick := b.on_floor("kick_drum", 4, -44, 0, wood.merged({"diameter": 18.0, "depth": 14.0, "tom_mount": true, "port": false}))
 	b.on(kick, "pedal", "kick_pedal")
-	var snare_stand := b.on_floor("snare_stand", -10, 0, 0, {"height": 56.0})
+	var snare_stand := b.on_floor("snare_stand", -12, 0, 50, {"height": 56.0})
 	b.on(snare_stand, "basket", "snare_drum", wood.merged({"depth": 5.0}))
-	var hh := b.on_floor("hihat_stand", -42, -18, 20)
+	var hh := b.on_floor("hihat_stand", -48, -18, 20)
 	b.on(hh, "top", "hihat_cymbals", {"size": 14.0, "finish": "dark"})
-	var arm := b.on(kick, "mount", "tom_arm", {"height": 5.0, "reach": 16.0})
+	var arm := b.on(kick, "mount", "tom_arm", {"height": 9.0, "reach": 16.0})
 	b.on(arm, "post", "rack_tom", wood.merged({"diameter": 12.0, "depth": 8.0}))
 	b.on_floor("floor_tom", 46, 2, 0, wood.merged({"diameter": 14.0, "depth": 14.0, "batter_height": 54.0}))
 	var ride := b.on_floor("straight_cymbal_stand", 70, -38, 0, {"height": 96.0, "tilt": 12.0, "tilt_direction": _facing(70, -38)})
@@ -103,7 +103,7 @@ static func _fusion() -> Dictionary:
 	b.on_floor("throne", 0, 35)
 	var kick := b.on_floor("kick_drum", 6, -48, 0, white.merged({"diameter": 20.0, "depth": 16.0, "tom_mount": true}))
 	b.on(kick, "pedal", "kick_pedal")
-	var snare_stand := b.on_floor("snare_stand", -10, 0, 0, {"height": 60.0})
+	var snare_stand := b.on_floor("snare_stand", -10, 0, 75, {"height": 60.0})
 	b.on(snare_stand, "basket", "snare_drum", white.merged({"diameter": 14.0, "depth": 5.5}))
 	var side_stand := b.on_floor("snare_stand", -70, -2, 0, {"height": 66.0, "tilt": 6.0})
 	b.on(side_stand, "basket", "snare_drum", white.merged({"diameter": 10.0, "depth": 5.5, "shell": "steel"}))
@@ -115,7 +115,7 @@ static func _fusion() -> Dictionary:
 	var tom_stand := b.on_floor("tom_stand", 76, -60, 0, {"height": 66.0, "direction": 90.0})
 	b.on(tom_stand, "post", "rack_tom", white.merged({"diameter": 12.0, "depth": 9.0}))
 	b.on_floor("floor_tom", 56, 12, 0, white.merged({"diameter": 14.0, "depth": 14.0, "batter_height": 54.0}))
-	_clamped(b, hh, "tube", 0.9, "cymbal", {"kind": "splash", "size": 10.0}, {"length": 30.0, "angle": 30.0}, {}, Vector3(1, 0, -0.5))
+	_clamped(b, hh, "tube", 0.8, "cymbal", {"kind": "splash", "size": 10.0}, {"length": 40.0, "angle": 50.0}, {}, Vector3(1, 0, -0.5))
 	var stack_stand := b.on_floor("boom_cymbal_stand", -100, -12, 0, {"height": 122.0, "boom_direction": -90.0})
 	b.on(stack_stand, "top", "cymbal_stack", {"top_kind": "china", "top_size": 12.0, "bottom_kind": "crash", "bottom_size": 16.0})
 	var crash_l := b.on_floor("boom_cymbal_stand", -55, -82, 0, {"height": 120.0, "boom_direction": -150.0, "tilt_direction": 147.0})
@@ -131,31 +131,40 @@ static func _fusion() -> Dictionary:
 ## Metal: wrap-around rack carrying the toms, tube toms, remote hi-hat and
 ## every cymbal; 22" bass drum with a double pedal, two floor toms, and a gong
 ## on its own stand behind the floor toms. The eight tube toms are two banks
-## of four, one on each wing, on the drummer's side of their clamps.
+## of four, one on each wing, turned toward the drummer. The front legs stand
+## clear of the bass drum's spurs; the cymbal posts rise where no drum or
+## tube is, and every arm and cymbal clears its neighbours, as built and
+## mirrored.
 static func _metal() -> Dictionary:
 	var b := KitBuilder.new()
 	var black := {"finish": "pearl_black", "hardware": "black"}
 	var hw := {"hardware": "black"}
 	b.on_floor("throne", 0, 35, 0, hw)
-	var rack := b.on_floor("drum_rack", 0, -65, 0, hw.merged({"height": 70.0, "front_length": 110.0, "wing_angle": 60.0, "wing_length": 80.0}))
+	var rack := b.on_floor("drum_rack", 0, -65, 0, hw.merged({"height": 70.0, "front_length": 125.0, "wing_angle": 65.0, "wing_length": 95.0}))
 	var kick := b.on_floor("kick_drum", 0, -48, 0, black.merged({"diameter": 22.0, "depth": 18.0}))
 	b.on(kick, "pedal", "kick_pedal", hw.merged({"style": "double", "drive": "direct"}))
-	var snare_stand := b.on_floor("snare_stand", -12, 0, 0, hw.merged({"height": 60.0}))
+	var snare_stand := b.on_floor("snare_stand", -12, 0, 80, hw.merged({"height": 60.0}))
 	b.on(snare_stand, "basket", "snare_drum", black.merged({"depth": 6.5, "shell": "steel"}))
 	var hh_pedal := b.on_floor("remote_hihat_pedal", -58, 2, 10, hw.merged({"cable_length": 250.0}))
-	var hh_top := _clamped(b, rack, "wing_left", 0.97, "remote_hihat_top", hw.merged({"pedal": hh_pedal}), {}, hw)
+	var hh_top := _clamped(b, rack, "wing_left", 0.85, "remote_hihat_top", hw.merged({"pedal": hh_pedal}), {}, hw)
 	b.on(hh_top[-1], "top", "hihat_cymbals", {"size": 14.0, "finish": "brilliant"})
-	for t in [[10.0, 8.0, "front_left", 0.6], [12.0, 9.0, "front_right", 0.08], [13.0, 10.0, "front_right", 0.82]]:
-		_clamped(b, rack, t[2], t[3], "rack_tom", black.merged({"diameter": t[0], "depth": t[1]}), hw.merged({"reach": 10.0}), hw)
-	b.on_floor("floor_tom", 48, 20, 0, black.merged({"diameter": 16.0, "depth": 16.0}))
-	b.on_floor("floor_tom", 62, -27, -20, black.merged({"diameter": 18.0, "depth": 16.0}))
+	for t in [[10.0, 8.0, "front_left", 0.33], [12.0, 9.0, "front_right", 0.16], [13.0, 10.0, "front_right", 0.76]]:
+		_clamped(b, rack, t[2], t[3], "rack_tom", black.merged({"diameter": t[0], "depth": t[1]}), hw.merged({"reach": 16.0}), hw)
+	b.on_floor("floor_tom", 42, 29, 0, black.merged({"diameter": 16.0, "depth": 16.0}))
+	b.on_floor("floor_tom", 65, -22, -20, black.merged({"diameter": 18.0, "depth": 16.0}))
 	var tubes := black.merged({"count": 4.0, "diameter": 5.0, "shortest": 9.0, "longest": 14.0})
-	for bank in [["wing_left", 0.35, Vector3(-0.69, 0, -0.41)], ["wing_right", 0.62, Vector3(0.80, 0, -0.22)]]:
-		var away: Vector3 = (bank[2] - Vector3(0, 0, 0.35)).normalized()
-		_clamped(b, rack, bank[0], bank[1], "tube_toms", tubes, hw.merged({"height": 20.0, "reach": 10.0, "tilt": 0.0}), hw, -away)
-	for c in [["front_left", 0.95, "crash", 18.0], ["wing_left", 0.6, "china", 18.0], ["front_left", 0.15, "china", 20.0], ["front_right", 0.95, "crash", 19.0], ["wing_right", 0.6, "ride", 22.0]]:
-		_clamped(b, rack, c[0], c[1], "cymbal", {"kind": c[2], "size": c[3], "finish": "brilliant"}, hw.merged({"length": 55.0, "angle": 20.0}), hw)
-	var gong_stand := b.on_floor("gong_stand", 115, 35, -70, hw.merged({"frame_width": 100.0, "frame_height": 150.0}))
+	for bank in [["wing_left", 0.4, Vector3(0.5, 0, 0.865)], ["wing_right", 0.5, Vector3(-0.43, 0, 0.9)]]:
+		_clamped(b, rack, bank[0], bank[1], "tube_toms", tubes, hw.merged({"height": 20.0, "reach": 10.0, "tilt": 0.0}), hw, bank[2])
+	# [socket, along, kind, size, arm length, arm angle, the way the arm faces]
+	for c in [
+		["wing_left", 0.165, "crash", 18.0, 55.0, 0.0, Vector3(0.98, 0, 0.19)],
+		["front_left", 0.75, "china", 18.0, 60.0, 40.0, Vector3(0.575, 0, 0.82)],
+		["wing_right", 0.07, "china", 20.0, 60.0, 0.0, Vector3(-0.08, 0, 1.0)],
+		["wing_right", 0.27, "crash", 19.0, 60.0, 35.0, Vector3(-0.99, 0, 0.11)],
+		["wing_right", 0.685, "ride", 22.0, 60.0, 30.0, Vector3(-0.97, 0, 0.25)],
+	]:
+		_clamped(b, rack, c[0], c[1], "cymbal", {"kind": c[2], "size": c[3], "finish": "brilliant"}, hw.merged({"length": c[4], "angle": c[5]}), hw, c[6])
+	var gong_stand := b.on_floor("gong_stand", 115, 55, -60, hw.merged({"frame_width": 100.0, "frame_height": 150.0}))
 	b.on(gong_stand, "hang", "gong", {"size": 28.0})
 	return b.doc("Metal double-kick")
 
@@ -169,7 +178,7 @@ static func _hybrid() -> Dictionary:
 	b.on_floor("throne", 0, 35)
 	var kick := b.on_floor("kick_drum", 8, -51, 0, fade.merged({"tom_mount": true}))
 	b.on(kick, "pedal", "kick_pedal")
-	var snare_stand := b.on_floor("snare_stand", -10, 0, 0, {"height": 60.0})
+	var snare_stand := b.on_floor("snare_stand", -10, 0, 75, {"height": 60.0})
 	b.on(snare_stand, "basket", "snare_drum", fade)
 	var hh := b.on_floor("hihat_stand", -42, -18, 20)
 	b.on(hh, "top", "hihat_cymbals")
@@ -181,8 +190,9 @@ static func _hybrid() -> Dictionary:
 	b.on(pad_stand, "basket", "multi_pad")
 	var trigger := b.on_floor("kick_trigger_pad", -72, -22, 15)
 	b.on(trigger, "pedal", "kick_pedal")
-	_clamped(b, hh, "tube", 0.4, "drum_module", {}, {"height": 10.0, "reach": 10.0}, {}, Vector3(1, 0, 0.6))
-	var crash := b.on_floor("boom_cymbal_stand", -70, -55, 0, {"height": 110.0, "boom_direction": -120.0, "tilt_direction": 147.0})
+	_clamped(b, hh, "tube", 0.4, "drum_module", {}, {"height": 10.0, "reach": 20.0}, {}, Vector3(1, 0, 0.6))
+	# Turned so no leg lands on the trigger pad; the boom points as before.
+	var crash := b.on_floor("boom_cymbal_stand", -70, -55, 40, {"height": 110.0, "boom_direction": -160.0, "tilt_direction": 147.0})
 	b.on(crash, "top", "cymbal", {"kind": "crash", "size": 16.0})
 	var pad := b.on_floor("boom_cymbal_stand", 45, -95, 0, {"height": 115.0, "boom_direction": 130.0, "tilt_direction": -138.0})
 	b.on(pad, "top", "cymbal_pad", {"size": 16.0})

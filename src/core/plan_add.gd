@@ -25,6 +25,8 @@ const SHELL_HOLDER := "double_tom_holder"
 ## Spots on a bass drum hoop (0 = top, 1 = side): near the top first.
 const HOOP_ALONG := [0.45, 0.25, 0.65]
 const HOOP_SOCKETS := ["hoop_left", "hoop_right"]
+## How far (cm) a tom arm on a hoop clamp rises per try to clear the drum.
+const HOOP_LIFT_STEP := 5.0
 const ROUTE_LABELS := {
 	"shell": "On the bass drum's shell mount",
 	"hoop": "On a clamp on the bass drum hoop",
@@ -73,6 +75,8 @@ static func plan(doc: Dictionary, type_id: String, selected_id: String, at: Vect
 				var hoop := _hoop_plan(doc, t, sel) if route != "shell" else []
 				if not hoop.is_empty():
 					return {"specs": hoop}
+				if route == "hoop":
+					return {"error": "There's no room on the bass drum hoop for the %s." % t.name.to_lower()}
 			elif SHELL_MOUNT_PARAM.has(sel["type"]):
 				var on_hoop := _hoop_plan(doc, t, sel)
 				if not on_hoop.is_empty():
@@ -143,26 +147,67 @@ static func _shell_plan(doc: Dictionary, t: PartType, sel: Dictionary) -> Dictio
 
 
 ## A hoop clamp (+ arm) (+ piece) near the top of a bass drum hoop, on the
-## side with fewer pieces (left first). [] if there is no room.
+## side with fewer pieces (left first), at the first free spot where the new
+## pieces clear the kit; a tom arm rises as far as it must for that.
+## [] if no spot is clear.
 static func _hoop_plan(doc: Dictionary, t: PartType, sel: Dictionary) -> Array:
 	var stype := PartRegistry.get_type(sel["type"])
-	var best := {}
-	var best_count := 1 << 30
+	var sides := []
 	for sid in HOOP_SOCKETS:
 		var s := stype.socket(sel["params"], sid)
-		if s == null:
-			continue
-		var used := _used_along(doc, sel["id"], sid)
-		if used.size() >= best_count:
-			continue
+		if s != null:
+			sides.append({"socket": s, "used": _used_along(doc, sel["id"], sid)})
+	if sides.size() == 2 and (sides[1]["used"] as Array).size() < (sides[0]["used"] as Array).size():
+		sides.reverse()
+	var facing := _kick_facing(KitWorld.compute(doc), sel["id"])
+	for side in sides:
+		var used: Array[float] = side["used"]
 		for a in HOOP_ALONG:
-			if used.all(func(u: float) -> bool: return absf(u - a) >= 0.12):
-				best = {"socket": s, "along": a}
-				best_count = used.size()
-				break
-	if best.is_empty():
-		return []
-	return _via_clamp(doc, t, sel, stype, "hoop_clamp", best, _kick_facing(KitWorld.compute(doc), sel["id"]))
+			if not used.all(func(u: float) -> bool: return absf(u - a) >= 0.12):
+				continue
+			var specs := _via_clamp(doc, t, sel, stype, "hoop_clamp", {"socket": side["socket"], "along": a}, facing)
+			if specs.is_empty():
+				return []
+			specs = _lifted_clear(doc, specs)
+			if not specs.is_empty():
+				return specs
+	return []
+
+
+## `specs` if the pieces they add go through nothing in `doc`; otherwise with
+## their tom arm raised a step at a time until they don't. [] if they never do.
+static func _lifted_clear(doc: Dictionary, specs: Array) -> Array:
+	if _clear(doc, specs):
+		return specs
+	for spec in specs:
+		if spec["type"] != "tom_arm":
+			continue
+		var h := PartRegistry.get_type("tom_arm").param("height")
+		var height: float = float(spec["params"].get("height", h.default_value)) + HOOP_LIFT_STEP
+		while height <= h.max_value:
+			spec["params"] = (spec["params"] as Dictionary).merged({"height": height}, true)
+			if _clear(doc, specs):
+				return specs
+			height += HOOP_LIFT_STEP
+	return []
+
+
+## Whether the pieces `specs` mount (on `doc` and each other) go through
+## nothing.
+static func _clear(doc: Dictionary, specs: Array) -> bool:
+	var work: Dictionary = doc.duplicate(true)
+	var ids := {}
+	for spec in specs:
+		var t := PartRegistry.get_type(spec["type"])
+		var src: Dictionary = spec["placement"]
+		var parent: String = ids.get(src["parent_ref"], "") if src.has("parent_ref") else src.get("parent", "")
+		var id := "plan_" + str(spec["ref"])
+		work["items"].append({"id": id, "type": spec["type"], "params": ParamDef.sanitize(t.params, spec.get("params", {}), work.get("free_mode", false)), "placement": KitDoc.mount_placement(parent, src["socket"], src.get("along", 0.5), src.get("spin", 0.0)), "locked": false})
+		ids[spec["ref"]] = id
+	var only := {}
+	for ref in ids:
+		only[ids[ref]] = true
+	return Overlap.pairs(work, KitWorld.compute(work), only).is_empty()
 
 
 ## Level direction a bass drum's batter head faces (toward its drummer):

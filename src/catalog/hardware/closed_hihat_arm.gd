@@ -31,7 +31,7 @@ func build(p: Dictionary) -> Node3D:
 	var root := Node3D.new()
 	root.name = "ClosedHihatArm"
 	var hw := Materials.hardware(p.get("hardware", "chrome"))
-	root.add_child(MeshKit.tube(Vector3(0, -0.03, 0), Vector3(0, 0.01, 0), 0.009, hw, 10))
+	root.add_child(MeshKit.tube(Vector3(0, -0.02, 0), Vector3(0, 0.01, 0), 0.009, hw, 10))
 	root.add_child(MeshKit.tube(Vector3.ZERO, _end(p), 0.0085, hw, 10))
 	var knuckle := MeshKit.box(Vector3(0.025, 0.03, 0.025), hw)
 	knuckle.position = _end(p)

@@ -1,11 +1,23 @@
 class_name KitStore
 extends RefCounted
 ## Owns the kit document. Every edit goes through here and can be undone.
+## No edit may put pieces through each other (Overlap): a move or turn stops
+## where the pieces meet, and any other edit that would is refused with a
+## notice. Pieces already through each other (a file made elsewhere) can
+## still be edited, as long as no new pair goes through. Loading, replacing
+## the kit and undo/redo are never checked.
 
 signal changed(reason: String)  # "load" | "items" | "params" | "settings" | "undo" | "redo"
 signal notice(text: String)
 
 const MAX_HISTORY := 200
+## Halvings when looking for where a blocked move or turn meets a piece.
+const STOP_STEPS := 10
+## Spacing (metres) and number of rings of floor spots tried when a new or
+## copied piece needs room, and the step along a tube for a mounted one.
+const ROOM_STEP := 0.15
+const ROOM_RINGS := 6
+const ROOM_ALONG_STEP := 0.05
 const _SETTINGS := {
 	"name": {"type": TYPE_STRING},
 	"units": {"type": TYPE_STRING, "options": ["in", "cm"]},
@@ -26,6 +38,8 @@ const _SETTINGS := {
 }
 
 var doc: Dictionary
+## Why the last floor move or turn stopped short ("" when it went the whole way).
+var blocked_by := ""
 var _undo: Array[Dictionary] = []
 var _redo: Array[Dictionary] = []
 var _gesture_depth := 0
@@ -109,8 +123,10 @@ func add_item(type_id: String, placement: Dictionary, params: Dictionary = {}) -
 ## Adds several items as one undo step. Mount placements may name an earlier
 ## spec with "parent_ref". `updates` ({item id: param patch}) changes existing
 ## items first, in the same step (e.g. turning on a bass drum's tom mount).
-## Refuses the whole batch if any piece can't go on.
-func add_items(specs: Array, updates: Dictionary = {}) -> PackedStringArray:
+## Refuses the whole batch if any piece can't go on, or would go through a
+## piece; with `find_room`, the batch first tries nearby floor spots (or
+## other spots along its tube) for its root.
+func add_items(specs: Array, updates: Dictionary = {}, find_room: bool = false) -> PackedStringArray:
 	var work: Dictionary = doc.duplicate(true)
 	for uid in updates:
 		var idx := KitDoc.index_of(work, uid)
@@ -143,12 +159,31 @@ func add_items(specs: Array, updates: Dictionary = {}) -> PackedStringArray:
 		work["items"].append({"id": id, "type": spec["type"], "params": ParamDef.sanitize(t.params, spec.get("params", {}), work["free_mode"]), "placement": placement, "locked": false})
 		refs[spec.get("ref", id)] = id
 		ids.append(id)
+	var moved := {}
+	for id in ids:
+		moved[id] = true
+	for uid in updates:
+		moved[uid] = true
+	var check := {}
+	var reason := _new_overlap(work, moved, check)
+	if reason != "" and find_room:
+		for id in ids:
+			if not moved.has(work["items"][KitDoc.index_of(work, id)]["placement"].get("parent", "")):
+				if _find_room(work, id, moved, check):
+					reason = ""
+				break
+	if reason != "":
+		notice.emit(reason)
+		return PackedStringArray()
 	_snapshot()
 	doc = work
 	changed.emit("items")
 	return ids
 
 
+## Changes a piece's params. A change that would put pieces through each
+## other is refused with a notice; one number changing (a slider) stops at
+## the last value where they clear, like a drag.
 func update_params(id: String, patch: Dictionary) -> void:
 	var idx := KitDoc.index_of(doc, id)
 	if idx < 0:
@@ -162,10 +197,49 @@ func update_params(id: String, patch: Dictionary) -> void:
 	var clean := ParamDef.sanitize(t.params, merged, doc["free_mode"])
 	if clean == it["params"]:
 		return
+	var check := {}
+	var work := _with_params(idx, id, clean)
+	var reason := _new_overlap(work, {id: true}, check)
+	if reason != "":
+		var key: String = patch.keys()[0] if patch.size() == 1 else ""
+		var from: Variant = it["params"].get(key)
+		var to: Variant = clean.get(key)
+		if key == "" or not (from is float or from is int) or not (to is float or to is int):
+			notice.emit(reason)
+			return
+		var lo := 0.0
+		var hi := 1.0
+		var best := {}
+		for i in STOP_STEPS:
+			var mid := (lo + hi) * 0.5
+			var p: Dictionary = it["params"].duplicate()
+			p[key] = lerpf(float(from), float(to), mid)
+			var try := _with_params(idx, id, ParamDef.sanitize(t.params, p, doc["free_mode"]))
+			if _new_overlap(try, {id: true}, check) == "":
+				lo = mid
+				best = try
+			else:
+				hi = mid
+		notice.emit(reason)
+		if best.is_empty() or best["items"][idx]["params"] == it["params"]:
+			return
+		work = best
 	_snapshot()
-	doc["items"][idx]["params"] = clean
-	_drop_children_without_socket(id)
+	var before := doc
+	doc = work
+	var gone: int = (before["items"] as Array).size() - (work["items"] as Array).size()
+	if gone > 0:
+		_notice_removed(gone)
 	changed.emit("params")
+
+
+## The kit with item `idx` (`id`) given `params`, minus whatever was on
+## sockets it no longer has.
+func _with_params(idx: int, id: String, params: Dictionary) -> Dictionary:
+	var work: Dictionary = doc.duplicate(true)
+	work["items"][idx]["params"] = params
+	_drop_children_without_socket(work, id)
+	return work
 
 
 func set_placement(id: String, placement: Dictionary) -> String:
@@ -186,8 +260,13 @@ func set_placement(id: String, placement: Dictionary) -> String:
 		clean = KitDoc.floor_placement(placement.get("x", 0.0), placement.get("z", 0.0), placement.get("rot_y", 0.0))
 	if clean == it["placement"]:
 		return ""
+	var work: Dictionary = doc.duplicate(true)
+	work["items"][idx]["placement"] = clean
+	var reason := _new_overlap(work, {id: true}, {})
+	if reason != "":
+		return reason
 	_snapshot()
-	doc["items"][idx]["placement"] = clean
+	doc = work
 	changed.emit("items")
 	return ""
 
@@ -225,33 +304,70 @@ func set_locked(ids: PackedStringArray, locked: bool) -> void:
 		changed.emit("items")
 
 
-func move_floor(ids: PackedStringArray, dx: float, dz: float) -> void:
-	_edit_floor(ids, func(p: Dictionary) -> void:
-		p["x"] = float(p["x"]) + dx
-		p["z"] = float(p["z"]) + dz)
+## Moves the unlocked floor pieces among `ids` by (dx, dz) metres, or as far
+## as they go before meeting a piece; the whole way when that spot is clear,
+## even past a piece. Returns the move made.
+func move_floor(ids: PackedStringArray, dx: float, dz: float) -> Vector2:
+	var t := _edit_floor(ids, func(p: Dictionary, f: float) -> void:
+		p["x"] = float(p["x"]) + dx * f
+		p["z"] = float(p["z"]) + dz * f)
+	return Vector2(dx, dz) * t
 
 
-func rotate_floor(ids: PackedStringArray, degrees: float, center: Vector2) -> void:
-	var b := Basis(Vector3.UP, deg_to_rad(degrees))
-	_edit_floor(ids, func(p: Dictionary) -> void:
+## Turns the unlocked floor pieces among `ids` about `center` (x, z), as far
+## as they go before meeting a piece. Returns the degrees turned.
+func rotate_floor(ids: PackedStringArray, degrees: float, center: Vector2) -> float:
+	var t := _edit_floor(ids, func(p: Dictionary, f: float) -> void:
+		var b := Basis(Vector3.UP, deg_to_rad(degrees * f))
 		var v := b * Vector3(float(p["x"]) - center.x, 0, float(p["z"]) - center.y)
 		p["x"] = center.x + v.x
 		p["z"] = center.y + v.z
-		p["rot_y"] = wrapf(float(p["rot_y"]) + degrees, -180.0, 180.0))
+		p["rot_y"] = wrapf(float(p["rot_y"]) + degrees * f, -180.0, 180.0))
+	return degrees * t
 
 
-func _edit_floor(ids: PackedStringArray, fn: Callable) -> void:
+## Applies fn(placement, f) to the targets for the largest f in [0, 1] that
+## puts no new pair through each other (f = 1 when the whole edit is clear).
+## Returns f; 0 changes nothing.
+func _edit_floor(ids: PackedStringArray, fn: Callable) -> float:
 	var targets: Array[int] = []
+	var moved := {}
 	for id in ids:
 		var idx := KitDoc.index_of(doc, id)
 		if idx >= 0 and doc["items"][idx]["placement"]["kind"] == "floor" and not doc["items"][idx]["locked"]:
 			targets.append(idx)
+			moved[id] = true
+	blocked_by = ""
 	if targets.is_empty():
-		return
+		return 0.0
+	var check := {}
+	var f := 1.0
+	var work := _floor_edit(targets, fn, f)
+	blocked_by = _new_overlap(work, moved, check)
+	if blocked_by != "":
+		var lo := 0.0
+		var hi := 1.0
+		for i in STOP_STEPS:
+			var mid := (lo + hi) * 0.5
+			if _new_overlap(_floor_edit(targets, fn, mid), moved, check) == "":
+				lo = mid
+			else:
+				hi = mid
+		f = lo
+		if f <= 0.0:
+			return 0.0
+		work = _floor_edit(targets, fn, f)
 	_snapshot()
-	for idx in targets:
-		fn.call(doc["items"][idx]["placement"])
+	doc = work
 	changed.emit("items")
+	return f
+
+
+func _floor_edit(targets: Array[int], fn: Callable, f: float) -> Dictionary:
+	var work: Dictionary = doc.duplicate(true)
+	for idx in targets:
+		fn.call(work["items"][idx]["placement"], f)
+	return work
 
 
 ## Copies the pieces and everything mounted on them. Returns the new root ids.
@@ -285,6 +401,7 @@ func duplicate_items(ids: PackedStringArray) -> PackedStringArray:
 		if root_placement.has("_holder"):
 			work["items"].append(root_placement["_holder"])
 			root_placement.erase("_holder")
+		var copied := {}
 		for old in subtree:
 			var copy: Dictionary = KitDoc.find_item(doc, old).duplicate(true)
 			copy["id"] = map[old]
@@ -294,6 +411,17 @@ func duplicate_items(ids: PackedStringArray) -> PackedStringArray:
 			else:
 				copy["placement"]["parent"] = map[copy["placement"]["parent"]]
 			work["items"].append(copy)
+			copied[copy["id"]] = true
+		var new_root: String = map[root]
+		var holder: String = root_placement.get("parent", "") if root_placement.get("kind", "") == "mount" else ""
+		if holder != "" and KitDoc.index_of(doc, holder) < 0:
+			copied[holder] = true
+			new_root = holder
+		var check := {}
+		if _new_overlap(work, copied, check) != "" and not _find_room(work, new_root, copied, check):
+			work["items"] = work["items"].filter(func(it: Dictionary) -> bool: return not copied.has(it["id"]))
+			notice.emit("There is no room for a copy of the %s." % _type_name(root_item["type"]).to_lower())
+			continue
 		new_roots.append(map[root])
 	if new_roots.is_empty():
 		return new_roots
@@ -330,9 +458,19 @@ func _placement_for_copy(work: Dictionary, item: Dictionary, world: Dictionary) 
 	return {}
 
 
+## Mirrors the whole kit, unless that would put pieces through each other
+## (stand legs and pedals are not symmetric).
 func mirror_kit() -> void:
+	var work := KitMirror.mirrored(doc)
+	var all := {}
+	for it in doc["items"]:
+		all[it["id"]] = true
+	var reason := _new_overlap(work, all, {})
+	if reason != "":
+		notice.emit("Can't mirror the kit: %s" % reason)
+		return
 	_snapshot()
-	doc = KitMirror.mirrored(doc)
+	doc = work
 	changed.emit("items")
 
 
@@ -386,20 +524,96 @@ func set_setting(path: String, value: Variant) -> void:
 
 # --- helpers -------------------------------------------------------------
 
-func _drop_children_without_socket(parent_id: String) -> void:
-	var parent := KitDoc.find_item(doc, parent_id)
+## Removes from `d` the pieces on sockets `parent_id` no longer has (and
+## what is on them). Returns how many went.
+func _drop_children_without_socket(d: Dictionary, parent_id: String) -> int:
+	var parent := KitDoc.find_item(d, parent_id)
 	var t := PartRegistry.get_type(parent["type"])
 	var gone := {}
-	for child in KitDoc.children_of(doc, parent_id):
-		var sid: String = KitDoc.find_item(doc, child)["placement"]["socket"]
+	for child in KitDoc.children_of(d, parent_id):
+		var sid: String = KitDoc.find_item(d, child)["placement"]["socket"]
 		if t.socket(parent["params"], sid) == null:
 			gone[child] = true
-			for d in KitDoc.descendants_of(doc, child):
-				gone[d] = true
-	if gone.is_empty():
-		return
-	doc["items"] = doc["items"].filter(func(it): return not gone.has(it["id"]))
-	_notice_removed(gone.size())
+			for c in KitDoc.descendants_of(d, child):
+				gone[c] = true
+	if not gone.is_empty():
+		d["items"] = d["items"].filter(func(it): return not gone.has(it["id"]))
+	return gone.size()
+
+
+## "" when `after` puts no new pair of pieces through each other, among the
+## pairs that involve `moved` ({id: true}) or anything mounted on them, that
+## the current kit does not already have; otherwise a message naming the
+## first new pair, moved piece first. `check` ({}) carries what one edit's
+## repeated checks can share.
+func _new_overlap(after: Dictionary, moved: Dictionary, check: Dictionary) -> String:
+	if not check.has("only"):
+		var only := {}
+		for id in moved:
+			if KitDoc.index_of(after, id) >= 0:
+				only[id] = true
+				for c in KitDoc.descendants_of(after, id):
+					only[c] = true
+		check["only"] = only
+	var only: Dictionary = check["only"]
+	if only.is_empty():
+		return ""
+	var pairs := Overlap.pairs(after, KitWorld.compute(after), only)
+	if pairs.is_empty():
+		return ""
+	if not check.has("before"):
+		check["before"] = Overlap.pair_keys(doc, KitWorld.compute(doc), only)
+	var before: Dictionary = check["before"]
+	var units: String = after.get("units", "in")
+	for pair in pairs:
+		var a: Dictionary = pair[0]
+		var b: Dictionary = pair[1]
+		if before.has(Overlap.key_of(a["id"], b["id"])):
+			continue
+		if not only.has(a["id"]):
+			var swap := a
+			a = b
+			b = swap
+		return "%s would go through %s." % [(a["type"] as PartType).parts_label(a["item"]["params"], units), (b["type"] as PartType).parts_label(b["item"]["params"], units)]
+	return ""
+
+
+## Moves `root_id` in `work` (with what is on it) to the nearest spot where
+## `_new_overlap` finds nothing: floor spots in rings around it, or spots
+## along its tube. Returns false, leaving it where it was, if none is clear.
+func _find_room(work: Dictionary, root_id: String, moved: Dictionary, check: Dictionary) -> bool:
+	var idx := KitDoc.index_of(work, root_id)
+	if idx < 0:
+		return false
+	var p: Dictionary = work["items"][idx]["placement"]
+	var start: Dictionary = p.duplicate()
+	var tries: Array[Dictionary] = []
+	if p["kind"] == "floor":
+		for ring in range(1, ROOM_RINGS + 1):
+			for k in 8:
+				var a := TAU * k / 8.0
+				var spot := start.duplicate()
+				spot["x"] = float(start["x"]) + cos(a) * ROOM_STEP * ring
+				spot["z"] = float(start["z"]) + sin(a) * ROOM_STEP * ring
+				tries.append(spot)
+	else:
+		var parent := KitDoc.find_item(work, p["parent"])
+		var pt := PartRegistry.get_type(parent.get("type", ""))
+		var s := pt.socket(parent["params"], p["socket"]) if pt != null else null
+		if s != null and s.is_tube():
+			for k in range(1, int(1.0 / ROOM_ALONG_STEP) + 1):
+				for side in [1.0, -1.0]:
+					var along: float = float(start["along"]) + side * k * ROOM_ALONG_STEP
+					if along >= 0.0 and along <= 1.0:
+						var spot := start.duplicate()
+						spot["along"] = along
+						tries.append(spot)
+	for spot in tries:
+		work["items"][idx]["placement"] = spot
+		if _new_overlap(work, moved, check) == "":
+			return true
+	work["items"][idx]["placement"] = start
+	return false
 
 
 func _notice_removed(n: int) -> void:

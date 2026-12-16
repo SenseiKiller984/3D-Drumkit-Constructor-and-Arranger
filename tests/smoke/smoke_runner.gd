@@ -240,6 +240,9 @@ static func _hands_on(main: Node) -> void:
 ## With the kick selected, adding a rack tom asks: shell mount or hoop clamp.
 static func _tom_on_kick(main: Node) -> void:
 	var store: KitStore = main.store
+	# From the plain Rock kit: the crash added earlier stands by the kick hoop.
+	main.apply_starter("Rock 5-piece")
+	await frames(main, 1)
 	var kick := _first(store, "kick_drum")
 	var holder := _first(store, "double_tom_holder")
 	var count0: int = store.doc["items"].size()
@@ -255,10 +258,12 @@ static func _tom_on_kick(main: Node) -> void:
 	var parent := KitDoc.find_item(store.doc, placed.get("placement", {}).get("parent", ""))
 	check(parent.get("type", "") == "double_tom_holder" and parent["placement"]["parent"] == kick, "the tom went on the kick's shell mount")
 	main.select(PackedStringArray([kick]))
+	main.last_toast = ""
 	main.add_part("rack_tom", Vector2.ZERO, "hoop")
 	var on_hoop := KitDoc.find_item(store.doc, main.selection[0])
-	var arm := KitDoc.find_item(store.doc, on_hoop["placement"]["parent"])
-	var clamp := KitDoc.find_item(store.doc, arm["placement"]["parent"])
+	check(on_hoop.get("type", "") == "rack_tom", "the hoop route adds a tom ('%s')" % main.last_toast)
+	var arm := KitDoc.find_item(store.doc, on_hoop.get("placement", {}).get("parent", ""))
+	var clamp := KitDoc.find_item(store.doc, arm.get("placement", {}).get("parent", ""))
 	check(clamp.get("type", "") == "hoop_clamp" and clamp["placement"]["parent"] == kick, "the hoop route clamps the tom to the kick hoop")
 	store.undo()
 	store.undo()

@@ -46,7 +46,7 @@ func build(p: Dictionary) -> Node3D:
 	root.name = "DoubleTomHolder"
 	var hw := Materials.hardware(p.get("hardware", "chrome"))
 	var hub := _hub(p) + Vector3(0, 0.02, 0)
-	root.add_child(MeshKit.tube(Vector3(0, -0.04, 0), hub, 0.011, hw, 12))
+	root.add_child(MeshKit.tube(Vector3(0, -0.02, 0), hub, 0.011, hw, 12))
 	var block := MeshKit.box(Vector3(0.06, 0.04, 0.045), hw)
 	block.position = hub
 	root.add_child(block)
