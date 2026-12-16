@@ -25,7 +25,8 @@ static func _types() -> Array[PartType]:
 		PercussionAccessory.new("cowbell"), PercussionAccessory.new("jam_block"),
 		PercussionAccessory.new("tambourine"), PercussionAccessory.new("bar_chimes"),
 		PercussionAccessory.new("triangle"),
-		ElectronicPad.new("mesh_pad"), ElectronicPad.new("cymbal_pad"), ElectronicPad.new("kick_trigger_pad"),
+		ElectronicPad.new("mesh_pad"), ElectronicPad.new("cymbal_pad"), ElectronicPad.new("ride_pad"), ElectronicPad.new("hihat_pad"),
+		ElectronicPad.new("kick_trigger_pad"),
 		ElectronicPad.new("multi_pad"), ElectronicPad.new("drum_module"),
 		DrumRug.new(),
 	]
