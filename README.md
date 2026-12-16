@@ -5,7 +5,13 @@ and arrange it on a plain floor or on a stage.
 
 - **Drums:** bass drums, snares, rack toms, floor toms, tube toms, roto toms,
   timbales, a gong bass drum, orchestral drums and hand drums, each in any
-  size sold.
+  size sold. Rack toms go down to pancake toms (2–5 in deep), and floor toms
+  can be single-headed concert toms. Side snares (sopranino, popcorn and
+  piccolo) stand on their own stand or clamp onto a cymbal stand or rack
+  with a side snare holder. The cocktail drum has a built-in pedal that
+  beats its bottom head from below, snare wires and an optional cymbal
+  holder, and the sub-kick stands on its own low cradle in front of the
+  bass drum.
 - **Cymbals:** hi-hats, crashes, splashes, crash/rides, rides (standard,
   flat and mega-bell), chinas, pangs, swishes, effect cymbals, bells
   (including the Zil-Bel and the ice bell), cup chimes, crotales, stacks,

@@ -62,6 +62,7 @@ static func run(main: Node) -> bool:
 	await _hands_on(main)
 	await _drag_and_drop(main)
 	await _new_cymbals(main)
+	await _new_drums(main)
 	await _warnings(main)
 	await _measure_and_lists(main)
 	await _quality(main)
@@ -719,6 +720,67 @@ static func _new_cymbals(main: Node) -> void:
 	await frames(main, 1)
 	check(_count(store, "ride_cymbal") == rides, "one undo takes the dragged Ride back")
 	main.catalog.set_query("")
+
+
+## Batch 2's drums from their catalog entries: a side snare clamps onto the
+## selected stand with its holder, and the cocktail drum and the sub-kick each
+## go on the floor; one undo takes each back.
+static func _new_drums(main: Node) -> void:
+	var store: KitStore = main.store
+	main.catalog.set_query("")
+	main.apply_starter("Rock 5-piece")
+	main.select(PackedStringArray())
+	await frames(main, 2)
+	var plan := PlanAdd.plan(store.doc, "straight_cymbal_stand", "", Vector2(1.5, 1.0))
+	var stand := ""
+	for id in store.add_items(plan.get("specs", []), plan.get("updates", {})):
+		if KitDoc.find_item(store.doc, id)["type"] == "straight_cymbal_stand":
+			stand = id
+	check(stand != "", "a straight cymbal stand at a clear spot")
+	if stand == "":
+		return
+	main.select(PackedStringArray([stand]))
+	await frames(main, 1)
+	var counts := {}
+	for t in ["multi_clamp", "side_snare_holder", "side_snare"]:
+		counts[t] = _count(store, t)
+	var entry: Button = main.catalog.entry_for("side_snare")
+	check(entry != null, "catalog lists the side snare")
+	if entry != null:
+		entry.pressed.emit()
+		await frames(main, 1)
+	for t in counts:
+		check(_count(store, t) == counts[t] + 1, "the side snare's chain added one " + t)
+	var snare := KitDoc.find_item(store.doc, main.selection[0]) if main.selection.size() == 1 else {}
+	check(snare.get("type", "") == "side_snare", "the side snare is selected")
+	var holder := KitDoc.find_item(store.doc, snare["placement"].get("parent", "")) if not snare.is_empty() else {}
+	var clamp := KitDoc.find_item(store.doc, holder["placement"].get("parent", "")) if not holder.is_empty() else {}
+	check(holder.get("type", "") == "side_snare_holder", "the side snare sits in its holder")
+	check(clamp.get("type", "") == "multi_clamp" and clamp["placement"].get("parent", "") == stand, "the holder's clamp is on the selected stand")
+	store.undo()
+	await frames(main, 1)
+	for t in counts:
+		check(_count(store, t) == counts[t], "one undo takes the side snare's %s back" % t)
+	main.select(PackedStringArray())
+	await frames(main, 1)
+	for type_id in ["cocktail_drum", "sub_kick"]:
+		var before := _count(store, type_id)
+		var e: Button = main.catalog.entry_for(type_id)
+		check(e != null, "catalog lists " + type_id)
+		if e == null:
+			continue
+		e.pressed.emit()
+		await frames(main, 1)
+		check(_count(store, type_id) == before + 1, type_id + " added from its catalog entry")
+		var added := KitDoc.find_item(store.doc, main.selection[0]) if main.selection.size() == 1 else {}
+		check(added.get("type", "") == type_id and added["placement"]["kind"] == "floor", type_id + " stands on the floor")
+		store.undo()
+		main.select(PackedStringArray())
+		await frames(main, 1)
+		check(_count(store, type_id) == before, "one undo takes the %s back" % type_id)
+	store.undo()
+	await frames(main, 1)
+	check(_count(store, "straight_cymbal_stand") == 0 or KitDoc.find_item(store.doc, stand).is_empty(), "the added stand undone")
 
 
 ## In High detail a holed cymbal's holes are see-through in the app: seen from
