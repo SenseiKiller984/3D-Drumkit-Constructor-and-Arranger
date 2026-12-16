@@ -140,3 +140,101 @@ func test_open_is_one_undo_step() -> void:
 	assert_eq(s.doc["name"], "Unsaved work", "the previous kit comes back")
 	fa.free()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
+
+
+# --- version 1 kits: the single "Cymbal" entry ------------------------------
+
+## A version 1 kit text: a boom stand per cymbal, each old cymbal on its top.
+func _v1(cymbals: Array, free_mode := false) -> String:
+	var items := []
+	for i in cymbals.size():
+		var stand := "s%d" % i
+		items.append({"id": stand, "type": "boom_cymbal_stand", "params": {}, "placement": KitDoc.floor_placement(i * 0.8, -1.0, 10.0 * i)})
+		items.append({"id": "c%d" % i, "type": "cymbal", "params": cymbals[i], "placement": KitDoc.mount_placement(stand, "top", 0.5, 15.0)})
+	return JSON.stringify({"format": "drumkit", "version": 1, "name": "Old", "free_mode": free_mode, "items": items})
+
+
+func _cym(r: Dictionary, i: int) -> Dictionary:
+	return KitDoc.find_item(r["doc"], "c%d" % i)
+
+
+func test_version_1_cymbals_open_as_their_new_entries() -> void:
+	var old := [
+		{"kind": "crash", "size": 16.0, "weight": "thin", "finish": "brilliant"},
+		{"kind": "splash", "size": 8.0, "weight": "paper_thin", "finish": "traditional"},
+		{"kind": "crash_ride", "size": 18.0, "weight": "medium", "finish": "dark"},
+		{"kind": "ride", "size": 22.0, "weight": "heavy", "finish": "raw"},
+		{"kind": "flat_ride", "size": 20.0, "weight": "thin", "finish": "dark"},
+		{"kind": "china", "size": 18.0, "weight": "medium", "finish": "brilliant"},
+		{"kind": "swish", "size": 20.0, "weight": "thin", "finish": "traditional", "rivets": true},
+		{"kind": "bell", "size": 9.0, "weight": "heavy", "finish": "brilliant"},
+		{"kind": "effect", "size": 14.0, "weight": "thin", "finish": "raw"},
+	]
+	var want := [["crash_cymbal", ""], ["splash_cymbal", ""], ["crash_ride_cymbal", ""], ["ride_cymbal", "standard"], ["ride_cymbal", "flat"],
+		["china_cymbal", ""], ["swish_cymbal", ""], ["bell_cymbal", "bell"], ["effect_cymbal", ""]]
+	var r := KitFile.parse(_v1(old))
+	assert_eq(r["notes"], PackedStringArray())
+	assert_eq(r["doc"]["items"].size(), 18, "every piece opens")
+	for i in old.size():
+		var it := _cym(r, i)
+		var tag: String = old[i]["kind"]
+		assert_eq(it["type"], want[i][0], tag)
+		assert_eq(it["params"].get("kind", ""), want[i][1], tag)
+		for k in ["size", "weight", "finish"]:
+			assert_eq(it["params"][k], old[i][k], "%s %s" % [tag, k])
+		assert_eq(it["placement"], KitDoc.mount_placement("s%d" % i, "top", 0.5, 15.0), tag)
+	assert_eq(KitDoc.find_item(r["doc"], "s3")["placement"], KitDoc.floor_placement(2.4, -1.0, 30.0))
+
+
+func test_old_holes_become_o_zone_and_rivets_stay() -> void:
+	var r := KitFile.parse(_v1([{"kind": "bell", "size": 8.0, "holes": true, "rivets": true}]))
+	var it := _cym(r, 0)
+	assert_eq(it["type"], "bell_cymbal")
+	assert_eq(it["params"]["holes"], "o_zone")
+	assert_true(it["params"]["rivets"])
+
+
+func test_old_swish_without_rivets_stays_without() -> void:
+	var it := _cym(KitFile.parse(_v1([{"kind": "swish", "size": 20.0}])), 0)
+	assert_eq(it["type"], "swish_cymbal")
+	assert_false(it["params"]["rivets"], "the saved kit had none")
+	assert_false(it["params"]["inverted"])
+
+
+func test_old_effect_keeps_no_holes() -> void:
+	var it := _cym(KitFile.parse(_v1([{"kind": "effect", "size": 16.0, "inverted": true}])), 0)
+	assert_eq(it["type"], "effect_cymbal")
+	assert_eq(it["params"]["holes"], "none")
+	assert_true(it["params"]["inverted"])
+
+
+func test_out_of_range_sizes_come_into_range_with_a_note() -> void:
+	var r := KitFile.parse(_v1([{"kind": "crash", "size": 26.0}]))
+	assert_eq(_cym(r, 0)["params"]["size"], 24.0)
+	assert_eq(r["notes"], PackedStringArray(["Adjusted 1 cymbal size to fit its new catalog entry."]))
+	var two := KitFile.parse(_v1([{"kind": "crash", "size": 26.0}, {"kind": "bell", "size": 4.0}, {"kind": "splash", "size": 4.0}, {"kind": "ride", "size": 14.0}]))
+	assert_eq(_cym(two, 3)["params"]["size"], 16.0)
+	assert_eq(two["notes"], PackedStringArray(["Adjusted 2 cymbal sizes to fit their new catalog entries."]))
+
+
+func test_free_mode_keeps_sizes_past_the_ranges() -> void:
+	var r := KitFile.parse(_v1([{"kind": "crash", "size": 30.0}], true))
+	assert_eq(_cym(r, 0)["params"]["size"], 30.0)
+	assert_eq(r["notes"], PackedStringArray())
+
+
+func test_missing_or_unknown_kind_opens_as_a_crash() -> void:
+	var r := KitFile.parse(_v1([{"size": 18.0}, {"kind": "gong", "size": 18.0}, {"kind": 7, "size": 18.0}]))
+	for i in 3:
+		assert_eq(_cym(r, i)["type"], "crash_cymbal", str(i))
+		assert_false(_cym(r, i)["params"].has("kind"), str(i))
+
+
+func test_a_kit_saved_now_says_version_2_and_reopens_the_same() -> void:
+	assert_eq(KitDoc.VERSION, 2)
+	var d := StarterKits.build("Metal double-kick")
+	var text := KitFile.serialize(d)
+	assert_eq(JSON.parse_string(text)["version"], 2.0)
+	var r := KitFile.parse(text)
+	assert_eq(r["notes"], PackedStringArray())
+	assert_eq(KitFile.serialize(r["doc"]), text)
