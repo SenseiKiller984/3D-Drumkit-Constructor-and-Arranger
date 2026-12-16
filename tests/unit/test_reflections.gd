@@ -66,6 +66,7 @@ func _probe_only(r: ReflectionRig) -> bool:
 	for mi in r.find_children("*", "MeshInstance3D", true, false):
 		ok = ok and (mi as MeshInstance3D).layers == 1 << (ReflectionRig.PROBE_LAYER - 1)
 		ok = ok and (mi as MeshInstance3D).cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ok = ok and (mi as MeshInstance3D).gi_mode == GeometryInstance3D.GI_MODE_DISABLED
 	return ok
 
 
@@ -73,7 +74,7 @@ func test_surroundings_are_probe_only() -> void:
 	var r := _rig()
 	r.set_surroundings("floor", [] as Array[Vector3])
 	assert_eq(r.panel_count(), 4, "studio light panels")
-	assert_true(_probe_only(r), "panels on the probe layer only, no shadows")
+	assert_true(_probe_only(r), "panels on the probe layer only, no shadows, no bounced light")
 	r.set_surroundings("stage", [Vector3(-3, 5, -4), Vector3(3, 5, -4), Vector3(0.6, 5.6, 3.5)] as Array[Vector3])
 	assert_eq(r.panel_count(), 3, "one glare disc per spot")
 	assert_true(_probe_only(r), "discs on the probe layer only")

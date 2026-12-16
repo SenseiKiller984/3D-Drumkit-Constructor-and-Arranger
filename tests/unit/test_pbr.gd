@@ -193,3 +193,13 @@ func test_dark_cymbal_is_hammered_not_lathed() -> void:
 	assert_true(dark.normal_texture == SurfaceMaps.get_map("hammer_normal"), "dark cymbal shows hammer marks, not lathe grooves")
 	assert_true(dark.normal_scale > raw.normal_scale, "dark hammering is heavier than raw: %.2f vs %.2f" % [dark.normal_scale, raw.normal_scale])
 	assert_true(absf(dark.anisotropy) <= absf(Materials.cymbal("traditional").anisotropy) * 0.5, "no lathe-groove shine on dark: %.2f" % dark.anisotropy)
+
+
+## Every colour a drummer tries makes a material; the cache keeps a bounded
+## number of them, and still hands back the same one for a colour in use.
+func test_material_cache_stays_bounded() -> void:
+	for i in Pbr.CACHE_MAX + 50:
+		Pbr.drum("gloss", Color8(i % 256, i / 256, 7))
+	assert_true(Pbr._cache.size() <= Pbr.CACHE_MAX, "%d cached" % Pbr._cache.size())
+	var red := Color(0.8, 0.1, 0.1)
+	assert_true(Pbr.drum("gloss", red) == Pbr.drum("gloss", red), "same material for the same colour")

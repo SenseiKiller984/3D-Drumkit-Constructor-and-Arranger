@@ -132,4 +132,6 @@ func _glow(mesh: Mesh, color: Color, energy: float) -> MeshInstance3D:
 	mi.material_override = m
 	mi.layers = 1 << (PROBE_LAYER - 1)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Seen in reflections only: no bounced light into the room from them.
+	mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	return mi

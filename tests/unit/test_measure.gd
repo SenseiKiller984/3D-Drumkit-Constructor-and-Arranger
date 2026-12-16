@@ -135,6 +135,24 @@ func test_dimension_lines_label_width_and_depth() -> void:
 	dl.free()
 
 
+## The lines are an overlay, not a model: High detail draws the same ones.
+func test_dimension_lines_are_the_same_at_every_detail_level() -> void:
+	var sides := {}
+	for level in ["normal", "high"]:
+		Detail.set_level(level)
+		var dl := DimensionLines.new()
+		dl.show_rect(Rect2(-0.91, -1.0, 1.82, 1.56), "cm")
+		var got := []
+		for c in dl.get_children():
+			if c is MeshInstance3D:
+				got.append((c.mesh as CylinderMesh).radial_segments)
+		sides[level] = got
+		dl.free()
+	Detail.set_level("normal")
+	assert_eq((sides["normal"] as Array).size(), 10, "setup: five rods per line")
+	assert_eq(sides["high"], sides["normal"])
+
+
 ## Excel on Windows reads a CSV without a byte-order mark as ANSI and shows
 ## "×" as "Ã—", so the saved CSV starts with the UTF-8 mark.
 func test_saved_csv_opens_as_utf8_in_spreadsheets() -> void:
