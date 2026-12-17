@@ -6,6 +6,7 @@ extends PartType
 
 
 const ROD_GAP := 0.03  # how far below the bottom hoop the tom arm's elbow sits
+const BRACKET_CLEAR := 0.009  # the hoops reach 8 mm past the shell's edge; the bracket stays inside that
 
 
 func _init() -> void:
@@ -13,12 +14,12 @@ func _init() -> void:
 	name = "Rack tom"
 	category = "drums"
 	subcategory = "Toms"
-	description = "Mounted tom on a tom post. Sizes 6–18 in; single-headed makes a concert tom."
+	description = "Mounted tom on a tom post. Sizes 6–18 in, 2–16 in deep (2–5 in deep is a pancake tom); single-headed makes a concert tom."
 	mounts_on = PackedStringArray([Socket.TOM_POST])
 	default_holder = "tom_stand"
 	params = [
 		ParamDef.number("diameter", "Diameter", "in", 6, 18, 12).in_group("Size"),
-		ParamDef.number("depth", "Depth", "in", 5, 16, 9).in_group("Size"),
+		ParamDef.number("depth", "Depth", "in", 2, 16, 9).in_group("Size"),
 		ParamDef.boolean("single_headed", "Single-headed (concert tom)", false),
 	]
 	params.append_array(DrumCommon.finish_params("coated", "clear"))
@@ -26,6 +27,13 @@ func _init() -> void:
 
 func _radius(p: Dictionary) -> float:
 	return Units.to_m(p["diameter"], "in") * 0.5
+
+
+## How much the heights of a bracket whose tallest piece is `tallest_m` tall
+## shrink so it stays between the hoops of a shell `depth_m` deep: 1 from
+## about 3.6 in deep, so every tom 5 in deep or more keeps today's bracket.
+static func bracket_scale(depth_m: float, tallest_m: float) -> float:
+	return clampf((depth_m - 2.0 * BRACKET_CLEAR) / tallest_m, 0.0, 1.0)
 
 
 ## Where the arm's rod ends, below the bracket, in the tom's own space.
@@ -45,11 +53,13 @@ func build(p: Dictionary) -> Node3D:
 	opts["single"] = p.get("single_headed", false)
 	root.add_child(DrumShell.build(p["diameter"], p["depth"], opts))
 	var hw := Materials.hardware(p.get("hardware", "chrome"))
+	var h := Units.to_m(p["depth"], "in")
 	if Detail.high():
-		_high_bracket(root, r, hw)
+		_high_bracket(root, r, hw, bracket_scale(h, 0.074))
 		add_rod(root, rod_end(p), 0.03, hw)
 		return root
-	var bracket := MeshKit.box(Vector3(0.045, 0.06, 0.02), hw)
+	var bracket := MeshKit.box(Vector3(0.045, 0.06 * bracket_scale(h, 0.06), 0.02), hw)
+	bracket.name = "Bracket"
 	bracket.position = Vector3(0, 0, -(r + 0.012))
 	root.add_child(bracket)
 	var receiver := MeshKit.cylinder(0.011, 0.06, hw, 16)
@@ -76,17 +86,21 @@ static func add_rod(root: Node3D, end: Vector3, receiver_half: float, hw: Materi
 
 
 ## High detail bracket: a plate on a gasket, a cast body and neck, and the
-## receiver with a T-handle screw.
-func _high_bracket(root: Node3D, r: float, hw: Material) -> void:
-	var plate := MeshKit.box(Vector3(0.05, 0.07, 0.004), hw)
+## receiver with a T-handle screw. `s` shrinks the bracket's heights to fit a
+## shallow shell.
+func _high_bracket(root: Node3D, r: float, hw: Material, s: float) -> void:
+	var bracket := Node3D.new()
+	bracket.name = "Bracket"
+	var plate := MeshKit.box(Vector3(0.05, 0.07 * s, 0.004), hw)
 	plate.position = Vector3(0, 0, -(r + 0.0005))
-	root.add_child(plate)
-	var gasket := MeshKit.box(Vector3(0.054, 0.074, 0.0008), Materials.rubber())
+	bracket.add_child(plate)
+	var gasket := MeshKit.box(Vector3(0.054, 0.074 * s, 0.0008), Materials.rubber())
 	gasket.position = Vector3(0, 0, -(r - 0.0011))
-	root.add_child(gasket)
-	var body := MeshKit.box(Vector3(0.036, 0.05, 0.016), hw)
+	bracket.add_child(gasket)
+	var body := MeshKit.box(Vector3(0.036, 0.05 * s, 0.016), hw)
 	body.position = Vector3(0, 0, -(r + 0.0105))
-	root.add_child(body)
+	bracket.add_child(body)
+	root.add_child(bracket)
 	root.add_child(MeshKit.tube(Vector3(0, 0, -(r + 0.018)), Vector3(0, 0, -(r + 0.03)), 0.008, hw, 12))
 	var receiver := MeshKit.cylinder(0.011, 0.06, hw, 20)
 	receiver.position = Vector3(0, 0, -(r + 0.03))

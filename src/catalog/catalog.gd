@@ -4,7 +4,7 @@ class_name Catalog
 
 static func _types() -> Array[PartType]:
 	return [
-		KickDrum.new(), SnareDrum.new(), RackTom.new(), FloorTom.new(),
+		KickDrum.new(), SnareDrum.new(), SideSnare.new(), RackTom.new(), FloorTom.new(), CocktailDrum.new(), SubKick.new(),
 		Cymbal.new("crash_cymbal"), Cymbal.new("splash_cymbal"), Cymbal.new("crash_ride_cymbal"),
 		Cymbal.new("ride_cymbal"), Cymbal.new("china_cymbal"), Cymbal.new("pang_cymbal"),
 		Cymbal.new("swish_cymbal"), Cymbal.new("effect_cymbal"), Cymbal.new("bell_cymbal"),
@@ -15,7 +15,7 @@ static func _types() -> Array[PartType]:
 		SnareStand.new(), TomStand.new("tom_stand"), TomStand.new("double_tom_stand"),
 		TomArm.new(), DoubleTomHolder.new(), CymbalArm.new(), MultiClamp.new(),
 		DrumRack.new(), CymbalStand.new("mini_boom_stand"), CymbalStand.new("low_profile_stand"),
-		CymbalStand.new("flat_base_stand"), HoopClamp.new(), PercussionArm.new(), CymbalStacker.new(),
+		CymbalStand.new("flat_base_stand"), HoopClamp.new(), PercussionArm.new(), SideSnareHolder.new(), CymbalStacker.new(),
 		ClosedHihatArm.new(), RemoteHihat.new("remote_hihat_pedal"), RemoteHihat.new("remote_hihat_top"),
 		GongStand.new(), Gong.new(), PercussionStand.new(),
 		GongDrum.new(), TubeToms.new(), RotoTom.new(), Timbales.new(),

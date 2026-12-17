@@ -13,9 +13,21 @@ const ARM_FOR := {
 	Socket.PERCUSSION_POST: "percussion_arm",
 	Socket.HIHAT: "closed_hihat_arm",
 }
+## Pieces that take an arm of their own on a clamp, though their mount kind
+## has none in ARM_FOR (a side snare gets a holder; a snare drum doesn't).
+const ARM_FOR_TYPE := {"side_snare": "side_snare_holder"}
 ## Arms whose piece hangs back toward their +Z (the drummer); the others reach
 ## toward their -Z, so they turn their -Z toward the drummer.
 const ARMS_FACING_DRUMMER := ["tom_arm"]
+## Arms whose clamp turns its out side toward the drummer on an upright tube,
+## so a wide piece on them hangs clear of the tube.
+const CLAMPS_FACING_DRUMMER := ["side_snare_holder"]
+## A side snare's holder goes where the snare's head comes level with the
+## kit's snare (SIDE_SPOTS nearest spots tried), turned off the drummer line
+## (degrees) and lengthened (cm) only as far as it takes to clear the kit.
+const SIDE_SPOTS := 3
+const SIDE_TURNS := [0.0, 45.0, -45.0, 90.0, -90.0]
+const SIDE_LENGTHS := [15.0, 22.0, 30.0]
 const ALONG_CHOICES := [0.6, 0.3, 0.85, 0.45, 0.15, 0.75, 0.95, 0.05]
 const LEVEL_TUBE := 0.7  # |axis · up| below this counts as a level tube
 ## Bass drum types and the param that switches on their shell tom mount.
@@ -89,7 +101,9 @@ static func plan(doc: Dictionary, type_id: String, selected_id: String, at: Vect
 		if holder != null:
 			for s in holder.sockets(holder.defaults()):
 				if t.mounts_on.has(s.kind):
-					return {"specs": [_floor_spec("r0", t.default_holder, at), {"ref": "r1", "type": type_id, "params": {}, "placement": _mount_ref("r0", s.id)}]}
+					var holder_spec := _floor_spec("r0", t.default_holder, at)
+					holder_spec["params"] = t.holder_params.duplicate()
+					return {"specs": [holder_spec, {"ref": "r1", "type": type_id, "params": {}, "placement": _mount_ref("r0", s.id)}]}
 	return {"error": "Select a stand or mount for the %s first." % t.name.to_lower()}
 
 
@@ -254,23 +268,37 @@ static func clamp_chain(doc: Dictionary, type_id: String, parent_id: String, soc
 	return _via_clamp(doc, t, sel, stype, clamp_type, {"socket": s, "along": along}, facing)
 
 
-static func _via_clamp(doc: Dictionary, t: PartType, sel: Dictionary, stype: PartType, clamp_type: String, spot: Dictionary = {}, facing: Vector3 = Vector3.ZERO) -> Array:
+## The arm `t` needs on a clamp: its own (ARM_FOR_TYPE) first, then the one
+## for its mount kind (ARM_FOR); "" for none.
+static func arm_for(t: PartType) -> String:
+	var own: String = ARM_FOR_TYPE.get(t.id, "")
+	if own != "" and PartRegistry.get_type(own) != null:
+		return own
+	for k in t.mounts_on:
+		if ARM_FOR.has(k) and PartRegistry.get_type(ARM_FOR[k]) != null:
+			return ARM_FOR[k]
+	return ""
+
+
+static func _via_clamp(doc: Dictionary, t: PartType, sel: Dictionary, stype: PartType, clamp_type: String, spot: Dictionary = {}, facing: Vector3 = Vector3.ZERO, world: Dictionary = {}) -> Array:
 	var ct := PartRegistry.get_type(clamp_type)
 	if ct == null:
 		return []
 	var arm_type := ""
 	if not t.mounts_on.has(Socket.CLAMP_OUT):
-		for k in t.mounts_on:
-			if ARM_FOR.has(k) and PartRegistry.get_type(ARM_FOR[k]) != null:
-				arm_type = ARM_FOR[k]
-				break
+		arm_type = arm_for(t)
 		if arm_type == "":
 			return []
+	# What goes on the clamp's out side: the arm, or the piece itself.
+	var on_clamp := arm_type if arm_type != "" else t.id
+	if spot.is_empty() and CLAMPS_FACING_DRUMMER.has(on_clamp):
+		return _side_snare_chain(doc, t, sel, stype, clamp_type, facing)
 	if spot.is_empty():
 		spot = _free_spot(doc, sel, stype)
 	if spot.is_empty():
 		return []
-	var world := KitWorld.compute(doc)
+	if world.is_empty():
+		world = KitWorld.compute(doc)
 	var base: Transform3D = world["xforms"].get(sel["id"], Transform3D.IDENTITY)
 	var s: Socket = spot["socket"]
 	var along: float = spot["along"]
@@ -284,16 +312,17 @@ static func _via_clamp(doc: Dictionary, t: PartType, sel: Dictionary, stype: Par
 		# tube until it stands straight up (as far as the clamp allows).
 		clamp_params = {"out_angle": clampf(rad_to_deg(acos(clampf(tube_up, -1.0, 1.0))), angle_def.min_value, angle_def.max_value)}
 		clamp_spin = spin_toward(pose, Vector3.UP)
+	elif CLAMPS_FACING_DRUMMER.has(on_clamp):
+		clamp_spin = spin_toward(pose, facing if facing != Vector3.ZERO else _toward_drummer(doc, world, pose.origin))
 	var specs := [{"ref": "r0", "type": clamp_type, "params": clamp_params, "placement": KitDoc.mount_placement(sel["id"], s.id, along, clamp_spin)}]
 	var cp := ParamDef.sanitize(ct.params, clamp_params, false)
 	var clamp_world := pose * Transform3D(Basis(Vector3.UP, deg_to_rad(clamp_spin))) * ct.mount_offset(cp)
 	var out_socket := ct.socket(cp, "out")
 	var out_pose := clamp_world * (out_socket.pose(0.0) if out_socket != null else Transform3D.IDENTITY)
 	var to_drummer := facing if facing != Vector3.ZERO else _toward_drummer(doc, world, out_pose.origin)
-	var first_type := t.id if arm_type == "" else arm_type
-	var target := to_drummer if ARMS_FACING_DRUMMER.has(first_type) else -to_drummer
-	var arm_spin := spin_toward(out_pose, target) if ARM_FOR.values().has(first_type) else 0.0
-	specs.append({"ref": "r1", "type": first_type, "params": {}, "placement": _mount_ref("r0", "out", arm_spin)})
+	var target := to_drummer if ARMS_FACING_DRUMMER.has(on_clamp) else -to_drummer
+	var arm_spin := spin_toward(out_pose, target) if ARM_FOR.values().has(on_clamp) or ARM_FOR_TYPE.values().has(on_clamp) else 0.0
+	specs.append({"ref": "r1", "type": on_clamp, "params": {}, "placement": _mount_ref("r0", "out", arm_spin)})
 	if arm_type != "":
 		var at := PartRegistry.get_type(arm_type)
 		for a in at.sockets(at.defaults()):
@@ -301,6 +330,110 @@ static func _via_clamp(doc: Dictionary, t: PartType, sel: Dictionary, stype: Par
 				specs.append({"ref": "r2", "type": t.id, "params": {}, "placement": _mount_ref("r1", a.id)})
 				break
 	return specs
+
+
+## A side snare's holder (+ the side snare) on a clamp on one of the
+## selection's tubes: at the spot that brings the snare's head nearest the
+## height of the kit's snare (or of a side snare on its own stand), turned
+## off the drummer line and lengthened only as far as it takes to go through
+## nothing. When nothing is clear, the nearest spot as it is, for the overlap
+## guard to name what is in the way. [] if there is no free stretch of tube.
+static func _side_snare_chain(doc: Dictionary, t: PartType, sel: Dictionary, stype: PartType, clamp_type: String, facing: Vector3) -> Array:
+	var world := KitWorld.compute(doc)
+	var want := _snare_head_y(doc, world)
+	var above := _head_above_basket()
+	var spots := []
+	for s in stype.sockets(sel["params"]):
+		if not s.is_tube():
+			continue
+		var used := _used_along(doc, sel["id"], s.id)
+		for i in range(1, 20):
+			var a := i * 0.05
+			if not used.all(func(u: float) -> bool: return absf(u - a) >= 0.12):
+				continue
+			var specs := _via_clamp(doc, t, sel, stype, clamp_type, {"socket": s, "along": a}, facing, world)
+			if specs.size() < 2:
+				continue
+			var holder: Transform3D = _spec_poses(doc, world, specs)["r1"]
+			var basket := PartRegistry.get_type(specs[1]["type"]).socket(_spec_params(doc, specs[1]), "basket")
+			var y := (holder * basket.pose(0.0)).origin.y + above
+			spots.append({"socket": s, "along": a, "miss": absf(y - want), "used": used.size()})
+	if spots.is_empty():
+		return []
+	spots.sort_custom(func(x: Dictionary, z: Dictionary) -> bool:
+		return x["miss"] < z["miss"] - 0.005 or (absf(x["miss"] - z["miss"]) <= 0.005 and x["used"] < z["used"]))
+	var first := []
+	for spot in spots.slice(0, SIDE_SPOTS):
+		var s: Socket = spot["socket"]
+		var at := ((world["xforms"].get(sel["id"], Transform3D.IDENTITY) as Transform3D) * s.pose(spot["along"])).origin
+		var ahead := facing if facing != Vector3.ZERO else _toward_drummer(doc, world, at)
+		for turn in SIDE_TURNS:
+			var dir := facing if turn == 0.0 else ahead.rotated(Vector3.UP, deg_to_rad(turn))
+			for length in SIDE_LENGTHS:
+				var specs := _via_clamp(doc, t, sel, stype, clamp_type, spot, dir, world)
+				if specs.size() < 2:
+					continue
+				if length != SIDE_LENGTHS[0]:
+					specs[1]["params"] = (specs[1]["params"] as Dictionary).merged({"length": length}, true)
+				if first.is_empty():
+					first = specs
+				if _clear(doc, specs):
+					return specs
+	return first
+
+
+## Height of the kit's first snare's head, or else of a side snare's head on
+## its own snare stand.
+static func _snare_head_y(doc: Dictionary, world: Dictionary) -> float:
+	for it in doc["items"]:
+		if it["type"] == "snare_drum" and world["xforms"].has(it["id"]):
+			var t := PartRegistry.get_type("snare_drum")
+			var p := ParamDef.sanitize(t.params, it["params"], doc.get("free_mode", false))
+			return ((world["xforms"][it["id"]] as Transform3D) * (t.strike_points(p)[0]["pos"] as Vector3)).y
+	var side := PartRegistry.get_type("side_snare")
+	var stand := PartRegistry.get_type(side.default_holder)
+	var sp := ParamDef.sanitize(stand.params, side.holder_params, false)
+	return stand.socket(sp, "basket").pose(0.0).origin.y + _head_above_basket()
+
+
+## How far a side snare's head (at its defaults) sits above its basket.
+static func _head_above_basket() -> float:
+	var side := PartRegistry.get_type("side_snare")
+	var p := side.defaults()
+	return (side.mount_offset(p) * (side.strike_points(p)[0]["pos"] as Vector3)).y
+
+
+## A spec's params as the kit will hold them.
+static func _spec_params(doc: Dictionary, spec: Dictionary) -> Dictionary:
+	var t := PartRegistry.get_type(spec["type"])
+	return ParamDef.sanitize(t.params, spec.get("params", {}), doc.get("free_mode", false))
+
+
+## World poses, by ref, of the pieces `specs` add to `doc` (whose poses are
+## `world`), composed the way KitWorld places mounted pieces.
+static func _spec_poses(doc: Dictionary, world: Dictionary, specs: Array) -> Dictionary:
+	var poses := {}
+	var by_ref := {}
+	for spec in specs:
+		var src: Dictionary = spec["placement"]
+		var parent_xf: Transform3D
+		var parent_t: PartType
+		var parent_p: Dictionary
+		if src.has("parent_ref"):
+			var ps: Dictionary = by_ref[src["parent_ref"]]
+			parent_xf = poses[src["parent_ref"]]
+			parent_t = PartRegistry.get_type(ps["type"])
+			parent_p = _spec_params(doc, ps)
+		else:
+			var parent := KitDoc.find_item(doc, src["parent"])
+			parent_xf = world["xforms"].get(src["parent"], Transform3D.IDENTITY)
+			parent_t = PartRegistry.get_type(parent["type"])
+			parent_p = parent["params"]
+		var socket := parent_t.socket(parent_p, src["socket"])
+		var t := PartRegistry.get_type(spec["type"])
+		poses[spec["ref"]] = parent_xf * socket.pose(float(src.get("along", 0.5))) * Transform3D(Basis(Vector3.UP, deg_to_rad(float(src.get("spin", 0.0)))), Vector3.ZERO) * t.mount_offset(_spec_params(doc, spec))
+		by_ref[spec["ref"]] = spec
+	return poses
 
 
 ## The tube socket and `along` with the most room: the tube with the fewest
