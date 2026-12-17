@@ -11,7 +11,11 @@ and arrange it on a plain floor or on a stage.
   with a side snare holder. The cocktail drum has a built-in pedal that
   beats its bottom head from below, snare wires and an optional cymbal
   holder, and the sub-kick stands on its own low cradle in front of the
-  bass drum.
+  bass drum. Marching drums: the marching snare (tall hoops, tube lugs,
+  cable snares and a Kevlar head) sits on a snare stand; tenors come as
+  quads, small or large quints, or sextets on their tenor stand, laid out
+  for a right- or left-handed player; and the marching bass drum rests on
+  its cradle stand.
 - **Cymbals:** hi-hats, crashes, splashes, crash/rides, rides (standard,
   flat and mega-bell), chinas, pangs, swishes, effect cymbals, bells
   (including the Zil-Bel and the ice bell), cup chimes, crotales, stacks,

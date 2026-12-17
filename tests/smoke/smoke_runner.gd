@@ -63,6 +63,7 @@ static func run(main: Node) -> bool:
 	await _drag_and_drop(main)
 	await _new_cymbals(main)
 	await _new_drums(main)
+	await _marching(main)
 	await _warnings(main)
 	await _measure_and_lists(main)
 	await _quality(main)
@@ -781,6 +782,48 @@ static func _new_drums(main: Node) -> void:
 	store.undo()
 	await frames(main, 1)
 	check(_count(store, "straight_cymbal_stand") == 0 or KitDoc.find_item(store.doc, stand).is_empty(), "the added stand undone")
+
+
+## Batch 3: the marching snare comes in on its own snare stand, the tenors and
+## the marching bass on their own stands; one undo takes each back.
+static func _marching(main: Node) -> void:
+	var store: KitStore = main.store
+	main.catalog.set_query("")
+	main.apply_starter("Rock 5-piece")
+	main.select(PackedStringArray())
+	await frames(main, 2)
+	var counts := {"snare_stand": _count(store, "snare_stand"), "marching_snare": _count(store, "marching_snare")}
+	var entry: Button = main.catalog.entry_for("marching_snare")
+	check(entry != null, "catalog lists the marching snare")
+	if entry != null:
+		entry.pressed.emit()
+		await frames(main, 1)
+		for t in counts:
+			check(_count(store, t) == counts[t] + 1, "the marching snare added one " + t)
+		var snare := KitDoc.find_item(store.doc, main.selection[0]) if main.selection.size() == 1 else {}
+		check(snare.get("type", "") == "marching_snare", "the marching snare is selected")
+		var stand := KitDoc.find_item(store.doc, snare["placement"].get("parent", "")) if not snare.is_empty() else {}
+		check(stand.get("type", "") == "snare_stand", "the marching snare sits in a snare stand's basket")
+		store.undo()
+		main.select(PackedStringArray())
+		await frames(main, 1)
+		for t in counts:
+			check(_count(store, t) == counts[t], "one undo takes the marching snare's %s back" % t)
+	for type_id in ["marching_tenors", "marching_bass"]:
+		var before := _count(store, type_id)
+		var e: Button = main.catalog.entry_for(type_id)
+		check(e != null, "catalog lists " + type_id)
+		if e == null:
+			continue
+		e.pressed.emit()
+		await frames(main, 1)
+		check(_count(store, type_id) == before + 1, type_id + " added from its catalog entry")
+		var added := KitDoc.find_item(store.doc, main.selection[0]) if main.selection.size() == 1 else {}
+		check(added.get("type", "") == type_id and added["placement"]["kind"] == "floor", type_id + " stands on the floor")
+		store.undo()
+		main.select(PackedStringArray())
+		await frames(main, 1)
+		check(_count(store, type_id) == before, "one undo takes the %s back" % type_id)
 
 
 ## In High detail a holed cymbal's holes are see-through in the app: seen from
