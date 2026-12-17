@@ -37,7 +37,8 @@ static func build(diameter_in: float, depth_in: float, opts: Dictionary) -> Node
 	var sides: Array[float] = [1.0]
 	if not single:
 		sides.append(-1.0)
-	_shell(root, r, h, wall, shell_mat, custom)
+	if opts.get("shell", true):
+		_shell(root, r, h, wall, shell_mat, custom)
 	for side in sides:
 		var kind: String = opts.get("top_head" if side > 0 else "bottom_head", "coated")
 		if kind != "none":

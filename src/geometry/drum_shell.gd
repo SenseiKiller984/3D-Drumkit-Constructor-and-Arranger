@@ -16,7 +16,8 @@ static func lug_count(diameter_in: float) -> int:
 ## opts: finish, color, hardware, top_head, bottom_head ("coated"|"clear"|"black"|"mesh"|"none"),
 ## hoops ("metal"|"wood"), lugs (bool), vent (bool), single (bool: no bottom head, hoop or
 ## bottom lugs), shell_material (Material: replaces the finish, e.g. for metal shells),
-## claws (bool, High detail: claw hooks and T-handle rods, as on a bass drum).
+## claws (bool, High detail: claw hooks and T-handle rods, as on a bass drum),
+## shell (bool, default true: false leaves the shell out, for a drum that draws its own).
 static func build(diameter_in: float, depth_in: float, opts: Dictionary = {}) -> Node3D:
 	if Detail.high():
 		return DrumShellHigh.build(diameter_in, depth_in, opts)
@@ -36,9 +37,10 @@ static func build(diameter_in: float, depth_in: float, opts: Dictionary = {}) ->
 	var shell_profile := PackedVector2Array([
 		Vector2(r - 0.0015, h * 0.5), Vector2(r - 0.0015, -h * 0.5),
 		Vector2(r - wall, -h * 0.5), Vector2(r - wall, h * 0.5), Vector2(r - 0.0015, h * 0.5)])
-	var shell := MeshKit.lathe_instance(shell_profile, shell_mat, 56, "length")
-	shell.name = "Shell"
-	root.add_child(shell)
+	if opts.get("shell", true):
+		var shell := MeshKit.lathe_instance(shell_profile, shell_mat, 56, "length")
+		shell.name = "Shell"
+		root.add_child(shell)
 	for side in ([1.0] if single else [1.0, -1.0]):
 		var head_kind: String = opts.get("top_head" if side > 0 else "bottom_head", "coated")
 		var y: float = side * h * 0.5
