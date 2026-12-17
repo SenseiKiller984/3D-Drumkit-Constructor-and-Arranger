@@ -186,6 +186,11 @@ static func head(kind: String) -> StandardMaterial3D:
 			m = _new(key, Color(0.2, 0.2, 0.22), 0.9)
 			_normal(m, "weave_normal", 1.0)
 			_triplanar(m, WEAVE_SCALE)
+		"kevlar":
+			# White Kevlar: the woven fibre shows through the coating.
+			m = _new(key, Color8(240, 238, 230), 0.75)
+			_normal(m, "weave_normal", 0.6)
+			_triplanar(m, WEAVE_SCALE)
 		_:
 			m = _new(key, Color8(238, 236, 226), 0.8)
 			_normal(m, "coating_normal", 0.5)

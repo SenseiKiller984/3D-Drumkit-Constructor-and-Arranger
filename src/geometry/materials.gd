@@ -114,6 +114,10 @@ static func head(kind: String) -> StandardMaterial3D:
 			m.albedo_color = Color(0.2, 0.2, 0.22)
 			m.roughness = 0.9
 			m.uv1_scale = Vector3(6, 6, 1)
+		"kevlar":
+			# A marching snare's white Kevlar batter: plain off-white in Normal.
+			m.albedo_color = Color8(240, 238, 230)
+			m.roughness = 0.7
 		_:
 			m.albedo_color = Color(0.93, 0.92, 0.87)
 			m.roughness = 0.85
