@@ -81,28 +81,35 @@ static func add_cradle(root: Node3D, saddle_r: float, along: Vector3, finish: St
 	c.add_child(block)
 	c.add_child(StandKit.wing_bolt(finish, Vector3(0.0175, top - 0.0175, 0), Vector3.RIGHT))
 	c.add_child(MeshKit.tube(Vector3(0, top - 0.005, 0), Vector3(0, top + CRADLE_RISE, 0), 0.006, hw, 10 if high else 8))
-	var centre := Vector3(0, cradle_centre_y(saddle_r), 0)
-	var across := Vector3.UP.cross(along.normalized()).normalized()
 	var big := saddle_r + 0.006
 	var steps := 16 if high else 8
+	# Drawn round the drum's axis as local Y, so each arc carries lathe_radius
+	# and the overlap guard sees a thin disc, not the box round the U.
+	var along_n := along.normalized()
+	var across := Vector3.UP.cross(along_n).normalized()
+	var frame := Transform3D(Basis(across, along_n, -Vector3.UP), Vector3(0, cradle_centre_y(saddle_r), 0))
 	var saddle := Node3D.new()
 	saddle.name = "Saddle"
-	saddle.add_child(MeshKit.instance(MeshKit.tube_path(_arc(centre, across, big, -PI * 0.5, PI * 0.5, steps), 0.004, 8 if high else 6), hw))
+	saddle.transform = frame
+	saddle.add_child(MeshKit.instance(_arc_mesh(big, -PI * 0.5, PI * 0.5, steps, 0.004, 8 if high else 6), hw))
 	# The rubber lining: its inner edge touches the drum.
-	saddle.add_child(MeshKit.instance(MeshKit.tube_path(_arc(centre, across, big - 0.004, -PI * 0.5, PI * 0.5, steps), 0.002, 6 if high else 4), Materials.rubber()))
+	saddle.add_child(MeshKit.instance(_arc_mesh(big - 0.004, -PI * 0.5, PI * 0.5, steps, 0.002, 6 if high else 4), Materials.rubber()))
 	c.add_child(saddle)
 	if high:
-		var strap := MeshKit.instance(MeshKit.tube_path(_arc(centre, across, saddle_r + 0.0018, PI * 0.5, PI * 1.5, 24), 0.0018, 6), leather())
+		var strap := MeshKit.instance(_arc_mesh(saddle_r + 0.0018, PI * 0.5, PI * 1.5, 24, 0.0018, 6), leather(), frame)
 		strap.name = "Strap"
 		c.add_child(strap)
 	root.add_child(c)
 
 
-## Points round `centre` at radius `rad` in the plane of `across` and up, from
-## angle a0 to a1 (0 straight down, +PI/2 toward +across).
-static func _arc(centre: Vector3, across: Vector3, rad: float, a0: float, a1: float, steps: int) -> PackedVector3Array:
+## A rod of radius `tube` bent round the local Y axis at radius `rad`, from
+## angle a0 to a1 (0 toward local +Z, +PI/2 toward local +X). Meta
+## "lathe_radius", so the overlap guard sees a cylinder round the axis.
+static func _arc_mesh(rad: float, a0: float, a1: float, steps: int, tube: float, sides: int) -> Mesh:
 	var pts := PackedVector3Array()
 	for i in steps + 1:
 		var t := lerpf(a0, a1, float(i) / float(steps))
-		pts.append(centre + (across * sin(t) - Vector3.UP * cos(t)) * rad)
-	return pts
+		pts.append(Vector3(sin(t), 0, cos(t)) * rad)
+	var m := MeshKit.tube_path(pts, tube, sides)
+	m.set_meta("lathe_radius", rad + tube)
+	return m
