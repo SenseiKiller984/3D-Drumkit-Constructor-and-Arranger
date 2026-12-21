@@ -29,6 +29,40 @@ static func build() -> Theme:
 	return t
 
 
+## Font size of the touch theme.
+const TOUCH_FONT_SIZE := 16
+## Controls a finger presses, whose boxes grow to a full touch target.
+const _TOUCH_TYPES := ["Button", "MenuButton", "OptionButton", "ColorPickerButton", "CheckBox", "CheckButton", "LineEdit", "FlaggedEdit", "FlatRow", "WarnButton", "HeaderRow"]
+
+
+## The desktop theme sized for fingers (Android, or --touch): a larger font,
+## and every control a finger presses at least LayoutRules.TOUCH_TARGET tall,
+## with menu and list rows to match. Colours and variations are unchanged.
+static func build_touch() -> Theme:
+	var t := build()
+	t.default_font_size = TOUCH_FONT_SIZE
+	var line := ceilf(TOUCH_FONT_SIZE * 1.4)
+	var pad := ceilf((LayoutRules.TOUCH_TARGET - line) / 2.0)
+	var done := {}
+	for type in _TOUCH_TYPES:
+		for name_ in t.get_stylebox_list(type):
+			var sb := t.get_stylebox(name_, type)
+			if sb == null or done.has(sb):
+				continue
+			done[sb] = true
+			sb.content_margin_top = maxf(sb.content_margin_top, pad)
+			sb.content_margin_bottom = maxf(sb.content_margin_bottom, pad)
+			sb.content_margin_left = maxf(sb.content_margin_left, 10.0)
+			sb.content_margin_right = maxf(sb.content_margin_right, 10.0)
+	var row := int(LayoutRules.TOUCH_TARGET - TOUCH_FONT_SIZE * 1.2) + 1
+	t.set_constant("v_separation", "PopupMenu", row)
+	t.set_constant("v_separation", "ItemList", row)
+	t.set_constant("separation", "HBoxContainer", 12)
+	t.set_font_size("font_size", "SectionLabel", 14)
+	t.set_font_size("font_size", "TitleLabel", 19)
+	return t
+
+
 static func _panels(t: Theme) -> void:
 	t.set_stylebox("panel", "PanelContainer", box(PANEL, Color(0, 0, 0, 0), 0, 8))
 	t.set_stylebox("panel", "Panel", box(PANEL, Color(0, 0, 0, 0), 0, 0))

@@ -7,6 +7,8 @@ extends Control
 ## --measure=x1,y1,z1,x2,y2,z2 (metres) --smoke
 ## Quality for this run only (never saved): --quality=low (no effects)
 ## --detail=normal|high --effects=all|none|<comma list of AppSettings.EFFECTS>
+## Touch (always on Android): --touch, --layout=phone|tablet|desktop,
+## --ui-scale=<physical pixels per logical pixel>
 
 signal selection_changed(ids: PackedStringArray)
 
@@ -69,8 +71,17 @@ func _ready() -> void:
 	Catalog.register_all()
 	args = parse_args(OS.get_cmdline_user_args())
 	_load_settings()
-	get_window().min_size = MIN_WINDOW
-	get_window().theme = UiTheme.build()
+	TouchMode.on = TouchMode.detect(args)
+	if TouchMode.on:
+		TouchMode.scale = LayoutRules.ui_scale(DisplayServer.screen_get_scale(), DisplayServer.screen_get_dpi(), float(args.get("ui-scale", 0)))
+		get_window().content_scale_factor = TouchMode.scale
+		get_window().theme = UiTheme.build_touch()
+	else:
+		get_window().min_size = MIN_WINDOW
+		get_window().theme = UiTheme.build()
+	if OS.has_feature("mobile"):
+		# Redraw only when something changes: saves battery and heat.
+		OS.low_processor_usage_mode = true
 	_build_layout()
 	store = KitStore.new(_initial_doc())
 	if args.has("stage"):
@@ -125,6 +136,10 @@ func _ready() -> void:
 		var runner: GDScript = load("res://tests/smoke/smoke_runner.gd")
 		var ok: bool = await runner.run(self)
 		await quit_app(0 if ok else 1)
+
+
+func touch_mode() -> bool:
+	return TouchMode.on
 
 
 ## Frames a script run lets pass before it quits (see quit_app).
@@ -296,6 +311,11 @@ func _build_view(area: Control) -> void:
 	viewport.add_child(measure_tool)
 	drag_preview = DragPreview.new()
 	viewport.add_child(drag_preview)
+	if TouchMode.on:
+		# The view's SubViewport follows the container's logical size; render
+		# its 3D at the screen's real pixel count (up to twice the logical size).
+		view_container.resized.connect(func() -> void:
+			viewport.scaling_3d_scale = LayoutRules.render_scale(viewport.size, view_container.size * TouchMode.scale))
 	dimension_lines = DimensionLines.new()
 	dimension_lines.visible = false
 	viewport.add_child(dimension_lines)
