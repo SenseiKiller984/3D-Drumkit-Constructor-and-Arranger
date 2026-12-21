@@ -76,6 +76,23 @@ one self-contained program file.
 The app uses Vulkan and falls back to OpenGL 3.3 when Vulkan is not
 available.
 
+### Android (phones and tablets, arm64)
+
+The APK, `DrumkitConstructor-android-arm64.apk`, is installed straight onto
+the device: it is not on Google Play.
+
+1. Copy the APK to the phone or tablet, or download it there.
+2. Open it from the Files app or the browser's downloads.
+3. When Android asks, allow installing apps from that source (**Settings →
+   Install unknown apps**), then choose **Install**.
+4. Open **Drumkit Constructor**.
+
+A newer APK installs over the old one only when both are signed with the
+same key. One signed with a different key (such as a throwaway-key build)
+needs the old app uninstalled first, which also removes its autosaved kit and
+settings; kits saved through the file picker are kept. The app asks for no
+permissions.
+
 ## Controls
 
 | Action | Control |
@@ -98,6 +115,35 @@ available.
 | Measure | Turn on **Measure**, then click two points |
 | Cancel, clear a measurement, clear the selection | Esc |
 | Inches or centimetres | **in** / **cm** in the toolbar |
+
+### On a phone or tablet
+
+Phones (and tablets held upright) have a tab bar along the bottom, or a rail
+on the right when held sideways, with **Parts**, **Edit**, **Kit** and
+**Tools**: a tab slides its panel over the 3D view, and tapping it again, or
+Back, closes it. Drag the panel's handle to make it taller or shorter.
+Tablets held sideways keep the parts list on the left and Edit, Kit and Tools
+on the right. The top bar has the file menu (☰), Undo, Redo, View, Settings
+(⚙) and the warnings (⚠).
+
+| Action | Touch |
+| --- | --- |
+| Add a part | Tap it in **Parts**, or hold it for a moment and drag it into the 3D view |
+| Scroll a list | Swipe up or down |
+| Select | Tap a piece; tap empty space to clear |
+| Add to or remove from the selection | Long-press a piece (half a second) |
+| Box select | Long-press empty space, then drag |
+| Move a floor piece, or move a mounted piece to another mount | Drag the selected piece |
+| Turn the selection | ⟲ / ⟳ above it (15°), or drag its ring |
+| Duplicate or delete the selection | ⧉ / 🗑 above it |
+| Orbit the camera | Drag one finger on empty space |
+| Zoom | Pinch |
+| Pan the camera | Move two fingers together |
+| Drummer's, front, side and top views | **View** in the top bar |
+| Measure | **Tools → Measure**, then tap two points |
+| Close a menu, cancel a drag or measuring, close the panel, leave | Back (each press does the first that applies; the kit is autosaved) |
+
+A keyboard and mouse plugged into a tablet work as on a computer.
 
 Edit a selected piece's sizes, heights and angles in the properties panel on
 the right. With nothing selected, the same panel holds the kit's settings:
@@ -174,11 +220,46 @@ editor: **Editor → Manage Export Templates**).
   `GODOT=/path/to/godot tools/smoke.sh` (prints `SMOKE OK`)
 - Windows and Linux builds: `GODOT=/path/to/godot tools/export.sh`, which writes
   `build/windows/DrumkitConstructor.exe`, `build/linux/DrumkitConstructor.x86_64`
-  and their zips in `build/dist/`
+  and their zips in `build/dist/` (and the Android APK, below)
+- The smoke test also drives the app with made-up touches in the phone and
+  tablet layouts (`--touch`), and `GODOT=/path/to/godot tools/shot.sh
+  --touch-layouts` saves a picture of each layout in `build/shots/`
+
+### The Android APK
+
+The Android build needs the Android SDK and Godot's Android export
+templates. On Linux, with a JDK 17 or newer installed:
+
+1. `tools/android-setup.sh` installs the SDK command-line tools,
+   platform-tools, build-tools 36.1.0 and the android-36 platform in
+   `~/android-sdk`, and the Android templates next to Godot's others, and
+   points Godot's editor settings at the SDK and the JDK. Running it again
+   skips what is installed.
+2. `GODOT=/path/to/godot tools/export.sh` then also writes
+   `build/dist/DrumkitConstructor-android-arm64.apk`, signed and checked
+   with `apksigner verify`. Without the Android tools it builds Windows and
+   Linux and says so.
+
+To sign with your own key, so each new APK installs over the last, set:
+
+```bash
+export DRUMKIT_KEYSTORE=/path/to/drumkit-release.keystore
+export DRUMKIT_KEYSTORE_USER=drumkit   # the key's alias
+export DRUMKIT_KEYSTORE_PASS='the keystore password'
+```
+
+Make such a key once with
+`keytool -genkeypair -v -keystore drumkit-release.keystore -alias drumkit -keyalg RSA -keysize 2048 -validity 10000`,
+and keep it and its password safe, outside the repository: later updates
+need the same key. Without these variables the APK is signed with a
+throwaway key in `build/android/`, with a warning. Each build's version code
+is the number of commits, so a newer build always counts as an update.
+`docs/android-checklist.md` lists what to check on a real device.
 
 Every push runs the same steps in GitHub Actions
 (`.github/workflows/build.yml`). Pushing a `v*` tag also attaches both zips
-to a GitHub release.
+to a GitHub release. The Actions runners have no Android tools, so
+they skip the APK.
 
 All geometry and textures are generated in code. The project has no
 third-party models, images, fonts or addons.
