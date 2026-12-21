@@ -467,7 +467,8 @@ static func _buttons(main: Node) -> void:
 	check(main.selection.is_empty() and not shell.actions.visible, "nothing selected after deleting")
 
 
-## Measuring: on in Tools, then two taps in the view; Back stops it.
+## Measuring: on in Tools, then two taps in the view; Back stops it. Then
+## Mirror kit, from Tools too.
 static func _measure(main: Node) -> void:
 	main.select(PackedStringArray())
 	main.set_view("front", true)
@@ -488,6 +489,22 @@ static func _measure(main: Node) -> void:
 	main.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	await frames(main, 2)
 	check(not main.measure_tool.active and not b.button_pressed, "Back stops measuring")
+	# Mirror kit, also in Tools: the hi-hat goes to the other side; undo.
+	await _open(main, "tools")
+	var store: KitStore = main.store
+	var hat := SmokeRunner._first(store, "hihat_stand")
+	var x0: float = KitDoc.find_item(store.doc, hat)["placement"]["x"] if hat != "" else 0.0
+	var m: Button = main.toolbar.mirror_btn
+	check(hat != "" and m.is_visible_in_tree(), "Tools has Mirror kit, and the kit a hi-hat")
+	if hat != "" and m.is_visible_in_tree():
+		await _tap(main, _centre(m))
+		await frames(main, 1)
+		var x1: float = KitDoc.find_item(store.doc, hat)["placement"]["x"]
+		check(signf(x1) == -signf(x0) and absf(x0) > 0.05, "Mirror kit moves the hi-hat to the other side (x %.2f -> %.2f)" % [x0, x1])
+		store.undo()
+		await frames(main, 1)
+		check(is_equal_approx(KitDoc.find_item(store.doc, hat)["placement"]["x"], x0), "one undo takes the mirror back")
+	await _close_panel(main)
 
 
 ## Android's Back: closes the panel, cancels a piece drag, and with nothing
