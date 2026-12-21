@@ -158,3 +158,43 @@ func test_no_keyboard_warning_without_an_on_screen_keyboard() -> void:
 	OS.remove_logger(w)
 	assert_eq(h, 0.0)
 	assert_eq(w.seen, [] as Array[String], "warnings: %s" % str(w.seen))
+
+## Lays a control tree out now, as the next frame would.
+func _lay_out(c: Node) -> void:
+	if c is Container:
+		c.notification(Container.NOTIFICATION_SORT_CHILDREN)
+	for k in c.get_children():
+		_lay_out(k)
+
+func test_six_tab_labels_fit_a_small_phone() -> void:
+	var strip := TabStrip.new()
+	strip.theme = UiTheme.build_touch()
+	Engine.get_main_loop().root.add_child(strip)
+	strip.set_tabs(LayoutRules.PHONE_TABS + [{"id": "room", "label": "Room"}, {"id": "tips", "label": "Tips"}])
+	strip.size = Vector2(360, 56)
+	_lay_out(strip)
+	for id in ["parts", "edit", "kit", "tools", "room", "tips"]:
+		var b := strip.button_for(id)
+		var sb := b.get_theme_stylebox("normal")
+		var room := b.size.x - sb.get_margin(SIDE_LEFT) - sb.get_margin(SIDE_RIGHT)
+		var need := b.get_theme_font("font").get_string_size(b.text, HORIZONTAL_ALIGNMENT_LEFT, -1, b.get_theme_font_size("font_size")).x
+		assert_true(need <= room, "'%s' needs %.0f px, has %.0f" % [b.text, need, room])
+		assert_true(b.size.y >= LayoutRules.TOUCH_TARGET, "'%s' is finger-sized" % b.text)
+	strip.queue_free()
+
+func test_tablet_makes_room_for_the_keyboard() -> void:
+	var s := _shell()
+	s.size = Vector2(1280, 800)
+	s.relayout_for(Vector2(1280, 800))
+	_lay_out(s)
+	s.set_keyboard_height(300.0)
+	var gap := s.find_child("RightKeyboardGap", true, false) as Control
+	assert_true(gap != null and gap.custom_minimum_size.y > 0.0, "the right column leaves room under its fields")
+	s.set_keyboard_height(0.0)
+	assert_true(gap != null and gap.custom_minimum_size.y == 0.0, "and gives it back")
+	s.relayout_for(Vector2(412, 915))
+	s.panel.open("edit", SlidePanel.State.HALF)
+	s.set_keyboard_height(300.0)
+	assert_eq(s.panel.state, SlidePanel.State.FULL, "on a phone the panel goes full height")
+	s.set_keyboard_height(0.0)
+	s.queue_free()

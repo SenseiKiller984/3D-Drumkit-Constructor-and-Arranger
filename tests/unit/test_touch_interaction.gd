@@ -44,3 +44,12 @@ func test_finger_offsets() -> void:
 	for i in 8:
 		assert_near(o[i].length(), 12.0)
 		assert_near(o[i + 8].length(), 24.0)
+
+## The 24 dp search round a finger is for when nothing is exactly under it: a
+## piece under the finger beats the turning ring near it.
+func test_a_piece_under_the_finger_beats_a_ring_near_it() -> void:
+	assert_true(Interaction.press_on_ring(true, true, true), "the ring exactly under the finger wins, as with the mouse")
+	assert_false(Interaction.press_on_ring(false, true, true), "a piece exactly under the finger beats a ring near it")
+	assert_true(Interaction.press_on_ring(false, false, true), "a ring near the finger, nothing under it")
+	assert_false(Interaction.press_on_ring(false, false, false))
+	assert_false(Interaction.press_on_ring(false, true, false))

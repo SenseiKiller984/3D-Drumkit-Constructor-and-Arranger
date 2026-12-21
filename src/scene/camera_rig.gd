@@ -19,6 +19,8 @@ var preset := ""
 ## Pixels of the view covered by a panel: x from the right edge, y from the
 ## bottom. The target shows in the middle of the rest, and presets fit there.
 var inset := Vector2.ZERO
+## Where inset is heading (it slides there).
+var inset_goal := Vector2.ZERO
 var _cam: Camera3D
 var _tween: Tween
 var _inset_tween: Tween
@@ -70,6 +72,7 @@ func _world_per_px() -> float:
 
 ## Keeps the target clear of a panel covering `px` of the view (see inset).
 func set_inset(px: Vector2, instant: bool = false) -> void:
+	inset_goal = px
 	if _inset_tween != null and _inset_tween.is_valid():
 		_inset_tween.kill()
 	_inset_tween = null

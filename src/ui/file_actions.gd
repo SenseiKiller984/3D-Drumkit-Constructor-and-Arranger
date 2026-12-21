@@ -9,6 +9,11 @@ signal path_changed(path: String)
 const EXTENSION := ".drumkit.json"
 const FILTER := "*.drumkit.json ; Drum kit"
 
+## Android's picker hands back a URI. Saves there pass no filter: Godot's
+## FileDialog adds the filter's extension to a saved path that lacks it, which
+## breaks a URI ending in a document id (Downloads, Drive).
+static var android := OS.has_feature("android")
+
 var store: KitStore
 var current_path := ""
 
@@ -95,12 +100,7 @@ static func safe_name(n: String) -> String:
 ## A native save dialog for an export (parts list, screenshot), starting in
 ## Documents with `file_name`. Calls `on_selected` with the chosen path.
 static func export_dialog(parent: Node, title: String, filter: String, file_name: String, on_selected: Callable) -> FileDialog:
-	var d := FileDialog.new()
-	d.file_mode = FileDialog.FILE_MODE_SAVE_FILE
-	d.access = FileDialog.ACCESS_FILESYSTEM
-	d.use_native_dialog = true
-	d.title = title
-	d.filters = PackedStringArray([filter])
+	var d := make_dialog(FileDialog.FILE_MODE_SAVE_FILE, title, filter)
 	d.current_dir = OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)
 	d.current_file = file_name
 	d.canceled.connect(d.queue_free)
@@ -112,13 +112,20 @@ static func export_dialog(parent: Node, title: String, filter: String, file_name
 	return d
 
 
-func _dialog(mode: FileDialog.FileMode, title: String) -> FileDialog:
+## A native file dialog showing `filter` (none for an Android save).
+static func make_dialog(mode: FileDialog.FileMode, title: String, filter: String) -> FileDialog:
 	var d := FileDialog.new()
 	d.file_mode = mode
 	d.access = FileDialog.ACCESS_FILESYSTEM
 	d.use_native_dialog = true
 	d.title = title
-	d.filters = PackedStringArray([FILTER])
+	if not (android and mode == FileDialog.FILE_MODE_SAVE_FILE):
+		d.filters = PackedStringArray([filter])
+	return d
+
+
+func _dialog(mode: FileDialog.FileMode, title: String) -> FileDialog:
+	var d := make_dialog(mode, title, FILTER)
 	if current_path != "" and not FilePaths.is_uri(current_path):
 		d.current_dir = current_path.get_base_dir()
 	else:

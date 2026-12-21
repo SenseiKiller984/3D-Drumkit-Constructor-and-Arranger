@@ -56,10 +56,15 @@ static func portrait(size: Vector2) -> bool:
 
 ## Physical pixels per logical pixel: the OS's own scale when it gives one,
 ## else the screen's dpi over 160 (Android's baseline), within [1, 4].
-static func ui_scale(os_scale: float, dpi: int, forced: float = 0.0) -> float:
+## On Android (`dpi_first`) the dpi comes first: Godot's screen scale there is
+## a rounded density bucket, capped so a 760 x 570 window fits (1.894 on a
+## 420 dpi phone that needs 2.625), while the dpi is Android's own density.
+static func ui_scale(os_scale: float, dpi: int, forced: float = 0.0, dpi_first: bool = false) -> float:
 	var s := 1.0
 	if forced > 0.0:
 		s = forced
+	elif dpi_first and dpi > 0:
+		s = dpi / 160.0
 	elif os_scale > 1.0:
 		s = os_scale
 	elif dpi > 0:

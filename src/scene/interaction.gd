@@ -285,22 +285,43 @@ func _refresh_ring() -> void:
 
 # --- picking -----------------------------------------------------------------
 
+## What is under `screen`, or (for a finger) a little way round it.
 func pick(screen: Vector2, mask: int) -> Dictionary:
+	var hit := pick_exact(screen, mask)
+	return hit if not hit.is_empty() else pick_near(screen, mask)
+
+
+## What is exactly under `screen`.
+func pick_exact(screen: Vector2, mask: int) -> Dictionary:
 	kit_view.flush_picks()
 	var cam := rig.camera()
 	var from := cam.project_ray_origin(screen)
 	var space := viewport.find_world_3d().direct_space_state
-	var q := PhysicsRayQueryParameters3D.create(from, from + cam.project_ray_normal(screen) * 500.0, mask)
-	var hit := space.intersect_ray(q)
-	if hit.is_empty() and _pick_radius > 0.0:
-		# A finger is wider than a pointer: look a little way round the touch.
-		for o in finger_offsets(_pick_radius):
-			var p := screen + o
-			var f := cam.project_ray_origin(p)
-			hit = space.intersect_ray(PhysicsRayQueryParameters3D.create(f, f + cam.project_ray_normal(p) * 500.0, mask))
-			if not hit.is_empty():
-				break
-	return hit
+	return space.intersect_ray(PhysicsRayQueryParameters3D.create(from, from + cam.project_ray_normal(screen) * 500.0, mask))
+
+
+## For a finger, which is wider than a pointer: what is a little way round
+## `screen` (nothing for a mouse).
+func pick_near(screen: Vector2, mask: int) -> Dictionary:
+	if _pick_radius <= 0.0:
+		return {}
+	kit_view.flush_picks()
+	var cam := rig.camera()
+	var space := viewport.find_world_3d().direct_space_state
+	for o in finger_offsets(_pick_radius):
+		var p := screen + o
+		var f := cam.project_ray_origin(p)
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(f, f + cam.project_ray_normal(p) * 500.0, mask))
+		if not hit.is_empty():
+			return hit
+	return {}
+
+
+## Whether a press turns the selection: the ring exactly under the finger
+## wins (as with the mouse), then a piece exactly under it, and only then the
+## ring a little way round it.
+static func press_on_ring(exact_ring: bool, exact_item: bool, near_ring: bool) -> bool:
+	return exact_ring or (not exact_item and near_ring)
 
 
 ## The 3D point under the mouse: on a piece if there is one, else on the
@@ -396,7 +417,8 @@ func _left_down(pos: Vector2, shift: bool) -> void:
 	if _press_measure:
 		_mode = Mode.PRESS_EMPTY
 		return
-	if ring.visible and not shift and not pick(pos, RING_MASK).is_empty():
+	var exact := pick_exact(pos, ITEM_MASK)
+	if ring.visible and not shift and press_on_ring(not pick_exact(pos, RING_MASK).is_empty(), not exact.is_empty(), exact.is_empty() and not pick_near(pos, RING_MASK).is_empty()):
 		_mode = Mode.ROTATE
 		_ring_angle = _angle_on_ring(pos)
 		_turn_want = 0.0
@@ -405,7 +427,7 @@ func _left_down(pos: Vector2, shift: bool) -> void:
 		ring.set_active(true)
 		store.begin_gesture()
 		return
-	var hit := pick(pos, ITEM_MASK)
+	var hit := exact if not exact.is_empty() else pick_near(pos, ITEM_MASK)
 	var id := kit_view.item_id_from(hit.get("collider")) if not hit.is_empty() else ""
 	_press_background = ""
 	if id != "" and not shift and not grabs_on_press(store.doc, id, selection):

@@ -59,6 +59,7 @@ func _size_buttons() -> void:
 		# A rail is as wide as its longest label; a bar's tabs share its width
 		# and cut their labels short rather than widen it.
 		b.clip_text = not _box.vertical
+		b.theme_type_variation = "" if _box.vertical else "TabButton"
 		if _box.vertical:
 			b.size_flags_horizontal = Control.SIZE_FILL
 			b.size_flags_vertical = Control.SIZE_FILL

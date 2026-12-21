@@ -13,6 +13,11 @@ and Android version.
 - [ ] **It opens.** The app starts on the rock kit within a few seconds.
   Right: the kit in 3D, the top bar, and on a phone the Parts, Edit, Kit and
   Tools tabs.
+- [ ] **Finger-sized.** Buttons, tabs and list rows are about as big as in
+  other apps: easy to hit with a fingertip, never fiddly. Right: the text is
+  the size of the phone's own settings text, not smaller.
+- [ ] **The icon.** The launcher icon shows the whole drum, not cut off by the
+  launcher's circle or rounded square.
 - [ ] **The symbols show.** The top bar's ☰ (menu), ⚙ (settings) and ⚠
   (warnings) are drawn as symbols. Right: no empty boxes or question marks in
   their place.
@@ -42,6 +47,12 @@ and Android version.
 - [ ] **Number keyboard.** Tapping a number field in **Edit** (a diameter)
   brings up the number keyboard. Right: the panel grows to full height so the
   field stays visible above the keyboard, and shrinks back when it closes.
+  Typing 14.5 is taken; note whether the keyboard offers a comma instead.
+- [ ] **Tablet keyboard.** On a tablet held sideways, tap the lowest field in
+  **Kit** (or in **Edit** for a piece with many settings). Right: the list
+  scrolls so the field sits above the keyboard while you type.
+- [ ] **Colours.** A colour button in **Edit** opens a picker whose sliders
+  and swatches can be used with a finger.
 
 ## Back
 
@@ -51,6 +62,9 @@ and Android version.
 
 ## Turning the device
 
+- [ ] **A phone held sideways** shows the tabs as a rail on the right and the
+  panel sliding in from the right, not the tablet layout with the parts list
+  on the left.
 - [ ] **Rotating** between upright and sideways keeps the kit, the selection,
   the open tab, Undo and the camera. Right: on a phone the tabs move between
   the bottom bar and a rail on the right; a tablet held sideways shows the
@@ -62,8 +76,12 @@ and Android version.
   **Open** later reads the kit back. Right: the status shows the file's name,
   not a long `content://` address.
 - [ ] **Save** after that writes to the same file without asking.
+- [ ] **Downloads and Drive.** Save As into **Downloads**, then into Google
+  Drive (if installed), and open each again. Right: both open the same kit,
+  and no empty or extra file is left behind.
 - [ ] **Screenshot** (Tools) and **Export parts list** (☰) save through the
-  picker. Right: the PNG opens in the gallery or Files app; the CSV opens in a
+  picker. Right: the PNG opens in the gallery or Files app, with the kit in
+  the middle (not pushed up or aside by the open panel); the CSV opens in a
   spreadsheet app.
 - [ ] **Copy** in the parts list puts it on the clipboard. Right: it pastes
   into a notes app.

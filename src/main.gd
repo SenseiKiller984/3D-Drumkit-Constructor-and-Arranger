@@ -79,7 +79,7 @@ func _ready() -> void:
 	_load_settings()
 	TouchMode.on = TouchMode.detect(args)
 	if TouchMode.on:
-		TouchMode.scale = LayoutRules.ui_scale(DisplayServer.screen_get_scale(), DisplayServer.screen_get_dpi(), float(args.get("ui-scale", 0)))
+		TouchMode.scale = LayoutRules.ui_scale(DisplayServer.screen_get_scale(), DisplayServer.screen_get_dpi(), float(args.get("ui-scale", 0)), OS.has_feature("android"))
 		get_window().content_scale_factor = TouchMode.scale
 		get_window().theme = UiTheme.build_touch()
 	else:
@@ -529,6 +529,9 @@ func capture_view(scale: int = 2) -> Image:
 	kit_view.set_highlight(PackedStringArray(), "")
 	var ring_was := interaction.ring.visible
 	interaction.ring.visible = false
+	# Framed as with no panel open: a panel's inset is for the screen only.
+	var inset_goal := camera_rig.inset_goal
+	camera_rig.set_inset(Vector2.ZERO, true)
 	var size := viewport.size
 	view_container.stretch = false
 	viewport.size = size * scale
@@ -538,6 +541,7 @@ func capture_view(scale: int = 2) -> Image:
 	viewport.size = size
 	view_container.stretch = true
 	interaction.ring.visible = ring_was
+	camera_rig.set_inset(inset_goal, true)
 	for k in saved:
 		kit_view.set_highlight(saved[k], k)
 	return img

@@ -50,6 +50,7 @@ var _body := HBoxContainer.new()   # [catalog] middle [right column]
 var _middle := Control.new()       # the 3D view, with the phone's panel over it
 var _right_col := VBoxContainer.new()
 var _page_host := PanelContainer.new()
+var _right_keyboard_gap := Control.new()  # tablet: room under the right column for the keyboard
 var _stash := Control.new()        # parts the current layout doesn't show
 var _inset := Vector2.ZERO
 var _app = null                    # main (setup): the selection and the camera
@@ -99,6 +100,9 @@ func _init() -> void:
 	_page_host.theme_type_variation = "SidePanel"
 	_page_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_right_col.add_child(_page_host)
+	_right_keyboard_gap.name = "RightKeyboardGap"
+	_right_keyboard_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_right_col.add_child(_right_keyboard_gap)
 	_stash.name = "Stash"
 	_stash.visible = false
 	add_child(_stash)
@@ -315,6 +319,34 @@ static func keyboard_height() -> float:
 	return DisplayServer.virtual_keyboard_get_height() / maxf(TouchMode.scale, 0.001)
 
 
+## Makes room for the on-screen keyboard (`h` logical px, 0 when hidden): the
+## phone's panel goes full height; a tablet's right column (Edit, Kit, Tools)
+## ends above the keyboard. Either way the field being edited scrolls into view.
+func set_keyboard_height(h: float) -> void:
+	h = maxf(h, 0.0)
+	if layout == LayoutRules.PHONE:
+		panel.set_keyboard_height(h)
+		return
+	var cover := 0.0
+	if layout == LayoutRules.TABLET and h > 0.0 and is_inside_tree():
+		# The keyboard rises from the screen's bottom edge; only the part of
+		# it over the column needs room.
+		var below := get_viewport_rect().size.y - _right_col.get_global_rect().end.y
+		cover = maxf(0.0, h - maxf(below, 0.0))
+	if is_equal_approx(cover, _right_keyboard_gap.custom_minimum_size.y):
+		return
+	_right_keyboard_gap.custom_minimum_size.y = cover
+	if cover > 0.0:
+		_show_right_focus()
+
+
+## Once the column has its new height, scrolls the focused field into view.
+func _show_right_focus() -> void:
+	await get_tree().process_frame
+	if is_inside_tree():
+		SlidePanel.scroll_to_focus(_right_col)
+
+
 ## The view point the selection's buttons float above: the top centre of the
 ## selected pieces' bounds, or null when there are none or it is behind the
 ## camera.
@@ -331,8 +363,7 @@ static func anchor_for(cam: Camera3D, box: AABB) -> Variant:
 func _process(_delta: float) -> void:
 	if _app == null:
 		return
-	if layout == LayoutRules.PHONE:
-		panel.set_keyboard_height(keyboard_height())
+	set_keyboard_height(keyboard_height())
 	var ids: PackedStringArray = _app.selection
 	# A full-height panel covers the whole view: nothing to float over.
 	var covered := layout == LayoutRules.PHONE and not panel.side and panel.state == SlidePanel.State.FULL
@@ -370,6 +401,7 @@ func _selection_box(ids: PackedStringArray) -> AABB:
 
 func _arrange_phone(port: bool) -> void:
 	_outer.vertical = port
+	_right_keyboard_gap.custom_minimum_size.y = 0.0
 	_move(_right_col, _stash)
 	for id in PAGES:
 		var c: Control = _parts[PAGES[id]]

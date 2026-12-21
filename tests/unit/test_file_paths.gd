@@ -32,3 +32,19 @@ func test_kit_saves_and_loads_unchanged() -> void:
 	assert_eq(KitFile.save(p, doc), OK)
 	assert_eq(KitFile.load_path(p)["doc"]["items"].size(), doc["items"].size())
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
+
+## Godot's FileDialog adds the filter's extension to a saved path that lacks
+## it: a picker URI ending in a document id (Downloads, Drive) would break.
+## On Android, saves pass no filter, so the picker's address comes back as is.
+func test_android_saves_keep_the_picker_address() -> void:
+	var was: bool = FileActions.android
+	FileActions.android = true
+	var save := FileActions.make_dialog(FileDialog.FILE_MODE_SAVE_FILE, "Save kit as", FileActions.FILTER)
+	assert_true(save.filters.is_empty(), "no filter on an Android save")
+	var open := FileActions.make_dialog(FileDialog.FILE_MODE_OPEN_FILE, "Open kit", FileActions.FILTER)
+	assert_eq(open.filters, PackedStringArray([FileActions.FILTER]), "Open keeps its filter")
+	FileActions.android = false
+	var desk := FileActions.make_dialog(FileDialog.FILE_MODE_SAVE_FILE, "Save kit as", FileActions.FILTER)
+	assert_eq(desk.filters, PackedStringArray([FileActions.FILTER]), "desktop saves keep theirs")
+	FileActions.android = was
+	save.free(); open.free(); desk.free()

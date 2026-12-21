@@ -38,6 +38,7 @@ static func run(main: Node) -> bool:
 		await _back(main)
 		await _rotation(main)
 		await _files(main)
+		await _screenshot(main)
 		await _quality(main)
 	if _failures.is_empty():
 		print("SMOKE OK")
@@ -596,6 +597,34 @@ static func _files(main: Node) -> void:
 
 ## High detail says it is building, the effects a phone's renderer lacks are
 ## listed as unavailable, and it goes back to Normal.
+## A screenshot frames the kit as with no panel open, whichever panel is open
+## (Screenshot itself lives in the Tools panel).
+static func _screenshot(main: Node) -> void:
+	main.select(PackedStringArray())
+	await _close_panel(main)
+	await _settle(main)
+	var bare: Image = await main.capture_view(1)
+	await _open(main, "tools")
+	var with_panel: Image = await main.capture_view(1)
+	var d := _image_diff(bare, with_panel)
+	check(d < 0.01, "a screenshot with the Tools panel open frames the kit as with none (%.4f)" % d)
+	await _close_panel(main)
+
+
+## Mean difference in brightness between two pictures, sampled every 8 px
+## (1 when their sizes differ).
+static func _image_diff(a: Image, b: Image) -> float:
+	if a.get_size() != b.get_size():
+		return 1.0
+	var d := 0.0
+	var n := 0
+	for y in range(0, a.get_height(), 8):
+		for x in range(0, a.get_width(), 8):
+			d += absf(a.get_pixel(x, y).get_luminance() - b.get_pixel(x, y).get_luminance())
+			n += 1
+	return d / maxi(n, 1)
+
+
 static func _quality(main: Node) -> void:
 	main.set_detail("high")
 	var seen := false

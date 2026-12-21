@@ -54,6 +54,14 @@ static func build_touch() -> Theme:
 			sb.content_margin_bottom = maxf(sb.content_margin_bottom, pad)
 			sb.content_margin_left = maxf(sb.content_margin_left, 10.0)
 			sb.content_margin_right = maxf(sb.content_margin_right, 10.0)
+	# A bottom tab bar shares a phone's width six ways: slim sides, so
+	# "Parts" and "Room" fit 360 dp without cutting short.
+	t.set_type_variation("TabButton", "Button")
+	for name_ in t.get_stylebox_list("Button"):
+		var tab := t.get_stylebox(name_, "Button").duplicate() as StyleBox
+		tab.content_margin_left = 2.0
+		tab.content_margin_right = 2.0
+		t.set_stylebox(name_, "TabButton", tab)
 	var row := int(LayoutRules.TOUCH_TARGET - TOUCH_FONT_SIZE * 1.2) + 1
 	t.set_constant("v_separation", "PopupMenu", row)
 	t.set_constant("v_separation", "ItemList", row)

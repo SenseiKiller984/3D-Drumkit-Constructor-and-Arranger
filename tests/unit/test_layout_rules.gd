@@ -27,6 +27,16 @@ func test_ui_scale() -> void:
 	assert_near(LayoutRules.ui_scale(6.0, 960), 4.0, 1e-4, "never above 4")
 	assert_near(LayoutRules.ui_scale(2.625, 420, 1.5), 1.5, 1e-4, "forced wins")
 
+## Godot's Android screen scale is a rounded density bucket, then capped so a
+## 760 x 570 window fits: 1.894 on a 1080 x 2400, 420 dpi phone. The dpi is
+## Android's own density, unrounded.
+func test_ui_scale_on_android_uses_the_dpi() -> void:
+	assert_near(LayoutRules.ui_scale(1.894, 420, 0.0, true), 2.625)
+	assert_near(LayoutRules.ui_scale(2.0, 320, 0.0, true), 2.0)
+	assert_near(LayoutRules.ui_scale(1.5, 280, 0.0, true), 1.75)
+	assert_near(LayoutRules.ui_scale(1.894, 0, 0.0, true), 1.894, 1e-4, "no dpi: the OS scale")
+	assert_near(LayoutRules.ui_scale(1.894, 420, 1.5, true), 1.5, 1e-4, "forced wins")
+
 func test_safe_margins() -> void:
 	var m := LayoutRules.safe_margins(Rect2i(0, 0, 1080, 2400), Rect2i(0, 120, 1080, 2190), 3.0)
 	assert_near(m["top"], 40.0)

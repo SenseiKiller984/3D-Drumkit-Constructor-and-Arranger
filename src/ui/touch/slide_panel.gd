@@ -212,11 +212,17 @@ func _update_keyboard_gap() -> void:
 
 ## Scrolls the focused field into view in its nearest scrolling list.
 func _show_focus() -> void:
-	var f := get_viewport().gui_get_focus_owner()
-	if f == null or not is_ancestor_of(f):
+	scroll_to_focus(self)
+
+
+## Scrolls the focused field, if it is inside `root`, into view in its
+## nearest scrolling list.
+static func scroll_to_focus(root: Control) -> void:
+	var f := root.get_viewport().gui_get_focus_owner()
+	if f == null or not root.is_ancestor_of(f):
 		return
 	var n: Node = f.get_parent()
-	while n != null and n != self:
+	while n != null and n != root:
 		if n is ScrollContainer:
 			(n as ScrollContainer).ensure_control_visible(f)
 			return
