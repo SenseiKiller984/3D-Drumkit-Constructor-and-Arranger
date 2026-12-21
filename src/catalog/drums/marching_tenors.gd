@@ -193,6 +193,7 @@ static func _lug_parts(diameter_in: float, depth_in: float, finish: String) -> A
 	var out := []
 	for c in merged.get_children():
 		var mi := c as MeshInstance3D
+		mi.mesh.set_meta("tangents", true)  # merged with tangents: the app's merge keeps them
 		out.append([mi.mesh, mi.material_override, bool(mi.get_meta("detail_tiny", false))])
 	merged.free()
 	if _lug_cache.size() >= LUG_CACHE_MAX:

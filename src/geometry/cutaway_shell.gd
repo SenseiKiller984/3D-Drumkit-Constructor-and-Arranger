@@ -26,19 +26,26 @@ static func add(root: Node3D, diameter_in: float, depth_in: float, out: Vector3,
 	var high := Detail.high()
 	var key := "cutaway:%.4f:%.4f:%s" % [r, h, "high" if high else "normal"]
 	var turn := Transform3D(Basis(Vector3.UP, atan2(-out.x, -out.z)), Vector3.ZERO)
-	var outside := MeshKit.instance(MeshKit.shared(key + ":out", func() -> Mesh: return _wall(ro, h, high, false)), shell_mat, turn)
+	var outside := MeshKit.instance(MeshKit.shared(key + ":out", func() -> Mesh: return _round(_wall(ro, h, high, false), ro)), shell_mat, turn)
 	outside.name = "Shell"
 	root.add_child(outside)
 	var inside_mat: Material = Pbr.surface("shell_interior") if high else shell_mat
-	var inside := MeshKit.instance(MeshKit.shared(key + ":in", func() -> Mesh: return _wall(ri, h, high, true)), inside_mat, turn)
+	var inside := MeshKit.instance(MeshKit.shared(key + ":in", func() -> Mesh: return _round(_wall(ri, h, high, true), ri)), inside_mat, turn)
 	inside.name = "Interior"
 	root.add_child(Detail.tag(inside, "shell_interior") if high else inside)
-	var edge := MeshKit.instance(MeshKit.shared(key + ":edge", func() -> Mesh: return _edge(ro, ri, h, high)), shell_mat, turn)
+	var edge := MeshKit.instance(MeshKit.shared(key + ":edge", func() -> Mesh: return _round(_edge(ro, ri, h, high), ro)), shell_mat, turn)
 	edge.name = "CutEdge"
 	root.add_child(edge)
-	var top := MeshKit.instance(MeshKit.shared(key + ":top", func() -> Mesh: return _top(ro, ri, h, high)), shell_mat, turn)
+	var top := MeshKit.instance(MeshKit.shared(key + ":top", func() -> Mesh: return _round(_top(ro, ri, h, high), ro)), shell_mat, turn)
 	top.name = "BearingEdge"
 	root.add_child(top)
+
+
+## Marks `mesh` as round about its axis at `radius`, so the overlap guard
+## sees a cylinder there (ModelShapes reads "lathe_radius"), not a box.
+static func _round(mesh: Mesh, radius: float) -> Mesh:
+	mesh.set_meta("lathe_radius", radius)
+	return mesh
 
 
 ## Angle round the axis from the cut's middle (−Z) of the point at a = TAU·u.

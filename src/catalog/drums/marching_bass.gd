@@ -4,7 +4,7 @@ extends PartType
 ## heads face left and right, centred `centre_height` up. Origin on the floor
 ## under the stand.
 
-const ARM_IN := 0.035  # the cradle's arms stand this far in from each head
+const ARM_IN := 0.07  # the cradle's arms stand this far in from each head, past the lugs
 const ARM_GAP := 0.012  # the arms' arc runs this far outside the shell
 const ARM_SPAN := 40.0  # degrees either side of the shell's lowest point
 const BAR_DROP := 0.03  # the cradle's bar runs this far under the shell

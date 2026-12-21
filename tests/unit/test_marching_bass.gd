@@ -107,6 +107,49 @@ func test_bass_stands_on_its_cradle() -> void:
 			n.free()
 
 
+## Lug bodies (and in High their screws), as world-space vertex lists in
+## `root`'s space: Normal draws each lug body as a capsule.
+static func _lug_vertices(n: Node, xf: Transform3D, high: bool, out: PackedVector3Array) -> void:
+	var lug := false
+	if high:
+		lug = str(n.get_meta("detail_part", "")) in ["lug_body", "lug_screw"]
+	else:
+		lug = n is MeshInstance3D and (n as MeshInstance3D).mesh is CapsuleMesh
+	if lug and n is MeshInstance3D:
+		var m: Mesh = (n as MeshInstance3D).mesh
+		for s in m.get_surface_count():
+			for v in (m.surface_get_arrays(s)[Mesh.ARRAY_VERTEX] as PackedVector3Array):
+				out.append(xf * v)
+	for c in n.get_children():
+		if c is Node3D:
+			_lug_vertices(c, xf * (c as Node3D).transform, high, out)
+
+
+## The cradle's arms and their pads (each 3 cm wide) stand in a lug-free band
+## of the shell: no lug body comes within the arm's half-width of either arm.
+func test_cradle_arms_clear_the_lugs() -> void:
+	if not _has():
+		return
+	var half_width := 0.015 + 0.001
+	for over in [{}, {"diameter": 14.0}, {"diameter": 32.0, "centre_height": 70.0}, {"depth": 12.0}, {"depth": 16.0}]:
+		var p := _with(over)
+		var h: float = p["depth"] * IN
+		for level in ["normal", "high"]:
+			Detail.set_level(level)
+			var n := _t().build(p)
+			var shell := n.get_child(0) as Node3D
+			var verts := PackedVector3Array()
+			_lug_vertices(shell, shell.transform, level == "high", verts)
+			var label := "%s %s" % [over, level]
+			assert_true(verts.size() > 0, label + " has lugs")
+			var nearest := INF
+			for v in verts:
+				for sx in [1.0, -1.0]:
+					nearest = minf(nearest, absf(v.x - sx * (h * 0.5 - MarchingBass.ARM_IN)))
+			assert_true(nearest >= half_width, label + " nearest lug %.1f mm from an arm" % (nearest * 1000.0))
+			n.free()
+
+
 func test_search_finds_the_marching_bass() -> void:
 	if not _has():
 		return

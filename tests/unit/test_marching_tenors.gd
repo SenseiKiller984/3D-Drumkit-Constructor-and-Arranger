@@ -252,6 +252,60 @@ func test_high_drums_keep_the_drum_builders_lugs() -> void:
 		n.free()
 
 
+## The overlap guard sees each cut-away shell as the round drum it is: no
+## shape centred on a drum's axis reaches further out than its hoop. A box
+## round a round shell would refuse a stand set in clear air beside it.
+func test_overlap_shapes_hug_the_round_shells() -> void:
+	if not _has():
+		return
+	for s in SETS:
+		for layout in ["right", "left"]:
+			var p := _with({"set": s, "layout": layout})
+			var shapes := ModelShapes.of(_t(), p)
+			for d in _t().drums(p):
+				var c: Vector3 = d["pos"]
+				var r: float = d["diameter"] * IN * 0.5
+				for sh in shapes:
+					var at: Vector3 = sh["center"] if sh.has("center") else (sh["a"] + sh["b"]) * 0.5
+					if Vector2(at.x - c.x, at.z - c.z).length() > 0.01:
+						continue
+					var reach: float = sh.get("radius", 0.0)
+					if sh["type"] == "box":
+						reach = Vector2(sh["half"].x, sh["half"].z).length()
+					assert_true(reach <= r + 0.012, "%s %s %s: a %s shape reaches %.3f m from the axis, the shell %.3f" % [s, layout, d["id"], sh["type"], reach, r])
+
+
+## The reviewer's case: a cymbal stand 5 cm off drum 3's shell, in clear air.
+func test_a_stand_fits_in_clear_air_beside_a_drum() -> void:
+	if not _has():
+		return
+	var p := _t().defaults()
+	var d3: Dictionary = _t().drums(p).filter(func(d: Dictionary) -> bool: return d["id"] == "drum_3")[0]
+	var r: float = d3["diameter"] * IN * 0.5
+	var spot: Vector3 = d3["pos"] + Vector3(r + 0.05, 0, 0)
+	var store := KitStore.new(KitBuilder.new().doc("Beside the tenors"))
+	store.add_items([{"ref": "t", "type": "marching_tenors", "params": {}, "placement": {"kind": "floor", "x": 0.0, "z": 0.0, "rot_y": 0.0}}])
+	var res := store.try_add([{"ref": "s", "type": "straight_cymbal_stand", "params": {}, "placement": {"kind": "floor", "x": spot.x, "z": spot.z, "rot_y": 0.0}}])
+	assert_eq(res["reason"], "", "a stand at %s, 5 cm off drum 3" % spot)
+
+
+## The shared lug meshes already carry tangents, and say so: the app's final
+## merge must not make them again on every High rebuild.
+func test_shared_lug_meshes_keep_their_tangents() -> void:
+	if not _has():
+		return
+	Detail.set_level("high")
+	var p := _with({"set": "sextets"})
+	for d in _t().drums(p):
+		var parts := MarchingTenors._lug_parts(d["diameter"], d["depth"], "chrome")
+		assert_true(parts.size() > 0, "%s has lug parts" % d["id"])
+		for part in parts:
+			var m: Mesh = part[0]
+			for sidx in m.get_surface_count():
+				assert_true((m.surface_get_format(sidx) & Mesh.ARRAY_FORMAT_TANGENT) != 0, "%s surface %d has tangents" % [d["id"], sidx])
+				assert_false(MeshMerge._needs_tangents(m, sidx), "%s surface %d is not given tangents again" % [d["id"], sidx])
+
+
 func test_search_finds_the_tenors() -> void:
 	if not _has():
 		return
