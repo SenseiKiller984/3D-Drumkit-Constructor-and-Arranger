@@ -16,6 +16,12 @@ and arrange it on a plain floor or on a stage.
   quads, small or large quints, or sextets on their tenor stand, laid out
   for a right- or left-handed player; and the marching bass drum rests on
   its cradle stand.
+  - **World drums:** the nagado-daiko on a slanted or low flat taiko stand,
+    the shime-daiko (laced with rope or tightened with bolts) and the
+    okedo-daiko; the surdo on its three legs, and the repinique and the
+    caixa (snare wires on top of the batter head or under the bottom head)
+    on snare stands; the bodhrán on a tom post; the talking drum and the
+    cuíca on a percussion stand; and the rope-tension tabor.
 - **Cymbals:** hi-hats, crashes, splashes, crash/rides, rides (standard,
   flat and mega-bell), chinas, pangs, swishes, effect cymbals, bells
   (including the Zil-Bel and the ice bell), cup chimes, crotales, stacks,

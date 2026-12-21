@@ -64,6 +64,7 @@ static func run(main: Node) -> bool:
 	await _new_cymbals(main)
 	await _new_drums(main)
 	await _marching(main)
+	await _world(main)
 	await _warnings(main)
 	await _measure_and_lists(main)
 	await _quality(main)
@@ -824,6 +825,51 @@ static func _marching(main: Node) -> void:
 		main.select(PackedStringArray())
 		await frames(main, 1)
 		check(_count(store, type_id) == before, "one undo takes the %s back" % type_id)
+
+
+## Batch 4's world drums from the catalog: the nagado stands on the floor on
+## its own stand; the talking drum comes on a percussion stand's post and the
+## caixa in a snare stand's basket; one undo takes each back.
+static func _world(main: Node) -> void:
+	var store: KitStore = main.store
+	main.catalog.set_query("")
+	main.apply_starter("Rock 5-piece")
+	main.select(PackedStringArray())
+	await frames(main, 2)
+	var before := _count(store, "nagado_daiko")
+	var e: Button = main.catalog.entry_for("nagado_daiko")
+	check(e != null, "catalog lists the nagado-daiko")
+	if e != null:
+		e.pressed.emit()
+		await frames(main, 1)
+		check(_count(store, "nagado_daiko") == before + 1, "the nagado-daiko added from its catalog entry")
+		var added := KitDoc.find_item(store.doc, main.selection[0]) if main.selection.size() == 1 else {}
+		check(added.get("type", "") == "nagado_daiko" and added["placement"]["kind"] == "floor", "the nagado-daiko stands on the floor")
+		store.undo()
+		main.select(PackedStringArray())
+		await frames(main, 1)
+		check(_count(store, "nagado_daiko") == before, "one undo takes the nagado-daiko back")
+	for pair in [["talking_drum", "percussion_stand", "post"], ["caixa", "snare_stand", "basket"]]:
+		var type_id: String = pair[0]
+		var holder: String = pair[1]
+		var counts := {holder: _count(store, holder), type_id: _count(store, type_id)}
+		var entry: Button = main.catalog.entry_for(type_id)
+		check(entry != null, "catalog lists " + type_id)
+		if entry == null:
+			continue
+		entry.pressed.emit()
+		await frames(main, 1)
+		for t in counts:
+			check(_count(store, t) == counts[t] + 1, "%s added one %s" % [type_id, t])
+		var drum := KitDoc.find_item(store.doc, main.selection[0]) if main.selection.size() == 1 else {}
+		check(drum.get("type", "") == type_id, type_id + " is selected")
+		var stand := KitDoc.find_item(store.doc, drum["placement"].get("parent", "")) if not drum.is_empty() else {}
+		check(stand.get("type", "") == holder and drum["placement"].get("socket", "") == pair[2], "%s sits on a %s's %s" % [type_id, holder, pair[2]])
+		store.undo()
+		main.select(PackedStringArray())
+		await frames(main, 1)
+		for t in counts:
+			check(_count(store, t) == counts[t], "one undo takes the %s's %s back" % [type_id, t])
 
 
 ## In High detail a holed cymbal's holes are see-through in the app: seen from
