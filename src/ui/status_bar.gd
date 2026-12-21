@@ -149,7 +149,7 @@ func show_warnings(count: int) -> void:
 
 
 func show_file(path: String) -> void:
-	file_label.text = path.get_file() if path != "" else "Not saved to a file"
+	file_label.text = FilePaths.display_name(path) if path != "" else "Not saved to a file"
 
 
 func _label(row: BoxContainer, text: String) -> Label:

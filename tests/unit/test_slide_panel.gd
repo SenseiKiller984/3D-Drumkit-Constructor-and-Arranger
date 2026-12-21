@@ -53,3 +53,16 @@ func test_take_page() -> void:
 	assert_true(c != null and c.get_parent() == null)
 	assert_false(p.has_page("parts"))
 	c.free(); p.free()
+
+func test_keyboard_promotes_half_panel() -> void:
+	var p := _panel()
+	p.open("edit", SlidePanel.State.HALF)
+	p.set_keyboard_height(300.0)
+	assert_eq(p.state, SlidePanel.State.FULL)
+	p.set_keyboard_height(0.0)
+	assert_eq(p.state, SlidePanel.State.HALF)
+	p.open("edit", SlidePanel.State.FULL)
+	p.set_keyboard_height(300.0)
+	p.set_keyboard_height(0.0)
+	assert_eq(p.state, SlidePanel.State.FULL, "a panel the user opened fully stays full")
+	p.free()

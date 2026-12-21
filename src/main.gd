@@ -494,6 +494,8 @@ func _notification(what: int) -> void:
 		end_drag_preview()
 		if touch_shell != null:
 			touch_shell.panel.restore_after_drag()
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and touch_shell != null:
+		touch_shell.back()
 
 
 ## Esc cancels a drag from the catalog (Godot doesn't on its own).
@@ -541,9 +543,11 @@ func capture_view(scale: int = 2) -> Image:
 func take_screenshot() -> void:
 	var img: Image = await capture_view(2)
 	FileActions.export_dialog(self, "Save screenshot", "*.png ; PNG image", FileActions.safe_name(store.doc["name"]) + ".png", func(path: String) -> void:
-		var p := path if path.to_lower().ends_with(".png") else path + ".png"
-		var err := img.save_png(p)
-		show_toast("Saved %s." % p.get_file() if err == OK else "Couldn't save the screenshot (%s)." % error_string(err)))
+		# Encoded in memory and written with FileAccess: Image.save_png can't
+		# write to an Android picker URI.
+		var p := FilePaths.with_extension(path, ".png")
+		var err := FilePaths.write_bytes(p, img.save_png_to_buffer())
+		show_toast("Saved %s." % FilePaths.display_name(p) if err == OK else "Couldn't save the screenshot (%s)." % error_string(err)))
 
 
 func select(ids: PackedStringArray) -> void:

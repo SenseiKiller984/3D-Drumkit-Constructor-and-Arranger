@@ -255,6 +255,58 @@ func side_cover() -> float:
 	return panel.size.x
 
 
+## Android's Back button or gesture: closes a menu or dialog, else cancels a
+## drag or box select, else stops measuring, else closes the phone's panel,
+## else saves and leaves.
+func back() -> void:
+	match BackRules.action(back_state()):
+		"close_popup":
+			var w := _top_popup()
+			w.notification(NOTIFICATION_WM_CLOSE_REQUEST)
+			if is_instance_valid(w) and w.visible:
+				w.hide()
+		"cancel_drag":
+			if get_viewport().gui_is_dragging():
+				get_viewport().gui_cancel_drag()
+			if _app != null:
+				(_app.interaction as Interaction).cancel_drag()
+		"stop_measuring":
+			var b: Button = _app.toolbar.measure_btn
+			b.button_pressed = false
+			b.pressed.emit()  # the toolbar turns the tool off on its press signal
+		"close_panel":
+			panel.close()
+		"quit":
+			if _app != null:
+				(_app.autosave as Autosave).save_now()
+			get_tree().quit()
+
+
+## What Back has to deal with now (see BackRules).
+func back_state() -> Dictionary:
+	var busy := false
+	var measuring := false
+	if _app != null:
+		busy = (_app.interaction as Interaction).busy()
+		measuring = (_app.measure_tool as MeasureTool).active
+	return {
+		"popup_open": _top_popup() != null,
+		"dragging": get_viewport().gui_is_dragging() or busy,
+		"measuring": measuring,
+		"panel_open": layout == LayoutRules.PHONE and panel.state != SlidePanel.State.CLOSED,
+	}
+
+
+## The front-most open menu or dialog, or null.
+func _top_popup() -> Window:
+	var open := get_viewport().get_embedded_subwindows()
+	for i in range(open.size() - 1, -1, -1):
+		var w: Window = open[i]
+		if w.visible:
+			return w
+	return null
+
+
 ## The view point the selection's buttons float above: the top centre of the
 ## selected pieces' bounds, or null when there are none or it is behind the
 ## camera.
@@ -271,6 +323,8 @@ static func anchor_for(cam: Camera3D, box: AABB) -> Variant:
 func _process(_delta: float) -> void:
 	if _app == null:
 		return
+	if layout == LayoutRules.PHONE:
+		panel.set_keyboard_height(DisplayServer.virtual_keyboard_get_height() / maxf(TouchMode.scale, 0.001))
 	var ids: PackedStringArray = _app.selection
 	# A full-height panel covers the whole view: nothing to float over.
 	var covered := layout == LayoutRules.PHONE and not panel.side and panel.state == SlidePanel.State.FULL

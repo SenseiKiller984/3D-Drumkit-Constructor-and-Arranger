@@ -36,6 +36,9 @@ var _shown := 0.0          # px of the panel on screen: height upright, width si
 var _dragging := false
 var _tween: Tween
 var _memory := []          # [state, page] kept by hide_for_drag
+var _keyboard_h := 0.0
+var _keyboard_raised := false  # went FULL for the keyboard, from HALF
+var _keyboard_gap := Control.new()  # room under the pages for the keyboard
 
 func _init() -> void:
 	clip_contents = true
@@ -57,6 +60,9 @@ func _init() -> void:
 	_pages_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_pages_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_scroll.add_child(_pages_box)
+	_keyboard_gap.name = "KeyboardGap"
+	_keyboard_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pages_box.add_child(_keyboard_gap)
 
 func _notification(what: int) -> void:
 	match what:
@@ -82,6 +88,7 @@ func add_page(id: String, c: Control) -> void:
 	c.visible = id == page
 	_pages[id] = c
 	_pages_box.add_child(c)
+	_pages_box.move_child(_keyboard_gap, -1)
 
 ## Removes the page and returns it, without a parent. Closes the panel first
 ## if that page is showing.
@@ -169,6 +176,52 @@ func hide_for_drag() -> void:
 	if _memory.is_empty():
 		_memory = [state, page]
 	close()
+
+## The on-screen keyboard is `h` logical px tall (0: hidden). While it is up
+## a half-height panel goes full height, the pages leave room under them for
+## it, and the field being edited is scrolled into view; when it goes, a
+## panel raised for it goes back to half height.
+func set_keyboard_height(h: float) -> void:
+	h = maxf(h, 0.0)
+	if is_equal_approx(h, _keyboard_h):
+		return
+	_keyboard_h = h
+	if h > 0.0:
+		if state == State.HALF:
+			_keyboard_raised = true
+			_set_state(State.FULL)
+	else:
+		if _keyboard_raised and state == State.FULL:
+			_set_state(State.HALF)
+		_keyboard_raised = false
+	_update_keyboard_gap()
+	if h > 0.0 and is_inside_tree():
+		_show_focus.call_deferred()
+
+
+func _update_keyboard_gap() -> void:
+	var covered := _keyboard_h
+	if covered > 0.0 and is_inside_tree():
+		# The keyboard rises from the screen's bottom edge; only the part of it
+		# over this panel needs room.
+		var below := get_viewport_rect().size.y - get_global_rect().end.y
+		covered = maxf(0.0, _keyboard_h - maxf(below, 0.0))
+	_keyboard_gap.custom_minimum_size.y = covered
+	_pages_box.move_child(_keyboard_gap, -1)
+
+
+## Scrolls the focused field into view in its nearest scrolling list.
+func _show_focus() -> void:
+	var f := get_viewport().gui_get_focus_owner()
+	if f == null or not is_ancestor_of(f):
+		return
+	var n: Node = f.get_parent()
+	while n != null and n != self:
+		if n is ScrollContainer:
+			(n as ScrollContainer).ensure_control_visible(f)
+			return
+		n = n.get_parent()
+
 
 ## The state to plan around: while a part is dragged out, the state the panel
 ## comes back to.

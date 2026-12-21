@@ -35,15 +35,15 @@ func forget_path() -> void:
 func open_path(path: String) -> String:
 	var r := KitFile.load_path(path)
 	if r.has("error"):
-		_report("Couldn't open %s" % path.get_file(), r["error"])
+		_report("Couldn't open %s" % FilePaths.display_name(path), r["error"])
 		return r["error"]
 	store.replace_doc(r["doc"])
 	_set_path(path)
 	var notes: Array = r.get("notes", [])
 	if notes.is_empty():
-		toast_requested.emit("Opened %s." % path.get_file())
+		toast_requested.emit("Opened %s." % FilePaths.display_name(path))
 	else:
-		_report("Opened %s with changes" % path.get_file(), "\n".join(notes.map(func(n): return "•  " + String(n))))
+		_report("Opened %s with changes" % FilePaths.display_name(path), "\n".join(notes.map(func(n): return "•  " + String(n))))
 	return ""
 
 
@@ -52,11 +52,11 @@ func save_path(path: String) -> String:
 	var p := with_extension(path)
 	var err := KitFile.save(p, store.doc)
 	if err != OK:
-		var reason := "Couldn't save %s (%s)." % [p.get_file(), error_string(err)]
+		var reason := "Couldn't save %s (%s)." % [FilePaths.display_name(p), error_string(err)]
 		_report("Save failed", reason)
 		return reason
 	_set_path(p)
-	toast_requested.emit("Saved %s." % p.get_file())
+	toast_requested.emit("Saved %s." % FilePaths.display_name(p))
 	return ""
 
 
@@ -80,12 +80,9 @@ func save_as_dialog() -> void:
 	d.popup_centered_ratio(0.6)
 
 
+## "kit" and "kit.json" become "kit.drumkit.json"; a picker URI is unchanged.
 static func with_extension(path: String) -> String:
-	if path.to_lower().ends_with(EXTENSION):
-		return path
-	if path.to_lower().ends_with(".json"):
-		return path.substr(0, path.length() - 5) + EXTENSION
-	return path + EXTENSION
+	return FilePaths.with_extension(path, EXTENSION)
 
 
 static func safe_name(n: String) -> String:
@@ -122,7 +119,7 @@ func _dialog(mode: FileDialog.FileMode, title: String) -> FileDialog:
 	d.use_native_dialog = true
 	d.title = title
 	d.filters = PackedStringArray([FILTER])
-	if current_path != "":
+	if current_path != "" and not FilePaths.is_uri(current_path):
 		d.current_dir = current_path.get_base_dir()
 	else:
 		d.current_dir = OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)
