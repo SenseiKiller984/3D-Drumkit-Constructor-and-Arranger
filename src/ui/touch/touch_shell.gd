@@ -38,6 +38,8 @@ var on_cancel_drag := Callable()
 ## "phone" or "tablet" forces that layout (--layout).
 var forced := ""
 var safe := MarginContainer.new()
+## ⟲ ⟳ ⧉ 🗑 floating over the 3D view while something is selected.
+var actions := SelectionActions.new()
 
 var _parts := {}
 var _tab := ""
@@ -50,6 +52,9 @@ var _right_col := VBoxContainer.new()
 var _page_host := PanelContainer.new()
 var _stash := Control.new()        # parts the current layout doesn't show
 var _inset := Vector2.ZERO
+var _app = null                    # main (setup): the selection and the camera
+var _sel_box := AABB()             # world bounds of the selected pieces
+var _sel_box_stale := true
 
 
 func _init() -> void:
@@ -78,6 +83,8 @@ func _init() -> void:
 	_middle.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_middle.resized.connect(_update_inset)
 	_body.add_child(_middle)
+	actions.visible = false
+	_middle.add_child(actions)
 	strip.name = "Tabs"
 	strip.set_tabs(LayoutRules.PHONE_TABS)
 	strip.tab_pressed.connect(_on_strip_tab)
@@ -123,8 +130,8 @@ func setup(main: Control) -> void:
 	var status: StatusBar = app.status_bar
 	tb.file_menu.text = "☰"
 	tb.file_menu.tooltip_text = "File"
-	tb.undo_btn.text = "↶"
-	tb.redo_btn.text = "↷"
+	TouchIcons.apply(tb.undo_btn, "undo")  # ↶ ↷, drawn
+	TouchIcons.apply(tb.redo_btn, "redo")
 	tb.settings_menu.text = "⚙"
 	tb.settings_menu.tooltip_text = "Settings"
 	tb.mirror_btn.text = "Mirror kit"
@@ -142,6 +149,13 @@ func setup(main: Control) -> void:
 	var buttons: Array[Button] = [tb.measure_btn, tb.mirror_btn, tb.screenshot_btn]
 	tools.adopt(buttons)
 	tools.parts_list_pressed.connect(func() -> void: app.open_parts_list())
+	var inter: Interaction = app.interaction
+	actions.turn.connect(func(deg: float) -> void: inter.rotate_selection(deg))
+	actions.duplicate_pressed.connect(func() -> void: inter.duplicate_selection())
+	actions.delete_pressed.connect(func() -> void: inter.delete_selection())
+	_app = app
+	app.selection_changed.connect(func(_ids: PackedStringArray) -> void: _sel_box_stale = true)
+	(app.store as KitStore).changed.connect(func(_reason: String) -> void: _sel_box_stale = true)
 	var props: PropertiesPanel = app.properties
 	props.kit_when_empty = false
 	var cat: CatalogPanel = app.catalog
@@ -239,6 +253,57 @@ func side_cover() -> float:
 	if layout != LayoutRules.PHONE or not panel.side or not panel.visible:
 		return 0.0
 	return panel.size.x
+
+
+## The view point the selection's buttons float above: the top centre of the
+## selected pieces' bounds, or null when there are none or it is behind the
+## camera.
+static func anchor_for(cam: Camera3D, box: AABB) -> Variant:
+	if box.size == Vector3.ZERO:
+		return null
+	var top := box.get_center()
+	top.y = box.end.y
+	if cam.is_position_behind(top):
+		return null
+	return cam.unproject_position(top)
+
+
+func _process(_delta: float) -> void:
+	if _app == null:
+		return
+	var ids: PackedStringArray = _app.selection
+	# A full-height panel covers the whole view: nothing to float over.
+	var covered := layout == LayoutRules.PHONE and not panel.side and panel.state == SlidePanel.State.FULL
+	if ids.is_empty() or covered or layout == "":
+		actions.visible = false
+		return
+	if _sel_box_stale:
+		_sel_box = _selection_box(ids)
+		_sel_box_stale = false
+	var cam: Camera3D = _app.camera_rig.camera()
+	var view := Rect2(Vector2.ZERO, Vector2(_middle.size.x - side_cover(), _middle.size.y))
+	var avoid := Rect2()
+	if layout == LayoutRules.PHONE and not panel.side and panel.visible:
+		avoid = panel.get_rect()
+	actions.size = actions.get_combined_minimum_size()
+	actions.position = SelectionActions.place(anchor_for(cam, _sel_box), actions.size, view, avoid)
+	actions.visible = true
+
+
+func _selection_box(ids: PackedStringArray) -> AABB:
+	var kv: KitView = _app.kit_view
+	var box := AABB()
+	var has := false
+	for id in ids:
+		var n := kv.node_for(id)
+		if n == null or not n.visible:
+			continue
+		var b := kv.global_transform * MeshKit.aabb_of_node(n)
+		if b.size == Vector3.ZERO:
+			continue
+		box = box.merge(b) if has else b
+		has = true
+	return box
 
 
 func _arrange_phone(port: bool) -> void:
