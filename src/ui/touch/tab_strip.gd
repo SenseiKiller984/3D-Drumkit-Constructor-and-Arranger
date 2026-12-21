@@ -32,7 +32,6 @@ func set_tabs(tabs: Array) -> void:
 		b.name = "Tab_" + id
 		b.toggle_mode = true
 		b.button_group = _group
-		b.clip_text = true
 		b.focus_mode = Control.FOCUS_NONE
 		b.custom_minimum_size = Vector2(LayoutRules.TOUCH_TARGET, LayoutRules.TOUCH_TARGET)
 		b.pressed.connect(_on_pressed.bind(id))
@@ -57,6 +56,9 @@ func button_for(id: String) -> Button:
 
 func _size_buttons() -> void:
 	for b: Button in _buttons.values():
+		# A rail is as wide as its longest label; a bar's tabs share its width
+		# and cut their labels short rather than widen it.
+		b.clip_text = not _box.vertical
 		if _box.vertical:
 			b.size_flags_horizontal = Control.SIZE_FILL
 			b.size_flags_vertical = Control.SIZE_FILL

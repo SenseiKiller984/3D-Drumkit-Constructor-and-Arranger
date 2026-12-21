@@ -16,8 +16,12 @@ var ortho_size := 3.0
 var fov := 40.0
 ## The last preset applied ("" before the first).
 var preset := ""
+## Pixels of the view covered by a panel: x from the right edge, y from the
+## bottom. The target shows in the middle of the rest, and presets fit there.
+var inset := Vector2.ZERO
 var _cam: Camera3D
 var _tween: Tween
+var _inset_tween: Tween
 
 
 func _init() -> void:
@@ -49,6 +53,34 @@ func _apply() -> void:
 	else:
 		_cam.projection = Camera3D.PROJECTION_PERSPECTIVE
 		_cam.fov = fov
+	# Slide the image (not the view direction) so the target sits in the
+	# middle of the uncovered part.
+	var per := _world_per_px()
+	_cam.h_offset = inset.x * 0.5 * per
+	_cam.v_offset = -inset.y * 0.5 * per
+
+
+## World units per view pixel at the target.
+func _world_per_px() -> float:
+	var vh := 720.0
+	if _cam.get_viewport() != null:
+		vh = maxf(_cam.get_viewport().get_visible_rect().size.y, 1.0)
+	return (ortho_size / vh) if ortho else (2.0 * distance * tan(deg_to_rad(fov) * 0.5) / vh)
+
+
+## Keeps the target clear of a panel covering `px` of the view (see inset).
+func set_inset(px: Vector2, instant: bool = false) -> void:
+	if _inset_tween != null and _inset_tween.is_valid():
+		_inset_tween.kill()
+	_inset_tween = null
+	if instant or not is_inside_tree() or inset.is_equal_approx(px):
+		inset = px
+		_apply()
+		return
+	_inset_tween = create_tween()
+	_inset_tween.tween_method(func(v: Vector2) -> void:
+		inset = v
+		_apply(), inset, px, 0.15)
 
 
 func _stop_tween() -> void:
@@ -69,10 +101,7 @@ func orbit(delta: Vector2) -> void:
 
 func pan(delta: Vector2) -> void:
 	_stop_tween()
-	var vh := 720.0
-	if _cam.get_viewport() != null:
-		vh = maxf(_cam.get_viewport().get_visible_rect().size.y, 1.0)
-	var per_px := (ortho_size / vh) if ortho else (2.0 * distance * tan(deg_to_rad(fov) * 0.5) / vh)
+	var per_px := _world_per_px()
 	var b := _basis()
 	target += (-b.x * delta.x + b.y * delta.y) * per_px
 	_apply()
@@ -151,12 +180,17 @@ func apply_preset(name_: String, kit_box: AABB, eye: Vector3, instant: bool = fa
 ## the view with 20 % to spare, at the default 40° vertical field of view.
 func _fit_distance(width: float, height: float, depth: float) -> float:
 	var aspect := 16.0 / 9.0
+	# The share of the view a panel leaves free, across and down.
+	var free_x := 1.0
+	var free_y := 1.0
 	if _cam.get_viewport() != null:
 		var vs := _cam.get_viewport().get_visible_rect().size
 		aspect = vs.x / maxf(vs.y, 1.0)
+		free_x = clampf(1.0 - inset.x / maxf(vs.x, 1.0), 0.2, 1.0)
+		free_y = clampf(1.0 - inset.y / maxf(vs.y, 1.0), 0.2, 1.0)
 	var half_v := tan(deg_to_rad(40.0) * 0.5)
-	var dv := height * 0.6 / half_v
-	var dh := width * 0.6 / (half_v * aspect)
+	var dv := height * 0.6 / (half_v * free_y)
+	var dh := width * 0.6 / (half_v * aspect * free_x)
 	return maxf(dv, dh) + depth * 0.5
 
 

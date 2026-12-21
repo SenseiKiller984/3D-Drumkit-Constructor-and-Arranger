@@ -170,6 +170,12 @@ func hide_for_drag() -> void:
 		_memory = [state, page]
 	close()
 
+## The state to plan around: while a part is dragged out, the state the panel
+## comes back to.
+func resting_state() -> int:
+	return _memory[0] if not _memory.is_empty() else state
+
+
 func restore_after_drag() -> void:
 	if _memory.is_empty():
 		return

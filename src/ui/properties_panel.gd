@@ -32,6 +32,13 @@ var warnings: Array = []
 var _warn_box: VBoxContainer
 var _refreshing := false
 var _refresh_again := false
+var _scroll: ScrollContainer
+## With nothing selected: the kit settings (desktop), or only a hint (the
+## touch layouts, whose Kit tab has the kit settings).
+var kit_when_empty := true:
+	set(v):
+		kit_when_empty = v
+		refresh()
 
 
 func _ready() -> void:
@@ -41,6 +48,7 @@ func _ready() -> void:
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	add_child(scroll)
+	_scroll = scroll
 	var margin := MarginContainer.new()
 	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	margin.add_theme_constant_override("margin_right", 8)
@@ -99,6 +107,10 @@ func settings_panel() -> KitSettingsPanel:
 	return _settings
 
 
+func scroll_container() -> ScrollContainer:
+	return _scroll
+
+
 func refresh() -> void:
 	if store == null or _body == null:
 		return
@@ -121,7 +133,7 @@ func refresh() -> void:
 func _shape_now() -> String:
 	var doc := store.doc
 	if selection.is_empty():
-		return KitSettingsPanel.shape_of(doc)
+		return KitSettingsPanel.shape_of(doc) if kit_when_empty else "hint"
 	if selection.size() > 1:
 		return "multi|" + ",".join(selection)
 	var it := KitDoc.find_item(doc, selection[0])
@@ -143,7 +155,13 @@ func _rebuild(shape: String) -> void:
 	_settings = null
 	_socket_opt = null
 	_warn_box = null
-	if selection.is_empty():
+	if selection.is_empty() and not kit_when_empty:
+		var hint := Label.new()
+		hint.text = "Tap a piece to edit it."
+		hint.theme_type_variation = "DimLabel"
+		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_body.add_child(hint)
+	elif selection.is_empty():
 		_settings = KitSettingsPanel.new()
 		_body.add_child(_settings)
 		_settings.build(store)

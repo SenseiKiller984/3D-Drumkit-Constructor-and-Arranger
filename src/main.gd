@@ -42,6 +42,8 @@ var drag_preview: DragPreview
 var measure_tool: MeasureTool
 var dimension_lines: DimensionLines
 var parts_dialog: PartsListDialog
+## The phone and tablet layouts; null in the desktop layout.
+var touch_shell: TouchShell
 var footprint := Rect2()
 ## The selected item ids (owned by Interaction).
 var selection: PackedStringArray:
@@ -106,6 +108,7 @@ func _ready() -> void:
 	properties.bind(store)
 	file_actions.bind(store)
 	_wire()
+	_setup_touch()
 	_on_store_changed("load")
 	refresh_warnings()
 	status_bar.show_file("")
@@ -140,6 +143,33 @@ func _ready() -> void:
 
 func touch_mode() -> bool:
 	return TouchMode.on
+
+
+## "desktop", "tablet" or "phone".
+func layout_name() -> String:
+	return touch_shell.layout if touch_shell != null else LayoutRules.DESKTOP
+
+
+## Touch mode puts the panels in the phone or tablet layout, unless
+## --layout=desktop asks for today's layout.
+func _setup_touch() -> void:
+	var forced := str(args.get("layout", ""))
+	if not TouchMode.on or forced == LayoutRules.DESKTOP:
+		return
+	touch_shell = TouchShell.new()
+	touch_shell.name = "TouchShell"
+	touch_shell.forced = forced
+	add_child(touch_shell)
+	touch_shell.setup(self)
+	get_node("Layout").visible = false
+	touch_shell.on_cancel_drag = func() -> void:
+		if get_viewport().gui_is_dragging():
+			get_viewport().gui_cancel_drag()
+		interaction.cancel_drag()
+	# Keep the kit in the part of the view the phone's panel leaves free.
+	touch_shell.inset_changed.connect(func(v: Vector2) -> void: camera_rig.set_inset(v))
+	get_tree().root.size_changed.connect(touch_shell.relayout)
+	touch_shell.relayout()
 
 
 ## Frames a script run lets pass before it quits (see quit_app).
@@ -208,18 +238,38 @@ func set_detail(level: String) -> void:
 	_detail_requests += 1
 	var request := _detail_requests
 	if level == Detail.HIGH and not SurfaceMaps.is_ready():
-		status_bar.show_activity("Preparing high detail…")
+		show_activity("Preparing high detail…")
 		for i in 2:  # let the message paint before the work starts
 			await get_tree().process_frame
 		if request != _detail_requests:
 			return
 		SurfaceMaps.generate_all()
+	if level == Detail.HIGH and TouchMode.on:
+		# A phone takes a moment to rebuild every piece: say so first.
+		show_activity(BUILDING_HIGH)
+		for i in 2:
+			await get_tree().process_frame
+		if request != _detail_requests:
+			return
 	Detail.set_level(level)
 	kit_view.rebuild_all()
 	_apply_environment()
 	_sync_reflections()
 	reflection_rig.request_refresh()
-	status_bar.show_activity("")
+	show_activity("")
+	if last_toast == BUILDING_HIGH:
+		hide_toast()
+
+
+const BUILDING_HIGH := "Building High detail…"
+
+
+## What the app is busy with, in the status bar; in touch mode as a toast too.
+## "" clears the status bar.
+func show_activity(text: String) -> void:
+	status_bar.show_activity(text)
+	if TouchMode.on and text != "":
+		show_toast(text)
 
 
 static func parse_args(user_args: PackedStringArray) -> Dictionary:
@@ -358,7 +408,7 @@ func _wire() -> void:
 	toolbar.measure_toggled.connect(func(on: bool) -> void:
 		measure_tool.set_active(on)
 		if on:
-			show_toast("Click two points to measure between them. Esc clears."))
+			show_toast("Tap two points to measure between them. Back clears." if TouchMode.on else "Click two points to measure between them. Esc clears."))
 	toolbar.screenshot_requested.connect(take_screenshot)
 	status_bar.parts_list_pressed.connect(open_parts_list)
 	parts_dialog = PartsListDialog.new()
@@ -435,8 +485,15 @@ func _process(_delta: float) -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_DRAG_END:
+	if what == NOTIFICATION_DRAG_BEGIN and touch_shell != null and touch_shell.layout == LayoutRules.PHONE:
+		# The phone's panel slides away so the whole view takes the drop.
+		var data: Variant = get_viewport().gui_get_drag_data()
+		if data is Dictionary and data.get("kind", "") == CatalogPanel.DRAG_KIND:
+			touch_shell.panel.hide_for_drag()
+	elif what == NOTIFICATION_DRAG_END:
 		end_drag_preview()
+		if touch_shell != null:
+			touch_shell.panel.restore_after_drag()
 
 
 ## Esc cancels a drag from the catalog (Godot doesn't on its own).
@@ -585,14 +642,40 @@ func show_toast(text: String) -> void:
 	_toast_label.text = text
 	_toast.visible = true
 	_toast.modulate.a = 1.0
-	_toast.reset_size()
-	_toast.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 24)
+	_place_toast()
 	if _toast_tween != null:
 		_toast_tween.kill()
 	_toast_tween = create_tween()
 	_toast_tween.tween_interval(TOAST_SECONDS)
 	_toast_tween.tween_property(_toast, "modulate:a", 0.0, 0.4)
 	_toast_tween.tween_callback(func() -> void: _toast.visible = false)
+
+
+func hide_toast() -> void:
+	if _toast_tween != null:
+		_toast_tween.kill()
+	_toast.visible = false
+
+
+## Desktop: centred near the bottom of the 3D view. Touch layouts: near the
+## top, where the phone's panel never covers it, centred in the part of the
+## view the side panel leaves free, and wrapped to fit a narrow screen.
+func _place_toast() -> void:
+	_toast_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_toast_label.custom_minimum_size.x = 0
+	_toast.reset_size()
+	if touch_shell == null:
+		_toast.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 24)
+		return
+	var area := _toast.get_parent() as Control
+	var free_w := maxf(area.size.x - touch_shell.side_cover(), 120.0)
+	var most := free_w - 32.0
+	if _toast.size.x > most:
+		_toast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_toast_label.custom_minimum_size.x = most - (_toast.size.x - _toast_label.size.x)
+		_toast.reset_size()
+	_toast.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	_toast.position = Vector2(maxf(8.0, (free_w - _toast.size.x) * 0.5), 16.0)
 
 
 # --- 3D view -------------------------------------------------------------

@@ -1,0 +1,119 @@
+extends TestCase
+
+func _shell() -> TouchShell:
+	var s := TouchShell.new()
+	Engine.get_main_loop().root.add_child(s)
+	var parts := {}
+	for k in ["view_area", "catalog", "properties", "kit_tab", "tools_tab", "top_bar"]:
+		var c := Control.new(); c.name = k
+		parts[k] = c
+	s.setup_parts(parts)
+	return s
+
+func _part(s: TouchShell, k: String) -> Control:
+	return s.find_child(k, true, false) as Control
+
+func test_phone_upright() -> void:
+	var s := _shell()
+	s.relayout_for(Vector2(412, 915))
+	assert_eq([s.layout, s.portrait], ["phone", true])
+	assert_true(s.panel.has_page("parts") and s.panel.has_page("edit") and s.panel.has_page("kit") and s.panel.has_page("tools"))
+	assert_false(s.panel.side)
+	assert_true(s.strip.visible)
+	s.queue_free()
+
+func test_phone_sideways_uses_a_side_panel() -> void:
+	var s := _shell()
+	s.relayout_for(Vector2(915, 412))
+	assert_eq([s.layout, s.portrait], ["phone", false])
+	assert_true(s.panel.side)
+	s.queue_free()
+
+func test_tablet_docks_the_catalog() -> void:
+	var s := _shell()
+	s.relayout_for(Vector2(1280, 800))
+	assert_eq(s.layout, "tablet")
+	assert_false(s.panel.has_page("parts"))
+	assert_true(_part(s, "catalog").is_visible_in_tree())
+	assert_false(s.strip.visible)
+	s.queue_free()
+
+func test_rotation_keeps_the_tab_and_moves_the_same_view() -> void:
+	var s := _shell()
+	var view := _part(s, "view_area")
+	s.relayout_for(Vector2(412, 915))
+	s.open_tab("kit")
+	s.relayout_for(Vector2(915, 412))
+	assert_eq(s.current_tab(), "kit")
+	assert_true(_part(s, "view_area") == view, "the 3D view is moved, never rebuilt")
+	s.relayout_for(Vector2(1280, 800))
+	assert_eq(s.current_tab(), "kit")
+	s.queue_free()
+
+func test_relayout_cancels_a_drag() -> void:
+	var s := _shell()
+	var cancels := [0]
+	s.on_cancel_drag = func() -> void: cancels[0] += 1
+	s.relayout_for(Vector2(412, 915))
+	var first: int = cancels[0]
+	s.relayout_for(Vector2(412, 915))
+	assert_eq(cancels[0], first, "no change, no cancel")
+	s.relayout_for(Vector2(915, 412))
+	assert_eq(cancels[0], first + 1, "rotation cancels a gesture in progress")
+	s.queue_free()
+
+func test_bars_fit_a_small_phone() -> void:
+	var strip := TabStrip.new()
+	strip.theme = UiTheme.build_touch()
+	Engine.get_main_loop().root.add_child(strip)
+	var six: Array = LayoutRules.PHONE_TABS + [{"id": "room", "label": "Room"}, {"id": "tips", "label": "Tips"}]
+	strip.set_tabs(six)
+	assert_true(strip.get_combined_minimum_size().x <= 360.0, "six tabs fit 360 dp")
+	var bar := TopBar.new()
+	bar.theme = UiTheme.build_touch()
+	Engine.get_main_loop().root.add_child(bar)
+	var m := MenuButton.new(); m.text = "☰"
+	var u := Button.new(); u.text = "↶"
+	var r := Button.new(); r.text = "↷"
+	var v := MenuButton.new(); v.text = "View"
+	var g := MenuButton.new(); g.text = "⚙"
+	var w := Button.new(); w.text = "⚠ 12"
+	bar.adopt(m, u, r, v, g, w)
+	assert_true(bar.get_combined_minimum_size().x <= 360.0, "top bar fits 360 dp")
+	strip.queue_free(); bar.queue_free()
+
+func test_safe_area_keeps_bars_clear() -> void:
+	var s := _shell()
+	s.relayout_for(Vector2(412, 915))
+	s.apply_safe_area({"left": 0.0, "top": 40.0, "right": 0.0, "bottom": 30.0})
+	assert_eq(s.safe.get_theme_constant("margin_top"), 40, "bars below the notch")
+	assert_eq(s.safe.get_theme_constant("margin_bottom"), 30, "tabs above the gesture bar")
+	assert_true(s.safe.is_ancestor_of(s.top_bar) and s.safe.is_ancestor_of(s.strip))
+	s.relayout_for(Vector2(915, 412))
+	assert_eq(s.safe.get_theme_constant("margin_top"), 40, "kept after rotating")
+	assert_true(s.safe.is_ancestor_of(s.top_bar))
+	s.queue_free()
+
+func test_properties_hint_when_nothing_selected() -> void:
+	var p := PropertiesPanel.new()
+	p.kit_when_empty = false
+	Engine.get_main_loop().root.add_child(p)
+	p.bind(KitStore.new(StarterKits.build("Rock 5-piece")))
+	assert_true(p.settings_panel() == null, "no kit settings in Edit")
+	var labels := p.find_children("*", "Label", true, false).map(func(l): return l.text)
+	assert_has(labels, "Tap a piece to edit it.")
+	p.queue_free()
+
+func test_status_bar_short_and_stacked() -> void:
+	var b := StatusBar.new()
+	Engine.get_main_loop().root.add_child(b)
+	b.set_short(true)
+	b.show_warnings(2)
+	assert_eq(b.warnings.text, "⚠ 2")
+	b.show_warnings(0)
+	assert_eq(b.warnings.text, "⚠ 0", "the badge shows the count; \"No warnings\" is too wide for a 360 dp phone")
+	b.set_short(false)
+	assert_eq(b.warnings.text, "No warnings")
+	b.show_warnings(1)
+	assert_eq(b.warnings.text, "1 warning")
+	b.queue_free()
