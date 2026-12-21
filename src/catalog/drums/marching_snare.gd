@@ -61,20 +61,26 @@ func build(p: Dictionary) -> Node3D:
 	var hw := Materials.hardware(finish)
 	var count := lug_count(float(p["diameter"]))
 	for side in [1.0, -1.0]:
-		root.add_child(_tall_hoop(side, r, h, count, hw))
+		root.add_child(tall_hoop(side, r, h, count, hw))
 	root.add_child(_tube_lugs(r, h, count, hw, finish))
 	# The strainer sits in the lug gap just left of the player, the butt opposite.
 	var ang := -TAU / float(count)
 	var dir := Vector3(sin(ang), 0, cos(ang))
-	root.add_child(_cable_snares(r, h, dir, hw))
-	root.add_child(_strainer(r, h, dir, hw))
+	if has_snares():
+		root.add_child(_cable_snares(r, h, dir, hw))
+		root.add_child(_strainer(r, h, dir, hw))
 	return root
+
+
+## Whether the drum has its cable snares and strainer (a repinique has none).
+func has_snares() -> bool:
+	return true
 
 
 ## A tall hoop on `side` (+1 top, −1 bottom): from HOOP_IN inside its head plane
 ## to HOOP_RISE past it, with a rolled bead along the edge. High gives it an
 ## inner flange where it seats on the head and an ear at every rod.
-func _tall_hoop(side: float, r: float, h: float, count: int, hw: Material) -> Node3D:
+static func tall_hoop(side: float, r: float, h: float, count: int, hw: Material) -> Node3D:
 	var n := Node3D.new()
 	n.name = "TallHoopTop" if side > 0 else "TallHoopBottom"
 	var o := r + HOOP_OUT
