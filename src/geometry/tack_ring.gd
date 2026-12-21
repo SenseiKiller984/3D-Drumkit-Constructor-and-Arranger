@@ -16,11 +16,12 @@ static func count_for(radius: float) -> int:
 	return maxi(12, roundi(TAU * radius / SPACING))
 
 
-## `rows` rows of tacks with heads of `head_r` metres, on a ring of `radius`.
-## Metas: "tacks" (how many) and "lathe_radius" (to the tack tops), so the
-## overlap guard sees a cylinder.
-static func mesh(radius: float, rows: int, head_r: float) -> Mesh:
-	var key := "%.5f:%d:%.5f:%s" % [radius, rows, head_r, Detail.level]
+## `rows` rows of tacks with heads of `head_r` metres, on a ring of `radius`;
+## each row after the first sits `flare` metres further out (on a barrel that
+## swells away from its head). Metas: "tacks" (how many) and "lathe_radius"
+## (to the tack tops), so the overlap guard sees a cylinder.
+static func mesh(radius: float, rows: int, head_r: float, flare := 0.0) -> Mesh:
+	var key := "%.5f:%d:%.5f:%.5f:%s" % [radius, rows, head_r, flare, Detail.level]
 	if _cache.has(key):
 		return _cache[key]
 	var n := count_for(radius)
@@ -32,11 +33,11 @@ static func mesh(radius: float, rows: int, head_r: float) -> Mesh:
 			var a := float(i) * step + offset
 			var out := Vector3(cos(a), 0.0, sin(a))
 			var b := Basis(Vector3.UP, out, Vector3(out.z, 0.0, -out.x))
-			xforms.append(Transform3D(b, out * radius + Vector3(0, -float(k) * ROW_GAP, 0)))
+			xforms.append(Transform3D(b, out * (radius + float(k) * flare) + Vector3(0, -float(k) * ROW_GAP, 0)))
 	var dome := _dome(head_r, 10 if Detail.high() else 6, 3 if Detail.high() else 1)
 	var m := MeshKit.repeated(dome, xforms)
 	m.set_meta("tacks", rows * n)
-	m.set_meta("lathe_radius", radius + head_r * 0.6)
+	m.set_meta("lathe_radius", radius + maxf(float(rows - 1) * flare, 0.0) + head_r * 0.6)
 	if _cache.size() >= CACHE_MAX:
 		_cache.clear()
 	_cache[key] = m
