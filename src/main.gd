@@ -8,7 +8,9 @@ extends Control
 ## Quality for this run only (never saved): --quality=low (no effects)
 ## --detail=normal|high --effects=all|none|<comma list of AppSettings.EFFECTS>
 ## Touch (always on Android): --touch, --layout=phone|tablet|desktop,
-## --ui-scale=<physical pixels per logical pixel>
+## --ui-scale=<physical pixels per logical pixel>, --tab=<phone tab to open>,
+## --screenshot-ui=<png> (the whole window once the panels have settled;
+## --screenshot saves the whole window too), --expect-layout=<layout> (smoke)
 
 signal selection_changed(ids: PackedStringArray)
 
@@ -72,6 +74,8 @@ var _toast_tween: Tween
 func _ready() -> void:
 	Catalog.register_all()
 	args = parse_args(OS.get_cmdline_user_args())
+	if args.has("screenshot-ui") and not args.has("screenshot"):
+		args["screenshot"] = args["screenshot-ui"]
 	_load_settings()
 	TouchMode.on = TouchMode.detect(args)
 	if TouchMode.on:
@@ -133,11 +137,14 @@ func _ready() -> void:
 			measure_tool.click(Vector3(v[3], v[4], v[5]))
 	if args.has("parts"):
 		open_parts_list()
+	if args.has("tab") and touch_shell != null:
+		touch_shell.open_tab(str(args["tab"]))
 	if args.has("screenshot"):
 		await _screenshot(args["screenshot"])
 	elif args.has("smoke"):
-		var runner: GDScript = load("res://tests/smoke/smoke_runner.gd")
-		var ok: bool = await runner.run(self)
+		var runner: GDScript = load("res://tests/smoke/touch_smoke.gd" if TouchMode.on else "res://tests/smoke/smoke_runner.gd")
+		# A runner that doesn't parse fails the run now, not at the timeout.
+		var ok: bool = runner != null and runner.can_instantiate() and await runner.run(self)
 		await quit_app(0 if ok else 1)
 
 
@@ -362,10 +369,7 @@ func _build_view(area: Control) -> void:
 	drag_preview = DragPreview.new()
 	viewport.add_child(drag_preview)
 	if TouchMode.on:
-		# The view's SubViewport follows the container's logical size; render
-		# its 3D at the screen's real pixel count (up to twice the logical size).
-		view_container.resized.connect(func() -> void:
-			viewport.scaling_3d_scale = LayoutRules.render_scale(viewport.size, view_container.size * TouchMode.scale))
+		TouchMode.keep_render_scale(view_container, viewport)
 	dimension_lines = DimensionLines.new()
 	dimension_lines.visible = false
 	viewport.add_child(dimension_lines)
@@ -802,6 +806,9 @@ func _drop_planned(type_id: String, target: String, p: Vector2, route: String) -
 
 
 func _screenshot(path: String) -> void:
+	if touch_shell != null:
+		# The phone's panel and the camera slide into place first.
+		await get_tree().create_timer(0.4).timeout
 	for i in 2:
 		await get_tree().process_frame
 	# High detail reflections take a few frames to capture.

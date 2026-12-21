@@ -307,6 +307,14 @@ func _top_popup() -> Window:
 	return null
 
 
+## How tall the on-screen keyboard is, in logical px (0: hidden, or a display
+## with no on-screen keyboard, where asking would log a warning every frame).
+static func keyboard_height() -> float:
+	if not DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
+		return 0.0
+	return DisplayServer.virtual_keyboard_get_height() / maxf(TouchMode.scale, 0.001)
+
+
 ## The view point the selection's buttons float above: the top centre of the
 ## selected pieces' bounds, or null when there are none or it is behind the
 ## camera.
@@ -324,7 +332,7 @@ func _process(_delta: float) -> void:
 	if _app == null:
 		return
 	if layout == LayoutRules.PHONE:
-		panel.set_keyboard_height(DisplayServer.virtual_keyboard_get_height() / maxf(TouchMode.scale, 0.001))
+		panel.set_keyboard_height(keyboard_height())
 	var ids: PackedStringArray = _app.selection
 	# A full-height panel covers the whole view: nothing to float over.
 	var covered := layout == LayoutRules.PHONE and not panel.side and panel.state == SlidePanel.State.FULL

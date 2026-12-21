@@ -76,7 +76,14 @@ static func replay(kind: String, at: Vector2) -> Array:
 
 
 func _input(event: InputEvent) -> void:
-	if _replaying or not TouchMode.on or scroll == null or not scroll.is_visible_in_tree():
+	if _replaying or not TouchMode.on or scroll == null:
+		return
+	if not scroll.is_visible_in_tree():
+		# Hidden mid-gesture (a phone's panel slides away while a part is
+		# dragged out of it): the finger's lift still ends the gesture.
+		var up := event as InputEventMouseButton
+		if up != null and Interaction.is_emulated(up) and up.button_index == MOUSE_BUTTON_LEFT and not up.pressed:
+			_s = _S.IDLE
 		return
 	if event is InputEventScreenTouch or event is InputEventScreenDrag:
 		# The finger's own events: held back while deciding, so the

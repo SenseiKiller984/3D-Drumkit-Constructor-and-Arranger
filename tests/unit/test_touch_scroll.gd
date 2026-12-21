@@ -44,3 +44,34 @@ func test_touch_sliders_are_finger_sized() -> void:
 	assert_true(f.slider.get_combined_minimum_size().y >= 48.0)
 	f.queue_free()
 	TouchMode.on = was
+
+func _emulated_press(at: Vector2, pressed: bool) -> InputEventMouseButton:
+	var e := InputEventMouseButton.new()
+	e.device = InputEvent.DEVICE_ID_EMULATION
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.pressed = pressed
+	e.position = at
+	e.global_position = at
+	return e
+
+func test_a_lift_while_the_list_is_hidden_ends_the_gesture() -> void:
+	var was := TouchMode.on
+	TouchMode.on = true
+	var sc := ScrollContainer.new()
+	sc.size = Vector2(200, 200)
+	Engine.get_main_loop().root.add_child(sc)
+	var ts := TouchScroll.new()
+	ts.attach(sc)
+	var at := sc.get_global_rect().get_center()
+	ts._input(_emulated_press(at, true))
+	# Held still: the press goes through and a catalog drag starts...
+	ts._start_ms -= LayoutRules.HOLD_MS + 1
+	ts._process(0.0)
+	# ...the phone's panel slides away for it, and the finger lifts.
+	sc.visible = false
+	ts._input(_emulated_press(at, false))
+	sc.visible = true
+	ts._input(_emulated_press(at, true))
+	assert_eq(ts._s, TouchScroll._S.WAIT, "the next press is held back again, to tell a swipe from a tap")
+	TouchMode.on = was
+	sc.queue_free()

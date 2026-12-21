@@ -44,3 +44,21 @@ func test_render_scale() -> void:
 func test_touch_mode_detect_on_desktop() -> void:
 	assert_false(TouchMode.detect({}))
 	assert_true(TouchMode.detect({"touch": true}))
+
+func test_the_view_renders_at_the_screen_pixel_count() -> void:
+	var was := TouchMode.scale
+	TouchMode.scale = 1.0
+	var c := SubViewportContainer.new()
+	c.stretch = true
+	var v := SubViewport.new()
+	c.add_child(v)
+	Engine.get_main_loop().root.add_child(c)
+	TouchMode.keep_render_scale(c, v)
+	c.size = Vector2(412, 799)
+	assert_eq(v.size, Vector2i(412, 799))
+	assert_near(v.scaling_3d_scale, 1.0, 1e-6, "one screen pixel per logical pixel: no extra 3D pixels")
+	TouchMode.scale = 1.5
+	c.size = Vector2(800, 600)
+	assert_near(v.scaling_3d_scale, 1.5, 1e-6, "a 1.5x screen renders the 3D at 1.5x")
+	TouchMode.scale = was
+	c.free()

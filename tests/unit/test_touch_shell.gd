@@ -134,3 +134,27 @@ func test_back_closes_a_menu_then_the_panel() -> void:
 	assert_eq(s.panel.state, SlidePanel.State.CLOSED, "then the panel")
 	assert_eq(BackRules.action(s.back_state()), "quit", "next, Back leaves")
 	s.queue_free()
+
+class _Warnings:
+	extends Logger
+	var seen: Array[String] = []
+	var mutex := Mutex.new()
+
+	func _log_error(_function: String, _file: String, _line: int, code: String, rationale: String, _editor_notify: bool, error_type: int, _script_backtrace: Array[ScriptBacktrace]) -> void:
+		if error_type == ERROR_TYPE_WARNING:
+			mutex.lock()
+			seen.append(rationale if rationale != "" else code)
+			mutex.unlock()
+
+	func _log_message(_message: String, _error: bool) -> void:
+		pass
+
+func test_no_keyboard_warning_without_an_on_screen_keyboard() -> void:
+	# The shell asks every frame: where the display has no on-screen keyboard
+	# (Windows, Linux, the test runner) that must not log a warning each time.
+	var w := _Warnings.new()
+	OS.add_logger(w)
+	var h := TouchShell.keyboard_height()
+	OS.remove_logger(w)
+	assert_eq(h, 0.0)
+	assert_eq(w.seen, [] as Array[String], "warnings: %s" % str(w.seen))
