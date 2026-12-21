@@ -6,6 +6,7 @@ static func _types() -> Array[PartType]:
 	return [
 		KickDrum.new(), SnareDrum.new(), SideSnare.new(), RackTom.new(), FloorTom.new(), CocktailDrum.new(), SubKick.new(),
 		MarchingSnare.new(), MarchingTenors.new(), MarchingBass.new(),
+		Bodhran.new(),
 		Cymbal.new("crash_cymbal"), Cymbal.new("splash_cymbal"), Cymbal.new("crash_ride_cymbal"),
 		Cymbal.new("ride_cymbal"), Cymbal.new("china_cymbal"), Cymbal.new("pang_cymbal"),
 		Cymbal.new("swish_cymbal"), Cymbal.new("effect_cymbal"), Cymbal.new("bell_cymbal"),

@@ -191,6 +191,11 @@ static func head(kind: String) -> StandardMaterial3D:
 			m = _new(key, Color8(240, 238, 230), 0.75)
 			_normal(m, "weave_normal", 0.6)
 			_triplanar(m, WEAVE_SCALE)
+		"skin":
+			# Natural skin: the coating's fine grain, stronger, on a warm hide.
+			m = _new(key, Color8(222, 200, 160), 0.8)
+			_normal(m, "coating_normal", 0.9)
+			_triplanar(m, COATING_SCALE)
 		_:
 			m = _new(key, Color8(238, 236, 226), 0.8)
 			_normal(m, "coating_normal", 0.5)
