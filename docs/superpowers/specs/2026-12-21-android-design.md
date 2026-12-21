@@ -123,7 +123,7 @@ For testing on a desktop, command-line options force touch mode and a layout:
 
 ```
 ┌──────────────────────────────┐
-│ ☰   ↶  ↷    View ▾     ⚠ 2   │  top bar
+│ ☰  ↶  ↷   View ▾   ⚙   ⚠ 2   │  top bar
 │                              │
 │                              │
 │           3D view            │
@@ -167,11 +167,9 @@ top bar.
 ### What goes where (phone and tablet)
 
 **Top bar**
-- ☰ menu:
-  - New kit (and starter kits, as on desktop);
-  - Open…, Save, Save As…;
-  - Export parts list…;
-  - Settings ▸ Quality.
+- ☰ menu: New kit, Open…, Save, Save As… and Export parts list…. Starter
+  kits stay in the Parts list, as on desktop.
+- ⚙: Settings ▸ Quality, the same menu as on desktop.
 - Undo and Redo.
 - View: Drummer, Front, Side or Top.
 - Warning badge: shows the count. Tapping it opens the warning list, and
