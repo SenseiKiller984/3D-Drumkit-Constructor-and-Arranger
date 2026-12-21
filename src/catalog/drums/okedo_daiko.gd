@@ -45,6 +45,23 @@ func staves(p: Dictionary) -> int:
 	return 18 if float(p["diameter"]) <= 20.0 else 24
 
 
+## How far the rope's underside lies below the axis at axis position s. The
+## drum rests on its rope, which runs ring to ring outside the body: on the
+## deepest of its straight legs there (the rope's ring points at angle 0 lie
+## straight down, see RopeLacing.zigzag_points and TaikoStand.basis).
+func rope_depth(p: Dictionary, s: float) -> float:
+	var ring_s := _ring_s(p)
+	var pts := RopeLacing.zigzag_points(_r(p), ring_s, _r(p), -ring_s, pairs(p))
+	var deepest := -INF
+	for k in pts.size() - 1:
+		var a := pts[k]
+		var b := pts[k + 1]
+		if (a.y - s) * (b.y - s) > 0.0 or absf(b.y - a.y) < 1e-9:
+			continue
+		deepest = maxf(deepest, lerpf(a.z, b.z, (s - a.y) / (b.y - a.y)))
+	return deepest + ROPE_R
+
+
 ## Rope pairs round the heads.
 func pairs(p: Dictionary) -> int:
 	return 8 if float(p["diameter"]) <= 20.0 else 12
@@ -123,8 +140,12 @@ func build(p: Dictionary) -> Node3D:
 	var rope := MeshKit.instance(RopeLacing.zigzag(r, ring_s, r, -ring_s, pairs(p), ROPE_R), WorldCommon.rope())
 	rope.name = "Rope"
 	drum.add_child(rope)
-	var radii: Array[float] = [br, br]
-	root.add_child(TaikoStand.build("naname", length, radii, c))
+	var radii: Array[float] = []
+	var slope: Array[float] = []
+	for sc in [-TaikoStand.CRADLE_AT * length, TaikoStand.CRADLE_AT * length]:
+		radii.append(rope_depth(p, sc))
+		slope.append((rope_depth(p, sc + 0.005) - rope_depth(p, sc - 0.005)) / 0.01)
+	root.add_child(TaikoStand.build("naname", length, radii, c, slope))
 	return root
 
 

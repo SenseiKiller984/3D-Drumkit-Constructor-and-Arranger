@@ -57,9 +57,20 @@ static func cradle_points(stand: String, length: float, contact_r: Array[float],
 	return out
 
 
+## How far a crossbar's top sits below its cradle point: the barrel's
+## underside slopes across the bar's depth (30° on the slanted stand, plus
+## the barrel's own swell, `slope` = dR/ds), so the bar's top goes down to
+## where it is lowest and the barrel rests on that edge, never in the bar.
+static func bar_drop(stand: String, slope: float) -> float:
+	var g := axis(stand) - up_of(stand) * slope
+	if absf(g.z) < 1e-6:
+		return 0.0
+	return absf(g.y / g.z) * BEAM * 0.5
+
+
 ## The stand under a barrel (see cradle_points). `slope` is the barrel's
-## dR/ds at each crossbar (0 for a straight barrel): High's wedge chocks
-## follow it.
+## dR/ds at each crossbar (0 for a straight barrel): the bars' tops and the
+## wedge chocks follow it.
 static func build(stand: String, length: float, contact_r: Array[float], centre: Vector3, slope: Array[float] = []) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Stand"
@@ -71,26 +82,26 @@ static func build(stand: String, length: float, contact_r: Array[float], centre:
 	var post_x := reach - BEAM * 0.5
 	for i in 2:
 		var p := pts[i]
+		var s: float = slope[i] if i < slope.size() else 0.0
+		var top := p.y - bar_drop(stand, s)
 		var size := Vector3(2.0 * SPAN * contact_r[i], BEAM, BEAM)
 		var bar := _beam(size, wood, high)
-		bar.position = Vector3(0, p.y - BEAM * 0.5, p.z)
+		bar.position = Vector3(0, top - BEAM * 0.5, p.z)
 		bar.name = "Cradle%d" % (i + 1)
 		root.add_child(bar)
-		var post_h := p.y - BEAM - BEAM
+		var post_h := top - BEAM - BEAM
 		for side in [-1.0, 1.0]:
 			if post_h > 0.001:
 				var post := _beam(Vector3(BEAM, post_h, BEAM), wood, high)
 				post.position = Vector3(side * post_x, BEAM + post_h * 0.5, p.z)
 				root.add_child(post)
 			if high:
-				for y in [p.y - BEAM * 0.5, BEAM * 0.5]:
+				for y in [top - BEAM * 0.5, BEAM * 0.5]:
 					root.add_child(_bolt(Vector3(side * (reach + 0.003), y, p.z), side, iron))
-		if high:
-			var s: float = slope[i] if i < slope.size() else 0.0
-			var chock := _chock(stand, p, s, wood)
-			if chock != null:
-				chock.name = "Chock%d" % (i + 1)
-				root.add_child(chock)
+		var chock := _chock(stand, p, s, top, wood)
+		if chock != null:
+			chock.name = "Chock%d" % (i + 1)
+			root.add_child(chock)
 	var z0 := minf(pts[0].z, pts[1].z) - BEAM
 	var z1 := maxf(pts[0].z, pts[1].z) + BEAM
 	for side in [-1.0, 1.0]:
@@ -113,18 +124,20 @@ static func _bolt(at: Vector3, side: float, iron: Material) -> Node3D:
 	return Detail.tiny(b)
 
 
-## A wedge on a crossbar's top filling the gap to the barrel where its
-## underside rises away from the bar, or null where it lies flat on it.
-static func _chock(stand: String, p: Vector3, slope: float, wood: Material) -> MeshInstance3D:
-	var g := (axis(stand) - up_of(stand) * slope).normalized()
-	if g.y < 0.0:
-		g = -g
-	if g.y < 0.01 or absf(g.z) < 1e-3:
+## A wedge across a crossbar's top, at `bar_top`, filling the gap to the barrel
+## from the bar's downhill edge, where the barrel rests, to its uphill edge,
+## or null where the barrel lies flat on the bar.
+static func _chock(stand: String, p: Vector3, slope: float, bar_top: float, wood: Material) -> MeshInstance3D:
+	var g := axis(stand) - up_of(stand) * slope
+	if absf(g.z) < 1e-6:
 		return null
-	var d := (BEAM * 0.5) / absf(g.z)
-	var a := p
-	var b := p + g * d
-	var c := Vector3(0, p.y, b.z)
+	var k := g.y / g.z  # the underside's rise per metre toward +Z
+	var half := BEAM * 0.5
+	if absf(k) * BEAM < 0.002:
+		return null
+	var a := Vector3(0, bar_top, p.z - signf(k) * half)
+	var b := Vector3(0, p.y + absf(k) * half, p.z + signf(k) * half)
+	var c := Vector3(0, bar_top, b.z)
 	var top := Vector3.RIGHT.cross(b - a).normalized()
 	if top.y < 0.0:
 		top = -top

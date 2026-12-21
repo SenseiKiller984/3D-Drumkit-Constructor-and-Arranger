@@ -218,11 +218,15 @@ func test_okedo_rests_on_its_stand() -> void:
 		var p := t.defaults().merged({"diameter": size[0], "length": size[1]}, true)
 		var length: float = size[1] * IN
 		var c := t.centre(p)
-		var br := t.body_r(p)
-		var radii: Array[float] = [br, br]
-		for pt in TaikoStand.cradle_points("naname", length, radii, c):
-			var off := pt - c
-			assert_near((off - axis * off.dot(axis)).length(), br, 1e-4, "%s: cradle on the body" % [size])
+		var r: float = size[0] * IN * 0.5
+		var radii: Array[float] = [t.rope_depth(p, -0.3 * length), t.rope_depth(p, 0.3 * length)]
+		for rest in radii:
+			var legs_low := r * cos(PI / t.pairs(p)) + OkedoDaiko.ROPE_R
+			assert_true(rest >= legs_low - 1e-6 and rest <= r + OkedoDaiko.ROPE_R + 1e-6, "%s: it rests on its rope (%.4f)" % [size, rest])
+		var pts := TaikoStand.cradle_points("naname", length, radii, c)
+		for i in pts.size():
+			var off := pts[i] - c
+			assert_near((off - axis * off.dot(axis)).length(), radii[i], 1e-4, "%s: cradle under the rope" % [size])
 		var s: Dictionary = t.strike_points(p)[0]
 		assert_true((s["normal"] as Vector3).distance_to(axis) < 1e-4, "%s: head up to the player" % [size])
 		assert_true((s["pos"] as Vector3).distance_to(c + axis * length / 2) < 1e-4, "%s: strike at the head" % [size])
@@ -232,6 +236,37 @@ func test_okedo_rests_on_its_stand() -> void:
 			var label := "%s %s" % [size, level]
 			assert_near(_verts_in(n, "Drum").position.y, TaikoStand.NANAME_LOW, 0.003, label + ": the back head's rim is the lowest point")
 			assert_true(_verts_in(n).position.y >= -0.001, label + ": nothing under the floor")
+			n.free()
+
+
+## The okedo rests on its rope: nothing of the drum, rope included, is inside
+## a crossbar, and each bar's top meets the rope. The
+## rope's legs are straight from ring to ring, so its centre line is sampled.
+func test_okedo_rope_clears_its_crossbars() -> void:
+	if not _has():
+		return
+	var t := _okedo()
+	for size in [[14.0, 16.0], [20.0, 24.0], [30.0, 36.0]]:
+		var p := t.defaults().merged({"diameter": size[0], "length": size[1]}, true)
+		var r: float = size[0] * IN * 0.5
+		var ring_s: float = size[1] * IN * 0.5 + OkedoDaiko.SKIN_OUT - WorldCommon.WRAP
+		var zig := RopeLacing.zigzag_points(r, ring_s, r, -ring_s, t.pairs(p))
+		for level in ["normal", "high"]:
+			Detail.set_level(level)
+			var n := t.build(p)
+			var label := "%s %s" % [size, level]
+			var frame := (n.find_child("Drum", true, false) as Node3D).transform
+			var line := PackedVector3Array()
+			for k in zig.size() - 1:
+				for j in 201:
+					line.append(frame * zig[k].lerp(zig[k + 1], float(j) / 200.0))
+			var drum := DrumContact.points(n, "Drum")
+			for i in 2:
+				var bar := DrumContact.bounds(DrumContact.points(n, "Cradle%d" % (i + 1)))
+				assert_eq(DrumContact.inside(drum, bar), 0, label + ": nothing of the drum inside crossbar %d" % (i + 1))
+				assert_eq(DrumContact.near(line, bar, OkedoDaiko.ROPE_R - 0.001), 0, label + ": the rope clears crossbar %d" % (i + 1))
+				var gap := DrumContact.lowest_over(line, bar) - OkedoDaiko.ROPE_R - bar.end.y
+				assert_true(gap >= -0.001 and gap <= 0.003, label + ": crossbar %d meets the rope (gap %.4f m)" % [i + 1, gap])
 			n.free()
 
 

@@ -156,15 +156,43 @@ func test_the_stand_carries_the_barrel() -> void:
 				Detail.set_level(level)
 				var n := t.build(p)
 				var label := "%s %s in %s" % [stand, dia, level]
-				for i in 2:
-					var c := _verts_in(n, "Cradle%d" % (i + 1))
-					assert_near(c.end.y, pts[i].y, 0.006, label + ": cradle %d top under the barrel" % (i + 1))
 				var all := _verts_in(n)
 				assert_true(all.position.y >= -0.001 and all.position.y <= 0.02, label + ": stands on the floor: %s" % all.position.y)
 				var barrel := _verts_in(n, "Barrel")
 				var st := _verts_in(n, "Stand")
 				assert_true(st.position.x >= barrel.position.x - 0.15 and st.end.x <= barrel.end.x + 0.15
 					and st.position.z >= barrel.position.z - 0.15 and st.end.z <= barrel.end.z + 0.15, label + ": the stand stays under the drum: %s vs %s" % [st, barrel])
+				n.free()
+
+
+## The barrel sits on each crossbar, not in it: nothing of the drum is inside
+## a bar, and the bar's top meets the barrel's underside where it is lowest
+## over the bar's depth (on the slanted stand the underside slopes across it).
+func test_the_barrel_sits_on_its_crossbars() -> void:
+	if not _has():
+		return
+	var t := _t()
+	for stand in ["naname", "beta"]:
+		for dia in [12.0, 18.0, 36.0]:
+			var p := _with({"diameter": dia, "stand": stand})
+			var length := t.length_m(p)
+			var c := t.centre(p)
+			var ax := TaikoStand.axis(stand)
+			var up := TaikoStand.up_of(stand)
+			var under := PackedVector3Array()  # the barrel's true lowest line
+			for k in 801:
+				var s := -length * 0.5 + float(k) * length / 800.0
+				under.append(c + ax * s - up * t.radius_at(p, s))
+			for level in ["normal", "high"]:
+				Detail.set_level(level)
+				var n := t.build(p)
+				var label := "%s %s in %s" % [stand, dia, level]
+				var drum := DrumContact.points(n, "Drum")
+				for i in 2:
+					var bar := DrumContact.bounds(DrumContact.points(n, "Cradle%d" % (i + 1)))
+					assert_eq(DrumContact.inside(drum, bar), 0, label + ": nothing of the drum inside crossbar %d" % (i + 1))
+					var gap := DrumContact.lowest_over(under, bar) - bar.end.y
+					assert_true(gap >= -0.001 and gap <= 0.002, label + ": crossbar %d meets the barrel's underside (gap %.4f m)" % [i + 1, gap])
 				n.free()
 
 
