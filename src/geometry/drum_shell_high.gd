@@ -94,6 +94,8 @@ static func _head(root: Node3D, r: float, y: float, side: float, kind: String) -
 
 
 static func _hoop(root: Node3D, r: float, y: float, side: float, kind: String, hw: Material, shell_mat: Material) -> void:
+	if kind == "none":
+		return
 	var p: PackedVector2Array
 	if kind == "wood":
 		p = MeshKit.rounded_outline(r - 0.0008, r + 0.008, -0.012, LIP, 0.0025)

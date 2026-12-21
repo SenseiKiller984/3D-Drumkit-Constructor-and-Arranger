@@ -14,7 +14,7 @@ static func lug_count(diameter_in: float) -> int:
 
 
 ## opts: finish, color, hardware, top_head, bottom_head ("coated"|"clear"|"black"|"mesh"|"none"),
-## hoops ("metal"|"wood"), lugs (bool), vent (bool), single (bool: no bottom head, hoop or
+## hoops ("metal"|"wood"|"none": a drum that draws its own), lugs (bool), vent (bool), single (bool: no bottom head, hoop or
 ## bottom lugs), shell_material (Material: replaces the finish, e.g. for metal shells),
 ## claws (bool, High detail: claw hooks and T-handle rods, as on a bass drum),
 ## shell (bool, default true: false leaves the shell out, for a drum that draws its own).
@@ -62,6 +62,8 @@ static func build(diameter_in: float, depth_in: float, opts: Dictionary = {}) ->
 
 
 static func _hoop(root: Node3D, r: float, y: float, side: float, kind: String, hw_mat: Material, shell_mat: Material) -> void:
+	if kind == "none":
+		return
 	var top := y + side * HOOP_LIP
 	var bottom := y - side * (0.012 if kind == "wood" else 0.008)
 	var outer := r + (0.008 if kind == "wood" else 0.0035)
