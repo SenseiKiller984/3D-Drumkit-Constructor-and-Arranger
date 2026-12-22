@@ -28,16 +28,32 @@ func test_high_kits_within_triangle_budget() -> void:
 ## Build and merge: what KitView does at once for one edited High piece (its
 ## picking shapes follow a moment later, from the Normal model). Every part
 ## at its defaults, smallest and largest sizes: the most detailed piece too.
+## Times are at the reference speed (KitStats.timed): the shared test machine
+## often runs at half speed for seconds at a time, which says nothing about
+## the code. A reading over budget gets up to four more tries before it
+## fails; a piece that really got slower stays over.
 func test_high_piece_rebuild_is_fast() -> void:
 	for t in PartRegistry.all():
 		for set in KitStats.param_sets(t):
+			var made: Array[Node3D] = []
+			var build := func() -> void: made.append(KitStats.build_piece(t, set[1]))
 			var best := INF
-			for run in 3:
-				var t0 := Time.get_ticks_usec()
-				var n := KitStats.build_piece(t, set[1])
-				best = minf(best, (Time.get_ticks_usec() - t0) / 1000.0)
-				n.free()
-			assert_true(best <= 50.0, "%s (%s) rebuild %.1f ms (budget 50)" % [t.id, set[0], best])
+			var runs := 0
+			while runs < 3 or (best > 50.0 and runs < 7):
+				best = minf(best, KitStats.timed(build))
+				made.pop_back().free()
+				runs += 1
+			assert_true(best <= 50.0, "%s (%s) rebuild %.1f ms at the reference speed (budget 50, best of %d)" % [t.id, set[0], best, runs])
+
+
+## A time measured while the machine runs slow (the fixed work took longer)
+## is scaled down to the reference speed, and one measured on a faster machine
+## is scaled up: every machine gives the same verdict.
+func test_times_are_at_the_reference_speed() -> void:
+	assert_near(KitStats.at_reference_speed(80.0, KitStats.REFERENCE_MS * 2.0), 40.0)
+	assert_near(KitStats.at_reference_speed(20.0, KitStats.REFERENCE_MS * 0.5), 40.0)
+	assert_near(KitStats.at_reference_speed(40.0, KitStats.REFERENCE_MS), 40.0)
+	assert_true(KitStats.reference_ms() > 0.0, "the fixed work takes some time")
 
 
 func test_high_switch_is_fast() -> void:
