@@ -214,6 +214,21 @@ func test_slap_back_on_a_deep_hall() -> void:
 	assert_has(_result(s)["echoes"], {"kind": "slap", "surfaces": PackedStringArray(["front"])})
 
 
+## A full audience covers the hall's floor, so the floor and the ceiling no
+## longer flutter; an empty hall still does.
+func test_audience_softens_the_hall_floor() -> void:
+	var floor_ceiling := {"kind": "flutter", "surfaces": PackedStringArray(["floor", "ceiling"])}
+	var s := _store("Rock 5-piece", "stage")
+	s.set_setting("environment.room.audience", "empty")
+	var empty := _result(s)
+	assert_has(empty["echoes"], floor_ceiling)
+	s.set_setting("environment.room.audience", "full")
+	var full := _result(s)
+	assert_false(full["echoes"].has(floor_ceiling), "echoes %s" % [full["echoes"]])
+	for tip in _tips(full, "echo"):
+		assert_false(tip["text"].contains("floor and the ceiling"), tip["text"])
+
+
 func test_boomy_room_gets_trap_tips_back_corners_first() -> void:
 	var s := _store()
 	_dress(s, "curtains", "acoustic_tiles", "carpet")

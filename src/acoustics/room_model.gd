@@ -6,7 +6,8 @@ class_name RoomModel
 ##
 ## Absorption starts as each surface's material over its whole area. Floor
 ## patches (the stage top, the riser top, rugs), panels and traps then
-## replace the area they cover, and the audience adds to the floor's pair.
+## replace the area they cover, and the audience adds to the floor's pair
+## (and is kept on its own, as "audience", for the floor's hardness).
 
 ## The facing surfaces of the x, y and z pairs.
 const PAIRS := [["left", "right"], ["floor", "ceiling"], ["front", "back"]]
@@ -65,13 +66,11 @@ static func build(doc: Dictionary, world: Dictionary) -> Dictionary:
 		for band in AcousticMaterials.BANDS.size():
 			absorption.append(a["absorption"][band] + b["absorption"][band])
 		pairs.append({"area": float(a["area"]) + float(b["area"]), "absorption": absorption})
-	if env["mode"] == "stage":
-		var floor_area := w * (l - float(env["stage"]["depth"]))
-		var people := float(AUDIENCE.get(room.get("audience", "empty"), 0.0)) * maxf(floor_area, 0.0)
-		var y: PackedFloat64Array = pairs[1]["absorption"]
-		for band in y.size():
-			y[band] += people * AcousticMaterials.PERSON[band]
-		pairs[1]["absorption"] = y
+	var audience := _audience(env, w, l)
+	var y: PackedFloat64Array = pairs[1]["absorption"]
+	for band in y.size():
+		y[band] += audience[band]
+	pairs[1]["absorption"] = y
 	var sources := _sources(doc, world)
 	return {
 		"volume": w * h * l,
@@ -79,11 +78,25 @@ static func build(doc: Dictionary, world: Dictionary) -> Dictionary:
 		"size": RoomGeometry.size(env),
 		"surfaces": surfaces,
 		"pairs": pairs,
+		"audience": audience,
 		"listeners": _listeners(doc, world),
 		"sources": sources,
 		"origin": _origin(doc, world, sources),
 		"has_kit": not sources.is_empty(),
 	}
+
+
+## The audience's absorption in each band (m²): in a hall, AUDIENCE people
+## per m² of the floor in front of the stage; none in a practice room.
+static func _audience(env: Dictionary, w: float, l: float) -> PackedFloat64Array:
+	var out := PackedFloat64Array()
+	out.resize(AcousticMaterials.BANDS.size())
+	if env["mode"] == "stage":
+		var floor_area := w * (l - float(env["stage"]["depth"]))
+		var people := float(AUDIENCE.get(env["room"].get("audience", "empty"), 0.0)) * maxf(floor_area, 0.0)
+		for band in out.size():
+			out[band] = people * AcousticMaterials.PERSON[band]
+	return out
 
 
 ## The drummer's left and right ears in world space: on the first throne, or

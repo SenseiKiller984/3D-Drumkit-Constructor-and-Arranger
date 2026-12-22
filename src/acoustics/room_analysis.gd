@@ -235,10 +235,14 @@ static func _echoes(env: Dictionary, model: Dictionary) -> Array:
 	return out
 
 
-## Whether a surface's effective mid α, with what covers it, is under HARD_ECHO.
+## Whether a surface's effective mid α, with what covers it (on the floor,
+## the audience too), is under HARD_ECHO.
 static func _hard(model: Dictionary, surface: String) -> bool:
 	var s: Dictionary = model["surfaces"][surface]
-	return (s["absorption"][2] + s["absorption"][3]) * 0.5 / float(s["area"]) < HARD_ECHO
+	var absorption: float = s["absorption"][2] + s["absorption"][3]
+	if surface == "floor":
+		absorption += model["audience"][2] + model["audience"][3]
+	return absorption * 0.5 / float(s["area"]) < HARD_ECHO
 
 
 ## {"spots", "boxes", "candidates"}: the panel spots, the one that cuts the
