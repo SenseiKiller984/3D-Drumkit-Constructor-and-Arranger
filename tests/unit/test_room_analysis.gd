@@ -225,6 +225,82 @@ func test_boomy_room_gets_trap_tips_back_corners_first() -> void:
 	assert_eq(traps[1]["add"]["placement"]["corner"], "back_right")
 
 
+## Spots that are all taken (each with a panel in the way) don't make the
+## room well damped while it still rings too long.
+func test_no_damped_tip_while_spots_are_only_taken() -> void:
+	var s := _store()
+	var r := _result(s)
+	for round in 3:
+		if r["spots"].is_empty():
+			break
+		for spot in r["spots"]:
+			var spec := {"type": "ceiling_panel" if spot["surface"] == "ceiling" else "wall_panel", "params": {"size": "60x60", "thickness": "5"},
+				"placement": KitDoc.surface_placement(spot["surface"], spot["u"], spot["v"])}
+			assert_eq(s.add_items([spec], {}, false).size(), 1, "a small panel on %s" % spot["surface"])
+		r = _result(s)
+	assert_eq(r["spots"], [], "every spot is taken")
+	assert_true(r["too_long"], "mid %s" % r["ringing"]["mid_raw"])
+	assert_eq(_tips(r, "damped"), [])
+
+
+## When every surface that could take a panel absorbs well already, no panel
+## would help.
+func test_damped_when_every_surface_absorbs_already() -> void:
+	var s := _store()
+	s.set_setting("environment.room.length", 100.0)
+	s.set_setting("environment.room.width", 100.0)
+	s.set_setting("environment.room.height", 30.0)
+	_dress(s, "curtains", "acoustic_tiles", "carpet")
+	var r := _result(s)
+	assert_true(r["too_long"])
+	assert_eq(_tips(r, "panel"), [])
+	assert_eq(_tips(r, "damped").size(), 1)
+	assert_eq(r["tips"][-1]["text"], RoomAnalysis.DAMPED)
+
+
+func test_echo_tip_slides_to_a_free_spot() -> void:
+	var s := _store()
+	_dress(s, "curtains", "acoustic_tiles", "carpet")
+	s.set_setting("environment.room.materials.left", "glass")
+	s.set_setting("environment.room.materials.right", "glass")
+	var first: Dictionary = _tips(_result(s), "echo")[0]["add"]
+	assert_eq(s.add_items([first], {}, false).size(), 1)
+	var r := _result(s)
+	assert_has(r["echoes"], {"kind": "flutter", "surfaces": PackedStringArray(["left", "right"])})
+	var echo := _tips(r, "echo")
+	assert_false(echo.is_empty(), "the flutter still has a tip")
+	var next: Dictionary = echo[0]["add"]
+	assert_eq(next["placement"]["surface"], "left")
+	assert_true(absf(float(next["placement"]["u"]) - float(first["placement"]["u"])) > 0.5, "a different spot")
+	assert_eq(s.try_add([next])["reason"], "")
+
+
+## No two tips' panels meet, so the first two go in together.
+func test_first_two_tips_go_in_together() -> void:
+	for s in [_store(), _store("Rock 5-piece", "stage")]:
+		var panels := _tips(_result(s), "panel")
+		assert_true(panels.size() >= 2, "two panel tips")
+		var count: int = s.doc["items"].size()
+		assert_eq(s.add_items([panels[0]["add"], panels[1]["add"]], {}, false).size(), 2)
+		assert_eq(s.doc["items"].size(), count + 2)
+
+
+## Every panel and echo tip goes in at once, in a small room too: tips skip
+## or slide off each other's panels and the pieces.
+func test_all_tips_go_in_together() -> void:
+	var small := _store("Metal double-kick")
+	small.set_setting("environment.room.length", 3.0)
+	small.set_setting("environment.room.width", 3.0)
+	small.set_setting("environment.room.height", 2.4)
+	for s in [_store(), _store("Rock 5-piece", "stage"), small]:
+		var specs := []
+		for tip in _result(s)["tips"]:
+			if tip["kind"] == "panel" or tip["kind"] == "echo":
+				specs.append(tip["add"])
+		assert_true(specs.size() >= 4, "%d tips" % specs.size())
+		assert_eq(s.try_add(specs)["reason"], "")
+
+
 func test_tip_add_then_undo() -> void:
 	var s := _store()
 	var r := _result(s)

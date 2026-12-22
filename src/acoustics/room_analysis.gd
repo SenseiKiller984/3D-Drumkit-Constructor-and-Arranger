@@ -43,6 +43,12 @@ const FACING := [["left", "right"], ["front", "back"], ["floor", "ceiling"]]
 const WALL_ENDS := {"left": ["back", "front"], "right": ["front", "back"], "front": ["left", "right"], "back": ["right", "left"]}
 ## The most booms a trap tip names.
 const TRAP_BOOMS := 3
+## The id a suggested panel takes while it is checked against the pieces.
+const SPOT_ID := "~spot"
+const BOUNDS_CACHE_MAX := 2048
+
+## Each piece's ModelShapes bounds by item id: {"type", "params", "bounds"}.
+static var _bounds_cache := {}
 
 
 ## The middle-band ringing (s) that suits drums, as (shortest, longest), in a
@@ -99,7 +105,13 @@ static func compute(doc: Dictionary, world: Dictionary) -> Dictionary:
 	var aim := target(env["mode"], volume)
 	var too_long := mid_raw > aim.y
 	var boomy: bool = ringing["low"] > 1.5 * ringing["mid"]
-	var ctx := {"doc": doc, "env": env, "model": model, "bands": bands, "mid_raw": mid_raw}
+	var top := float(env["stage"]["height"]) if stage else 0.0
+	if env["riser"]["enabled"]:
+		top = maxf(top, KitWorld.riser_base(env) + float(env["riser"]["height"]))
+	# What the spot helpers share: the room box and the highest stage or riser
+	# top for the RoomFit shortcut, the pieces near each surface, and the cuts.
+	var ctx := {"doc": doc, "env": env, "world": world, "model": model, "bands": bands, "mid_raw": mid_raw,
+		"room_box": RoomGeometry.bounds(env).grow(RoomFit.SLACK), "top": top, "near": {}, "cuts": {}}
 
 	var modes := RoomAcoustics.modes(model["size"], RoomAcoustics.schroeder(mid_raw, volume))
 	var booms := []
@@ -144,20 +156,30 @@ static func compute(doc: Dictionary, world: Dictionary) -> Dictionary:
 			for l in levels:
 				loudest = maxi(loudest, l["db"])
 			verdict = practice_verdict(loudest)
-		spots = _spots(ctx, world)
+		var found := _spots(ctx)
+		spots = found["spots"]
 		var echoing := {}
 		for e in echoes:
 			for surface in e["surfaces"]:
 				echoing[surface] = true
-		for spot in spots:
+		# The tips' panels, so that no two of them meet and all can go in at once.
+		var taken: Array[AABB] = []
+		for i in spots.size():
 			if tips.size() >= MAX_PANEL_TIPS:
 				break
-			if too_long or echoing.has(spot["surface"]):
+			var spot: Dictionary = spots[i]
+			var box: AABB = found["boxes"][i]
+			if (too_long or echoing.has(spot["surface"])) and not _meets(taken, box):
+				taken.append(box)
 				tips.append({"kind": "panel", "text": _panel_text(env, spot, units, stage), "spot": spot, "add": _panel_spec(spot)})
-		damped = (too_long or not echoes.is_empty()) and tips.is_empty()
+		# Well damped: no panel would help, as every spot is on a surface that
+		# absorbs well already.
+		damped = (too_long or not echoes.is_empty()) and found["candidates"] == 0
 		var ears := RoomModel.ears(doc, world)
 		for e in echoes:
-			tips.append(_echo_tip(ctx, e, (ears[0] + ears[1]) * 0.5))
+			var tip := _echo_tip(ctx, e, (ears[0] + ears[1]) * 0.5, taken)
+			if not tip.is_empty():
+				tips.append(tip)
 	if boomy or marked_in_cluster:
 		tips.append_array(_trap_tips(doc, booms))
 	if damped:
@@ -219,111 +241,159 @@ static func _hard(model: Dictionary, surface: String) -> bool:
 	return (s["absorption"][2] + s["absorption"][3]) * 0.5 / float(s["area"]) < HARD_ECHO
 
 
-## Panel spots, the one that cuts the ringing most first. Bounce points from
-## every source to every listener on each hard wall and the ceiling are
-## grouped (SPOT_GROUP each way), each group gets the smallest panel that
-## covers it, and spots an existing panel mostly covers, or whose panel would
-## go into a piece or out of the room, are dropped.
-static func _spots(ctx: Dictionary, world: Dictionary) -> Array:
-	var doc: Dictionary = ctx["doc"]
+## {"spots", "boxes", "candidates"}: the panel spots, the one that cuts the
+## ringing most first, their panels' world boxes, and how many groups of
+## bounce points the surfaces that could take a panel had. Bounce points
+## from every source to every listener on each wall and the ceiling are
+## grouped (SPOT_GROUP each way), and each group gets the smallest panel
+## that covers it. Spots on an absorbent surface, mostly covered by a panel
+## already, or whose panel would go into a piece or out of the room, are
+## dropped.
+static func _spots(ctx: Dictionary) -> Dictionary:
 	var env: Dictionary = ctx["env"]
 	var model: Dictionary = ctx["model"]
 	var panels := {}
-	for it in doc["items"]:
+	for it in ctx["doc"]["items"]:
 		var p: Dictionary = it["placement"]
 		if p["kind"] == "surface":
 			var s := AcousticPanel.panel_size(it["params"])
 			panels.get_or_add(p["surface"], []).append(Rect2(Vector2(p["u"], p["v"]) - s * 0.5, s))
 	var found := []
+	var boxes := []
+	var candidates := 0
 	for surface in SPOT_SURFACES:
 		if float(model["surfaces"][surface]["mid"]) >= HARD_PANEL:
 			continue
 		for box in _groups(env, surface, model):
+			candidates += 1
 			var panel := _panel_for(box.size + Vector2.ONE * SPOT_MARGIN * 2.0)
 			var spot := _spot(ctx, surface, box.get_center(), panel[0], panel[1])
-			if not _covered(panels.get(surface, []), spot):
-				found.append(spot)
-	if found.is_empty():
-		return found
-	# The spots as pieces.
-	var items := []
-	var xforms: Dictionary = world["xforms"].duplicate()
-	# Each spot's panel as a box, and the box round each surface's spots.
-	var boxes: Array[AABB] = []
-	var on_surface := {}
-	for i in found.size():
-		var surface: String = found[i]["surface"]
-		var it := {"id": "~spot%d" % i, "type": _panel_type(surface), "params": _panel_params(found[i]),
-			"placement": KitDoc.surface_placement(surface, found[i]["u"], found[i]["v"])}
-		var xf := RoomPieces.xform(env, it)
-		var dims := AcousticPanel.panel_size(it["params"])
-		var box := xf * AABB(Vector3(-dims.x * 0.5, -dims.y * 0.5, 0.0), Vector3(dims.x, dims.y, AcousticPanel.thickness_m(it["params"])))
-		items.append(it)
-		xforms[it["id"]] = xf
-		boxes.append(box)
-		var group: Dictionary = on_surface.get_or_add(surface, {"box": box, "spots": []})
-		group["box"] = (group["box"] as AABB).merge(box)
-		group["spots"].append(i)
-	# Only the pairs of a spot with a piece count, and a piece whose bounding
-	# sphere misses every spot's panel can't make one, so the overlap check
-	# takes the spots near a piece and the pieces near a spot.
-	var near := {}
-	var pieces := []
-	for it in doc["items"]:
-		var t := PartRegistry.get_type(it["type"])
-		if t == null or t.background or not xforms.has(it["id"]):
-			continue
-		var sphere := ModelShapes.bounds_of(t, it["params"])
-		if sphere.is_empty():
-			continue
-		var c: Vector3 = (xforms[it["id"]] as Transform3D) * (sphere["center"] as Vector3)
-		var r: float = sphere["radius"]
-		var touched := false
-		for group in on_surface.values():
-			if not _touches(group["box"], c, r):
+			if _covered(panels.get(surface, []), spot):
 				continue
-			for i in group["spots"]:
-				if _touches(boxes[i], c, r):
-					near[items[i]["id"]] = true
-					touched = true
-		if touched:
-			pieces.append(it)
-	var with_spots := {"environment": env, "items": items}
-	var spot_world := {"xforms": xforms, "orphans": world.get("orphans", PackedStringArray())}
-	var into_piece := {}
-	if not near.is_empty():
-		var check := {"environment": env, "items": items.filter(func(it: Dictionary) -> bool: return near.has(it["id"])) + pieces}
-		for pair in Overlap.pairs(check, spot_world, near):
-			var a: String = pair[0]["id"]
-			var b: String = pair[1]["id"]
-			if near.has(a) != near.has(b):
-				into_piece[a if near.has(a) else b] = true
-	# RoomFit stops a room piece going out of the room or into the stage or
-	# the riser. A panel inside the room and above both can't do either.
-	var room := RoomGeometry.bounds(env).grow(RoomFit.SLACK)
-	var top := float(env["stage"]["height"]) if env["mode"] == "stage" else 0.0
-	if env["riser"]["enabled"]:
-		top = maxf(top, KitWorld.riser_base(env) + float(env["riser"]["height"]))
-	var kept: Array[int] = []
-	for i in found.size():
-		var id: String = items[i]["id"]
-		if into_piece.has(id):
-			continue
-		if (room.encloses(boxes[i]) and boxes[i].position.y >= top) or RoomFit.blocked_by(with_spots, spot_world, id) == "":
-			kept.append(i)
+			var piece := _piece(env, spot)
+			if not _blocked(ctx, piece):
+				found.append(spot)
+				boxes.append(piece["box"])
 	# Equal cuts keep the order the surfaces were looked at.
-	kept.sort_custom(func(a: int, b: int) -> bool: return found[a]["cut"] > found[b]["cut"] or (found[a]["cut"] == found[b]["cut"] and a < b))
-	return kept.map(func(i: int) -> Dictionary: return found[i])
+	var order := range(found.size())
+	order.sort_custom(func(a: int, b: int) -> bool: return found[a]["cut"] > found[b]["cut"] or (found[a]["cut"] == found[b]["cut"] and a < b))
+	return {"spots": order.map(func(i: int) -> Dictionary: return found[i]), "boxes": order.map(func(i: int) -> AABB: return boxes[i]), "candidates": candidates}
 
 
-## Whether the sphere round `c` of radius `r` reaches into `box`.
-static func _touches(box: AABB, c: Vector3, r: float) -> bool:
-	return c.clamp(box.position, box.end).distance_to(c) <= r
+## The spot's panel as a piece: {"item", "xform", "box" (its world box)}.
+static func _piece(env: Dictionary, spot: Dictionary) -> Dictionary:
+	var it := {"id": SPOT_ID, "type": _panel_type(spot["surface"]), "params": _panel_params(spot),
+		"placement": KitDoc.surface_placement(spot["surface"], spot["u"], spot["v"])}
+	var xf := RoomPieces.xform(env, it)
+	var dims := AcousticPanel.panel_size(it["params"])
+	var local := AABB(Vector3(-dims.x * 0.5, -dims.y * 0.5, 0.0), Vector3(dims.x, dims.y, AcousticPanel.thickness_m(it["params"])))
+	return {"item": it, "xform": xf, "box": xf * local}
+
+
+## Whether the panel `piece` would go into a piece of the kit or the room
+## (Overlap, given only the pieces whose bounding spheres reach its box), or
+## RoomFit would stop it.
+static func _blocked(ctx: Dictionary, piece: Dictionary) -> bool:
+	var env: Dictionary = ctx["env"]
+	var it: Dictionary = piece["item"]
+	var box: AABB = piece["box"]
+	var items := [it]
+	var world := {"xforms": {SPOT_ID: piece["xform"]}}
+	for near in _near(ctx, it["placement"]["surface"]):
+		if (near["center"] as Vector3).clamp(box.position, box.end).distance_to(near["center"]) <= float(near["radius"]):
+			items.append(near["item"])
+			world["xforms"][near["item"]["id"]] = near["xform"]
+	if items.size() > 1 and not Overlap.pairs({"environment": env, "items": items}, world, {SPOT_ID: true}).is_empty():
+		return true
+	# RoomFit stops a room piece going out of the room or into the stage or
+	# the riser; a panel inside the room and above both can do neither.
+	# This shortcut must change if RoomFit gains obstacles.
+	if (ctx["room_box"] as AABB).encloses(box) and box.position.y >= float(ctx["top"]):
+		return false
+	return RoomFit.blocked_by({"environment": env, "items": [it]}, world, SPOT_ID) != ""
+
+
+## The pieces (with their world bounding spheres) that reach within a
+## panel's depth of `surface`: only they can meet a panel on it.
+static func _near(ctx: Dictionary, surface: String) -> Array:
+	var near: Dictionary = ctx["near"]
+	if near.has(surface):
+		return near[surface]
+	if not ctx.has("spheres"):
+		var spheres := []
+		var xforms: Dictionary = ctx["world"]["xforms"]
+		for it in ctx["doc"]["items"]:
+			var t := PartRegistry.get_type(it["type"])
+			if t == null or t.background or not xforms.has(it["id"]):
+				continue
+			var sphere := _bounds_of(t, it)
+			if not sphere.is_empty():
+				var xf: Transform3D = xforms[it["id"]]
+				spheres.append({"item": it, "xform": xf, "center": xf * (sphere["center"] as Vector3), "radius": sphere["radius"]})
+		ctx["spheres"] = spheres
+	var frame := RoomGeometry.surface_frame(ctx["env"], surface)
+	var depth := AcousticPanel.CEILING_GAP + AcousticPanel.thickness_m({"thickness": PANEL_THICKNESS})
+	var out := []
+	for sphere in ctx["spheres"]:
+		if ((sphere["center"] as Vector3) - frame.origin).dot(frame.basis.z) - float(sphere["radius"]) <= depth:
+			out.append(sphere)
+	near[surface] = out
+	return out
+
+
+## ModelShapes.bounds_of for the item, kept by its id while its type and
+## params stay the same: ModelShapes keys its cache by the params as text,
+## which costs more than the rest of the spot search.
+static func _bounds_of(t: PartType, it: Dictionary) -> Dictionary:
+	var kept: Dictionary = _bounds_cache.get(it["id"], {})
+	if not kept.is_empty() and kept["type"] == t.id and kept["params"] == it["params"]:
+		return kept["bounds"]
+	var bounds := ModelShapes.bounds_of(t, it["params"])
+	if _bounds_cache.size() >= BOUNDS_CACHE_MAX:
+		_bounds_cache.clear()
+	_bounds_cache[it["id"]] = {"type": t.id, "params": it["params"].duplicate(true), "bounds": bounds}
+	return bounds
+
+
+## Whether `box` sinks into one of `taken` by more than Overlap's SLACK.
+static func _meets(taken: Array[AABB], box: AABB) -> bool:
+	var inner := box.grow(-Overlap.SLACK)
+	for b in taken:
+		if inner.intersects(b):
+			return true
+	return false
+
+
+## The spot nearest `at` along u on `surface` where a panel of `size` goes
+## in and meets none of `taken`, trying steps of its width and a gap either
+## way (as RoomPieces.copy_placement does), or {}.
+static func _free_spot(ctx: Dictionary, surface: String, at: Vector2, size: String, taken: Array[AABB]) -> Dictionary:
+	var first := _spot(ctx, surface, at, size, false)
+	var u0: float = first["u"]
+	var across := AcousticPanel.panel_size(first).x
+	var extent := RoomGeometry.surface_size(ctx["env"], surface).x
+	var step := across + RoomPieces.COPY_GAP
+	var k := 0
+	while true:
+		var on_surface := false
+		for u in ([u0] if k == 0 else [u0 + k * step, u0 - k * step]):
+			if k > 0 and (u - across * 0.5 < -1e-9 or u + across * 0.5 > extent + 1e-9):
+				continue
+			on_surface = true
+			var spot := first if k == 0 else _spot(ctx, surface, Vector2(u, first["v"]), size, false)
+			var piece := _piece(ctx["env"], spot)
+			if not _meets(taken, piece["box"]) and not _blocked(ctx, piece):
+				return spot
+		if not on_surface:
+			return {}
+		k += 1
+	return {}
 
 
 ## The groups of first bounce points on `surface`, as boxes in (u, v).
 ## Worked in the surface's frame, where the plane is z = 0 and a point's x
-## and y are its u and v.
+## and y are its u and v. There RoomAcoustics.bounce_point comes down to a
+## few sums, written out as it runs for every source, listener and surface.
 static func _groups(env: Dictionary, surface: String, model: Dictionary) -> Array[Rect2]:
 	var to_surface := RoomGeometry.surface_frame(env, surface).affine_inverse()
 	var extent := RoomGeometry.surface_size(env, surface)
@@ -332,14 +402,15 @@ static func _groups(env: Dictionary, surface: String, model: Dictionary) -> Arra
 	for listener in model["listeners"]:
 		listeners.append(to_surface * (listener["pos"] as Vector3))
 	var points: Array[Vector2] = []
-	for source in sources:
-		for listener in listeners:
-			var hit: Variant = RoomAcoustics.bounce_point(source, listener, Vector3.ZERO, Vector3.BACK)
-			if hit == null:
+	for s in sources:
+		for l in listeners:
+			if s.z < 0.0 or l.z < 0.0 or is_zero_approx(s.z + l.z):
 				continue
-			var uv: Vector3 = hit
-			if uv.x >= 0.0 and uv.y >= 0.0 and uv.x <= extent.x and uv.y <= extent.y:
-				points.append(Vector2(uv.x, uv.y))
+			var t := s.z / (s.z + l.z)
+			var u := s.x + (l.x - s.x) * t
+			var v := s.y + (l.y - s.y) * t
+			if u >= 0.0 and v >= 0.0 and u <= extent.x and v <= extent.y:
+				points.append(Vector2(u, v))
 	points.sort()
 	var boxes: Array[Rect2] = []
 	for p in points:
@@ -370,6 +441,7 @@ static func _panel_for(need: Vector2) -> Array:
 ## A spot: a panel of `size` centred as near `at` as it fits on `surface`,
 ## and how much it cuts the middle-band ringing (s): the panel's area of the
 ## surface's pair takes the panel's absorption instead of the material's.
+## The cut depends on the surface and the size only, so each is worked once.
 static func _spot(ctx: Dictionary, surface: String, at: Vector2, size: String, turned: bool) -> Dictionary:
 	var env: Dictionary = ctx["env"]
 	var spot := {"surface": surface, "u": 0.0, "v": 0.0, "size": size, "turned": turned, "cut": 0.0}
@@ -377,16 +449,19 @@ static func _spot(ctx: Dictionary, surface: String, at: Vector2, size: String, t
 	var uv := RoomRules.clamp_panel(env, surface, dims, at)
 	spot["u"] = uv.x
 	spot["v"] = uv.y
-	var bare := AcousticMaterials.alpha(env["room"]["materials"][surface])
-	var panel: Array = AcousticMaterials.PANEL[PANEL_THICKNESS]
-	var area := dims.x * dims.y
-	var pair: int = PAIR_OF[surface]
-	var with_panel := 0.0
-	for band in [2, 3]:
-		var pairs: Array = ctx["bands"][band].duplicate()
-		pairs[pair] = {"area": pairs[pair]["area"], "absorption": float(pairs[pair]["absorption"]) + area * (panel[band] - bare[band])}
-		with_panel += RoomAcoustics.arau_puchades(ctx["model"]["volume"], pairs, AcousticMaterials.air_m(band))
-	spot["cut"] = float(ctx["mid_raw"]) - with_panel * 0.5
+	var cuts: Dictionary = ctx["cuts"]
+	var key := surface + "|" + size
+	if not cuts.has(key):
+		var bare := AcousticMaterials.alpha(env["room"]["materials"][surface])
+		var panel: Array = AcousticMaterials.PANEL[PANEL_THICKNESS]
+		var pair: int = PAIR_OF[surface]
+		var with_panel := 0.0
+		for band in [2, 3]:
+			var pairs: Array = ctx["bands"][band].duplicate()
+			pairs[pair] = {"area": pairs[pair]["area"], "absorption": float(pairs[pair]["absorption"]) + dims.x * dims.y * (panel[band] - bare[band])}
+			with_panel += RoomAcoustics.arau_puchades(ctx["model"]["volume"], pairs, AcousticMaterials.air_m(band))
+		cuts[key] = float(ctx["mid_raw"]) - with_panel * 0.5
+	spot["cut"] = cuts[key]
 	return spot
 
 
@@ -434,22 +509,27 @@ static func _panel_text(env: Dictionary, spot: Dictionary, units: String, stage:
 
 ## A panel at the drummer's ear height that stops `echo`: on the first wall
 ## of a flutter at the point nearest the drummer, on the ceiling above them,
-## or for a slap-back, a big one on the front wall at x = 0.
-static func _echo_tip(ctx: Dictionary, echo: Dictionary, drummer: Vector3) -> Dictionary:
+## or for a slap-back, a big one on the front wall at x = 0. When that place
+## is taken it slides along the surface to the nearest free one, and joins
+## `taken`; with none free there is no tip ({}).
+static func _echo_tip(ctx: Dictionary, echo: Dictionary, drummer: Vector3, taken: Array[AABB]) -> Dictionary:
 	var env: Dictionary = ctx["env"]
 	var surfaces: PackedStringArray = echo["surfaces"]
 	var spot: Dictionary
 	var text: String
 	if echo["kind"] == "slap":
-		spot = _spot(ctx, "front", RoomGeometry.surface_uv(env, "front", Vector3(0.0, drummer.y, 0.0)), BIG_PANEL, false)
+		spot = _free_spot(ctx, "front", RoomGeometry.surface_uv(env, "front", Vector3(0.0, drummer.y, 0.0)), BIG_PANEL, taken)
 		text = "Slap-back from the front wall: panels at ear height on it stop the echo"
 	elif surfaces[0] == "floor":
-		spot = _spot(ctx, "ceiling", RoomGeometry.surface_uv(env, "ceiling", drummer), ECHO_PANEL, false)
+		spot = _free_spot(ctx, "ceiling", RoomGeometry.surface_uv(env, "ceiling", drummer), ECHO_PANEL, taken)
 		text = "Flutter echo between the floor and the ceiling: a panel on the ceiling above you stops it"
 	else:
 		var wall := surfaces[0]
-		spot = _spot(ctx, wall, Vector2(RoomGeometry.surface_uv(env, wall, drummer).x, drummer.y), ECHO_PANEL, false)
+		spot = _free_spot(ctx, wall, Vector2(RoomGeometry.surface_uv(env, wall, drummer).x, drummer.y), ECHO_PANEL, taken)
 		text = "Flutter echo between the %s and %s walls: a panel at ear height on the %s wall stops it" % [wall, surfaces[1], wall]
+	if spot.is_empty():
+		return {}
+	taken.append(_piece(env, spot)["box"])
 	return {"kind": "echo", "text": text, "spot": spot, "add": _panel_spec(spot)}
 
 

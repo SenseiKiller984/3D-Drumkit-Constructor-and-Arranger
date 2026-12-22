@@ -29,6 +29,10 @@ const FRONT_ROW := 1.0
 const BACK_ROW := 0.5
 ## Seat height (m) of a drummer with no throne in the kit.
 const SEAT := 0.56
+const POINTS_CACHE_MAX := 2048
+
+## Each piece's strike points by item id: {"type", "params", "points"}.
+static var _points_cache := {}
 
 
 static func build(doc: Dictionary, world: Dictionary) -> Dictionary:
@@ -204,9 +208,23 @@ static func _sources(doc: Dictionary, world: Dictionary) -> PackedVector3Array:
 		if t == null or not xforms.has(it["id"]):
 			continue
 		var xf: Transform3D = xforms[it["id"]]
-		for sp in t.strike_points(it["params"]):
-			out.append(xf * (sp["pos"] as Vector3))
+		out.append_array(xf * _strike_points(t, it))
 	return out
+
+
+## The item's strike points in its own space, kept by its id while its type
+## and params stay the same: the room is worked out again on every edit.
+static func _strike_points(t: PartType, it: Dictionary) -> PackedVector3Array:
+	var kept: Dictionary = _points_cache.get(it["id"], {})
+	if not kept.is_empty() and kept["type"] == t.id and kept["params"] == it["params"]:
+		return kept["points"]
+	var points := PackedVector3Array()
+	for sp in t.strike_points(it["params"]):
+		points.append(sp["pos"])
+	if _points_cache.size() >= POINTS_CACHE_MAX:
+		_points_cache.clear()
+	_points_cache[it["id"]] = {"type": t.id, "params": it["params"].duplicate(true), "points": points}
+	return points
 
 
 ## Where the sound is measured from: the snare's first strike point, else the

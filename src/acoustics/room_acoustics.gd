@@ -20,16 +20,27 @@ static func modes(size: Vector3, f_max: float) -> Array[Dictionary]:
 	for kind in ["axial", "tangential", "oblique"]:
 		if out.size() >= MODE_LIMIT:
 			break
-		var found: Array[Dictionary] = []
+		var ns: Array[Vector3i] = []
+		var fs: Array[float] = []
 		match kind:
 			"axial":
-				_axial(size, f_max, found)
+				_axial(size, f_max, ns, fs)
 			"tangential":
-				_tangential(size, f_max, found)
+				_tangential(size, f_max, ns, fs)
 			"oblique":
-				_oblique(size, f_max, found)
-		found.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["freq"] < b["freq"])
-		out.append_array(found.slice(0, MODE_LIMIT - out.size()))
+				_oblique(size, f_max, ns, fs)
+		# Sorted by frequency; only the modes kept become dictionaries.
+		var freqs := PackedFloat64Array(fs)
+		freqs.sort()
+		var keep := mini(freqs.size(), MODE_LIMIT - out.size())
+		if keep == 0:
+			continue
+		var by_freq := {}
+		for i in ns.size():
+			if fs[i] <= freqs[keep - 1]:
+				by_freq.get_or_add(fs[i], []).append(ns[i])
+		for i in keep:
+			out.append({"freq": freqs[i], "kind": kind, "n": by_freq[freqs[i]].pop_front()})
 	return out
 
 
@@ -109,38 +120,67 @@ static func critical_distance(room_constant: float) -> float:
 	return sqrt(room_constant / (16.0 * PI))
 
 
-static func _axial(size: Vector3, f_max: float, out: Array[Dictionary]) -> void:
+## The modes of each kind up to f_max: their numbers into `ns` and their
+## frequencies into `fs`.
+static func _axial(size: Vector3, f_max: float, ns: Array[Vector3i], fs: Array[float]) -> void:
 	for axis in 3:
 		var n := Vector3i.ZERO
 		n[axis] = 1
-		while _freq(size, n) <= f_max:
-			out.append({"freq": _freq(size, n), "kind": "axial", "n": n})
+		var f := _freq(size, n)
+		while f <= f_max:
+			ns.append(n)
+			fs.append(f)
 			n[axis] += 1
+			f = _freq(size, n)
 
 
-static func _tangential(size: Vector3, f_max: float, out: Array[Dictionary]) -> void:
+## Tangential and oblique modes work _freq out inline, term by term in the
+## same order, as there can be thousands of them.
+static func _tangential(size: Vector3, f_max: float, ns: Array[Vector3i], fs: Array[float]) -> void:
 	for axes in [[0, 1], [0, 2], [1, 2]]:
+		var a: int = axes[0]
+		var b: int = axes[1]
 		var n := Vector3i.ZERO
-		n[axes[0]] = 1
-		n[axes[1]] = 1
-		while _freq(size, n) <= f_max:
-			while _freq(size, n) <= f_max:
-				out.append({"freq": _freq(size, n), "kind": "tangential", "n": n})
-				n[axes[1]] += 1
-			n[axes[1]] = 1
-			n[axes[0]] += 1
+		n[a] = 1
+		while true:
+			var qa := float(n[a]) / size[a]
+			n[b] = 1
+			var qb := float(n[b]) / size[b]
+			var f := C * 0.5 * sqrt(qa * qa + qb * qb)
+			if f > f_max:
+				break
+			while f <= f_max:
+				ns.append(n)
+				fs.append(f)
+				n[b] += 1
+				qb = float(n[b]) / size[b]
+				f = C * 0.5 * sqrt(qa * qa + qb * qb)
+			n[a] += 1
 
 
-static func _oblique(size: Vector3, f_max: float, out: Array[Dictionary]) -> void:
+static func _oblique(size: Vector3, f_max: float, ns: Array[Vector3i], fs: Array[float]) -> void:
 	var x := 1
-	while _freq(size, Vector3i(x, 1, 1)) <= f_max:
+	while true:
+		var qx := float(x) / size.x
 		var y := 1
-		while _freq(size, Vector3i(x, y, 1)) <= f_max:
+		var qy := 1.0 / size.y
+		var qz := 1.0 / size.z
+		var row := C * 0.5 * sqrt(qx * qx + qy * qy + qz * qz)
+		if row > f_max:
+			break
+		while row <= f_max:
 			var z := 1
-			while _freq(size, Vector3i(x, y, z)) <= f_max:
-				out.append({"freq": _freq(size, Vector3i(x, y, z)), "kind": "oblique", "n": Vector3i(x, y, z)})
+			var f := row
+			while f <= f_max:
+				ns.append(Vector3i(x, y, z))
+				fs.append(f)
 				z += 1
+				qz = float(z) / size.z
+				f = C * 0.5 * sqrt(qx * qx + qy * qy + qz * qz)
 			y += 1
+			qy = float(y) / size.y
+			qz = 1.0 / size.z
+			row = C * 0.5 * sqrt(qx * qx + qy * qy + qz * qz)
 		x += 1
 
 
