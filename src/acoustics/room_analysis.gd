@@ -1,0 +1,480 @@
+class_name RoomAnalysis
+## What the Room tab shows, worked out from the RoomModel: how long the room
+## rings, the notes it booms on, how loud the kit is where it's heard, the
+## mics verdict, where panels would stop the first bounces, and the tips.
+
+const NO_KIT := "Add pieces to the kit to see these"
+const ESTIMATES := "Estimates from standard room formulas, not a measurement. Dampeners change how the room sounds, not how much sound gets out."
+const DAMPED := "The room is already well damped."
+## The kit's level at 1 m for each "how hard you play" choice, dB(A).
+const PLAYING_DB := {"soft": 90.0, "medium": 100.0, "loud": 110.0}
+## At the ears, wear hearing protection from here, dB(A).
+const PROTECTION_DB := 85
+## The back row hears a live band at about this, dB(A).
+const LIVE_DB := 95
+## A surface takes a panel only when its material's mid α is under this.
+const HARD_PANEL := 0.3
+## Facing surfaces echo when both have an effective mid α under this.
+const HARD_ECHO := 0.2
+## Metres apart facing surfaces must be to flutter, and the front wall from
+## the kit to slap back.
+const FLUTTER_MIN := 2.0
+const SLAP_MIN := 10.0
+const MAX_PANEL_TIPS := 8
+## Booms in this range (Hz) are where kicks and floor toms sound.
+const MARKED := Vector2(40, 120)
+
+## Surfaces panel spots go on.
+const SPOT_SURFACES := ["front", "back", "left", "right", "ceiling"]
+## Largest group of bounce points one panel covers (m each way), and the
+## margin it covers round them.
+const SPOT_GROUP := 1.2
+const SPOT_MARGIN := 0.1
+## Thickness of the panels the tips suggest, the size of a panel against a
+## flutter echo, and the biggest size, which also goes against a slap-back.
+const PANEL_THICKNESS := "10"
+const ECHO_PANEL := "60x120"
+const BIG_PANEL := "120x120"
+## The pair (RoomModel.PAIRS) each surface is in.
+const PAIR_OF := {"left": 0, "right": 0, "floor": 1, "ceiling": 1, "front": 2, "back": 2}
+## The facing surfaces that can flutter.
+const FACING := [["left", "right"], ["front", "back"], ["floor", "ceiling"]]
+## What each wall's u runs from and to, as the drummer names the corners.
+const WALL_ENDS := {"left": ["back", "front"], "right": ["front", "back"], "front": ["left", "right"], "back": ["right", "left"]}
+## The most booms a trap tip names.
+const TRAP_BOOMS := 3
+
+
+## The middle-band ringing (s) that suits drums, as (shortest, longest), in a
+## practice room (`mode` "floor") or a hall ("stage") of `volume` m³.
+static func target(mode: String, volume: float) -> Vector2:
+	if mode != "stage":
+		return Vector2(0.3, 0.5)
+	if volume < 1000.0:
+		return Vector2(0.0, 0.8)
+	if volume <= 5000.0:
+		return Vector2(0.0, 1.0)
+	return Vector2(0.0, 1.2)
+
+
+static func practice_verdict(ear_db: int) -> Dictionary:
+	return {
+		"title": "No mics needed: the kit is about %d dB at your ears" % ear_db,
+		"lines": ["Wear hearing protection"] if ear_db >= PROTECTION_DB else [],
+	}
+
+
+## The back row's level (dB), its distance and the room's critical distance
+## (m), and the middle-band ringing (s).
+static func stage_verdict(back_db: int, distance: float, rc: float, mid_rt: float) -> String:
+	if back_db < LIVE_DB:
+		return "Mics needed"
+	if distance > 3.0 * rc and mid_rt > 1.2:
+		return "Mics needed for clarity"
+	return "Loud enough on its own"
+
+
+## Everything the Room tab shows. {"enabled": false} with the walls off.
+static func compute(doc: Dictionary, world: Dictionary) -> Dictionary:
+	var env: Dictionary = doc["environment"]
+	if not RoomGeometry.enabled(env):
+		return {"enabled": false}
+	var room: Dictionary = env["room"]
+	var stage: bool = env["mode"] == "stage"
+	var units: String = doc.get("units", "in")
+	var model := RoomModel.build(doc, world)
+	var volume: float = model["volume"]
+	var has_kit: bool = model["has_kit"]
+	# Each band's pairs as the formula takes them: {"area", "absorption": m²}.
+	var bands := []
+	var rt := PackedFloat64Array()
+	for band in AcousticMaterials.BANDS.size():
+		var pairs := []
+		for p in model["pairs"]:
+			pairs.append({"area": p["area"], "absorption": p["absorption"][band]})
+		bands.append(pairs)
+		rt.append(RoomAcoustics.arau_puchades(volume, pairs, AcousticMaterials.air_m(band)))
+	var mid_raw := (rt[2] + rt[3]) * 0.5
+	var ringing := {"low": _tenth((rt[0] + rt[1]) * 0.5), "mid": _tenth(mid_raw), "high": _tenth((rt[4] + rt[5]) * 0.5), "mid_raw": mid_raw}
+	var aim := target(env["mode"], volume)
+	var too_long := mid_raw > aim.y
+	var boomy: bool = ringing["low"] > 1.5 * ringing["mid"]
+	var ctx := {"doc": doc, "env": env, "model": model, "bands": bands, "mid_raw": mid_raw}
+
+	var modes := RoomAcoustics.modes(model["size"], RoomAcoustics.schroeder(mid_raw, volume))
+	var booms := []
+	var every := PackedFloat64Array()
+	var axial := PackedFloat64Array()
+	var marked := {}
+	for m in modes:
+		every.append(m["freq"])
+		if m["kind"] != "axial":
+			continue
+		axial.append(m["freq"])
+		var hz := roundi(m["freq"])
+		var is_marked := hz >= MARKED.x and hz <= MARKED.y
+		booms.append({"freq": hz, "axis": RoomAcoustics.axis_name(m["n"]), "marked": is_marked})
+		if is_marked:
+			marked[m["freq"]] = true
+	var clusters := RoomAcoustics.clusters(every)
+	var marked_in_cluster := clusters.any(func(c: Array) -> bool: return marked.has(c[0]) or marked.has(c[1]))
+
+	var echoes := _echoes(env, model)
+	var levels := []
+	var verdict := {}
+	var spots := []
+	var tips := []
+	var damped := false
+	if has_kit:
+		var origin: Vector3 = model["origin"]
+		var rc := _mid_room_constant(model)
+		var playing: String = room.get("playing", "medium")
+		var at_1m: float = PLAYING_DB.get(playing, PLAYING_DB["medium"])
+		for l in model["listeners"]:
+			var d := (l["pos"] as Vector3).distance_to(origin)
+			levels.append({"name": l["name"], "db": roundi(RoomAcoustics.level_at(at_1m, d, rc)), "distance": d})
+		if stage:
+			var back: Dictionary = levels[-1]
+			verdict = {
+				"title": stage_verdict(back["db"], back["distance"], RoomAcoustics.critical_distance(rc), ringing["mid"]),
+				"lines": ["Back row: %d dB at %s, playing %s." % [back["db"], Units.format_length(back["distance"], units), playing.to_lower()]],
+			}
+		else:
+			var loudest: int = levels[0]["db"]
+			for l in levels:
+				loudest = maxi(loudest, l["db"])
+			verdict = practice_verdict(loudest)
+		spots = _spots(ctx, world)
+		var echoing := {}
+		for e in echoes:
+			for surface in e["surfaces"]:
+				echoing[surface] = true
+		for spot in spots:
+			if tips.size() >= MAX_PANEL_TIPS:
+				break
+			if too_long or echoing.has(spot["surface"]):
+				tips.append({"kind": "panel", "text": _panel_text(env, spot, units, stage), "spot": spot, "add": _panel_spec(spot)})
+		damped = (too_long or not echoes.is_empty()) and tips.is_empty()
+		var ears := RoomModel.ears(doc, world)
+		for e in echoes:
+			tips.append(_echo_tip(ctx, e, (ears[0] + ears[1]) * 0.5))
+	if boomy or marked_in_cluster:
+		tips.append_array(_trap_tips(doc, booms))
+	if damped:
+		tips.append({"kind": "damped", "text": DAMPED, "spot": {}, "add": {}})
+
+	return {
+		"enabled": true,
+		"rt": rt,
+		"ringing": ringing,
+		"target": aim,
+		"too_long": too_long,
+		"boomy": boomy,
+		"booms": booms,
+		"clusters": _whole_hz(clusters),
+		"gaps": _whole_hz(RoomAcoustics.gaps(axial)),
+		"echoes": echoes,
+		"has_kit": has_kit,
+		"levels": levels,
+		"verdict": verdict,
+		"spots": spots,
+		"tips": tips,
+	}
+
+
+static func _tenth(x: float) -> float:
+	return snappedf(x, 0.1)
+
+
+static func _mid_room_constant(model: Dictionary) -> float:
+	var absorption := 0.0
+	for p in model["pairs"]:
+		absorption += (p["absorption"][2] + p["absorption"][3]) * 0.5
+	return RoomAcoustics.room_constant(absorption, model["area"])
+
+
+static func _whole_hz(pairs: Array) -> Array:
+	return pairs.map(func(p: Array) -> Array: return [roundi(p[0]), roundi(p[1])])
+
+
+## Facing hard surfaces far enough apart to flutter, and on a stage a hard
+## front wall far enough from the kit to slap back.
+static func _echoes(env: Dictionary, model: Dictionary) -> Array:
+	var size: Vector3 = model["size"]
+	var apart := {"left": size.x, "front": size.z, "floor": size.y}
+	var out := []
+	for pair in FACING:
+		if _hard(model, pair[0]) and _hard(model, pair[1]) and apart[pair[0]] > FLUTTER_MIN:
+			out.append({"kind": "flutter", "surfaces": PackedStringArray(pair)})
+	if env["mode"] == "stage" and model["has_kit"] and _hard(model, "front"):
+		var front_z := RoomGeometry.bounds(env).position.z
+		if (model["origin"] as Vector3).z - front_z > SLAP_MIN:
+			out.append({"kind": "slap", "surfaces": PackedStringArray(["front"])})
+	return out
+
+
+## Whether a surface's effective mid α, with what covers it, is under HARD_ECHO.
+static func _hard(model: Dictionary, surface: String) -> bool:
+	var s: Dictionary = model["surfaces"][surface]
+	return (s["absorption"][2] + s["absorption"][3]) * 0.5 / float(s["area"]) < HARD_ECHO
+
+
+## Panel spots, the one that cuts the ringing most first. Bounce points from
+## every source to every listener on each hard wall and the ceiling are
+## grouped (SPOT_GROUP each way), each group gets the smallest panel that
+## covers it, and spots an existing panel mostly covers, or whose panel would
+## go into a piece or out of the room, are dropped.
+static func _spots(ctx: Dictionary, world: Dictionary) -> Array:
+	var doc: Dictionary = ctx["doc"]
+	var env: Dictionary = ctx["env"]
+	var model: Dictionary = ctx["model"]
+	var panels := {}
+	for it in doc["items"]:
+		var p: Dictionary = it["placement"]
+		if p["kind"] == "surface":
+			var s := AcousticPanel.panel_size(it["params"])
+			panels.get_or_add(p["surface"], []).append(Rect2(Vector2(p["u"], p["v"]) - s * 0.5, s))
+	var found := []
+	for surface in SPOT_SURFACES:
+		if float(model["surfaces"][surface]["mid"]) >= HARD_PANEL:
+			continue
+		for box in _groups(env, surface, model):
+			var panel := _panel_for(box.size + Vector2.ONE * SPOT_MARGIN * 2.0)
+			var spot := _spot(ctx, surface, box.get_center(), panel[0], panel[1])
+			if not _covered(panels.get(surface, []), spot):
+				found.append(spot)
+	if found.is_empty():
+		return found
+	# The spots as pieces.
+	var items := []
+	var xforms: Dictionary = world["xforms"].duplicate()
+	# Each spot's panel as a box, and the box round each surface's spots.
+	var boxes: Array[AABB] = []
+	var on_surface := {}
+	for i in found.size():
+		var surface: String = found[i]["surface"]
+		var it := {"id": "~spot%d" % i, "type": _panel_type(surface), "params": _panel_params(found[i]),
+			"placement": KitDoc.surface_placement(surface, found[i]["u"], found[i]["v"])}
+		var xf := RoomPieces.xform(env, it)
+		var dims := AcousticPanel.panel_size(it["params"])
+		var box := xf * AABB(Vector3(-dims.x * 0.5, -dims.y * 0.5, 0.0), Vector3(dims.x, dims.y, AcousticPanel.thickness_m(it["params"])))
+		items.append(it)
+		xforms[it["id"]] = xf
+		boxes.append(box)
+		var group: Dictionary = on_surface.get_or_add(surface, {"box": box, "spots": []})
+		group["box"] = (group["box"] as AABB).merge(box)
+		group["spots"].append(i)
+	# Only the pairs of a spot with a piece count, and a piece whose bounding
+	# sphere misses every spot's panel can't make one, so the overlap check
+	# takes the spots near a piece and the pieces near a spot.
+	var near := {}
+	var pieces := []
+	for it in doc["items"]:
+		var t := PartRegistry.get_type(it["type"])
+		if t == null or t.background or not xforms.has(it["id"]):
+			continue
+		var sphere := ModelShapes.bounds_of(t, it["params"])
+		if sphere.is_empty():
+			continue
+		var c: Vector3 = (xforms[it["id"]] as Transform3D) * (sphere["center"] as Vector3)
+		var r: float = sphere["radius"]
+		var touched := false
+		for group in on_surface.values():
+			if not _touches(group["box"], c, r):
+				continue
+			for i in group["spots"]:
+				if _touches(boxes[i], c, r):
+					near[items[i]["id"]] = true
+					touched = true
+		if touched:
+			pieces.append(it)
+	var with_spots := {"environment": env, "items": items}
+	var spot_world := {"xforms": xforms, "orphans": world.get("orphans", PackedStringArray())}
+	var into_piece := {}
+	if not near.is_empty():
+		var check := {"environment": env, "items": items.filter(func(it: Dictionary) -> bool: return near.has(it["id"])) + pieces}
+		for pair in Overlap.pairs(check, spot_world, near):
+			var a: String = pair[0]["id"]
+			var b: String = pair[1]["id"]
+			if near.has(a) != near.has(b):
+				into_piece[a if near.has(a) else b] = true
+	# RoomFit stops a room piece going out of the room or into the stage or
+	# the riser. A panel inside the room and above both can't do either.
+	var room := RoomGeometry.bounds(env).grow(RoomFit.SLACK)
+	var top := float(env["stage"]["height"]) if env["mode"] == "stage" else 0.0
+	if env["riser"]["enabled"]:
+		top = maxf(top, KitWorld.riser_base(env) + float(env["riser"]["height"]))
+	var kept: Array[int] = []
+	for i in found.size():
+		var id: String = items[i]["id"]
+		if into_piece.has(id):
+			continue
+		if (room.encloses(boxes[i]) and boxes[i].position.y >= top) or RoomFit.blocked_by(with_spots, spot_world, id) == "":
+			kept.append(i)
+	# Equal cuts keep the order the surfaces were looked at.
+	kept.sort_custom(func(a: int, b: int) -> bool: return found[a]["cut"] > found[b]["cut"] or (found[a]["cut"] == found[b]["cut"] and a < b))
+	return kept.map(func(i: int) -> Dictionary: return found[i])
+
+
+## Whether the sphere round `c` of radius `r` reaches into `box`.
+static func _touches(box: AABB, c: Vector3, r: float) -> bool:
+	return c.clamp(box.position, box.end).distance_to(c) <= r
+
+
+## The groups of first bounce points on `surface`, as boxes in (u, v).
+## Worked in the surface's frame, where the plane is z = 0 and a point's x
+## and y are its u and v.
+static func _groups(env: Dictionary, surface: String, model: Dictionary) -> Array[Rect2]:
+	var to_surface := RoomGeometry.surface_frame(env, surface).affine_inverse()
+	var extent := RoomGeometry.surface_size(env, surface)
+	var sources := to_surface * (model["sources"] as PackedVector3Array)
+	var listeners := PackedVector3Array()
+	for listener in model["listeners"]:
+		listeners.append(to_surface * (listener["pos"] as Vector3))
+	var points: Array[Vector2] = []
+	for source in sources:
+		for listener in listeners:
+			var hit: Variant = RoomAcoustics.bounce_point(source, listener, Vector3.ZERO, Vector3.BACK)
+			if hit == null:
+				continue
+			var uv: Vector3 = hit
+			if uv.x >= 0.0 and uv.y >= 0.0 and uv.x <= extent.x and uv.y <= extent.y:
+				points.append(Vector2(uv.x, uv.y))
+	points.sort()
+	var boxes: Array[Rect2] = []
+	for p in points:
+		var joined := false
+		for i in boxes.size():
+			var grown := boxes[i].expand(p)
+			if grown.size.x <= SPOT_GROUP + 1e-9 and grown.size.y <= SPOT_GROUP + 1e-9:
+				boxes[i] = grown
+				joined = true
+				break
+		if not joined:
+			boxes.append(Rect2(p, Vector2.ZERO))
+	return boxes
+
+
+## [size, turned] of the smallest panel (AcousticPanel.SIZES) covering
+## `need` (across, up), or the biggest.
+static func _panel_for(need: Vector2) -> Array:
+	for id in AcousticPanel.SIZES:
+		var s: Vector2 = AcousticPanel.SIZES[id] / 100.0
+		if need.x <= s.x + 1e-9 and need.y <= s.y + 1e-9:
+			return [id, false]
+		if need.x <= s.y + 1e-9 and need.y <= s.x + 1e-9:
+			return [id, true]
+	return [BIG_PANEL, false]
+
+
+## A spot: a panel of `size` centred as near `at` as it fits on `surface`,
+## and how much it cuts the middle-band ringing (s): the panel's area of the
+## surface's pair takes the panel's absorption instead of the material's.
+static func _spot(ctx: Dictionary, surface: String, at: Vector2, size: String, turned: bool) -> Dictionary:
+	var env: Dictionary = ctx["env"]
+	var spot := {"surface": surface, "u": 0.0, "v": 0.0, "size": size, "turned": turned, "cut": 0.0}
+	var dims := AcousticPanel.panel_size(spot)
+	var uv := RoomRules.clamp_panel(env, surface, dims, at)
+	spot["u"] = uv.x
+	spot["v"] = uv.y
+	var bare := AcousticMaterials.alpha(env["room"]["materials"][surface])
+	var panel: Array = AcousticMaterials.PANEL[PANEL_THICKNESS]
+	var area := dims.x * dims.y
+	var pair: int = PAIR_OF[surface]
+	var with_panel := 0.0
+	for band in [2, 3]:
+		var pairs: Array = ctx["bands"][band].duplicate()
+		pairs[pair] = {"area": pairs[pair]["area"], "absorption": float(pairs[pair]["absorption"]) + area * (panel[band] - bare[band])}
+		with_panel += RoomAcoustics.arau_puchades(ctx["model"]["volume"], pairs, AcousticMaterials.air_m(band))
+	spot["cut"] = float(ctx["mid_raw"]) - with_panel * 0.5
+	return spot
+
+
+## Whether one of `panels` (rectangles on the spot's surface) covers half
+## the spot's panel or more.
+static func _covered(panels: Array, spot: Dictionary) -> bool:
+	var dims := AcousticPanel.panel_size(spot)
+	var rect := Rect2(Vector2(spot["u"], spot["v"]) - dims * 0.5, dims)
+	for other in panels:
+		if rect.intersection(other).get_area() >= rect.get_area() * 0.5 - 1e-9:
+			return true
+	return false
+
+
+static func _panel_type(surface: String) -> String:
+	return "ceiling_panel" if surface == "ceiling" else "wall_panel"
+
+
+static func _panel_params(spot: Dictionary) -> Dictionary:
+	return {"size": spot["size"], "turned": spot["turned"], "thickness": PANEL_THICKNESS}
+
+
+## The try_add spec that hangs the spot's panel.
+static func _panel_spec(spot: Dictionary) -> Dictionary:
+	return {"type": _panel_type(spot["surface"]), "params": _panel_params(spot),
+		"placement": KitDoc.surface_placement(spot["surface"], spot["u"], spot["v"])}
+
+
+## "Panel on the left wall, 1.2 m from the back corner: ..." or "Ceiling
+## panel 1.5 m from the back wall: ...", measured from the nearer end.
+static func _panel_text(env: Dictionary, spot: Dictionary, units: String, stage: bool) -> String:
+	var to := "the audience" if stage else "your ears"
+	var surface: String = spot["surface"]
+	var extent := RoomGeometry.surface_size(env, surface)
+	if surface == "ceiling":
+		var from_back := extent.y - float(spot["v"])
+		var back := from_back <= float(spot["v"])
+		return "Ceiling panel %s from the %s wall: stops the first bounce to %s" % [
+			Units.format_length(from_back if back else float(spot["v"]), units), "back" if back else "front", to]
+	var u := float(spot["u"])
+	var first := u <= extent.x - u
+	return "Panel on the %s wall, %s from the %s corner: stops the first bounce to %s" % [
+		surface, Units.format_length(u if first else extent.x - u, units), WALL_ENDS[surface][0 if first else 1], to]
+
+
+## A panel at the drummer's ear height that stops `echo`: on the first wall
+## of a flutter at the point nearest the drummer, on the ceiling above them,
+## or for a slap-back, a big one on the front wall at x = 0.
+static func _echo_tip(ctx: Dictionary, echo: Dictionary, drummer: Vector3) -> Dictionary:
+	var env: Dictionary = ctx["env"]
+	var surfaces: PackedStringArray = echo["surfaces"]
+	var spot: Dictionary
+	var text: String
+	if echo["kind"] == "slap":
+		spot = _spot(ctx, "front", RoomGeometry.surface_uv(env, "front", Vector3(0.0, drummer.y, 0.0)), BIG_PANEL, false)
+		text = "Slap-back from the front wall: panels at ear height on it stop the echo"
+	elif surfaces[0] == "floor":
+		spot = _spot(ctx, "ceiling", RoomGeometry.surface_uv(env, "ceiling", drummer), ECHO_PANEL, false)
+		text = "Flutter echo between the floor and the ceiling: a panel on the ceiling above you stops it"
+	else:
+		var wall := surfaces[0]
+		spot = _spot(ctx, wall, Vector2(RoomGeometry.surface_uv(env, wall, drummer).x, drummer.y), ECHO_PANEL, false)
+		text = "Flutter echo between the %s and %s walls: a panel at ear height on the %s wall stops it" % [wall, surfaces[1], wall]
+	return {"kind": "echo", "text": text, "spot": spot, "add": _panel_spec(spot)}
+
+
+## A trap for each corner with no room piece in it, back corners first,
+## naming the lowest marked booms.
+static func _trap_tips(doc: Dictionary, booms: Array) -> Array:
+	var named := PackedStringArray()
+	for b in booms:
+		if b["marked"] and named.size() < TRAP_BOOMS and not named.has(str(b["freq"])):
+			named.append(str(b["freq"]))
+	var tames := "the booms at %s Hz" % _and(named) if not named.is_empty() else "the low ringing"
+	var taken := {}
+	for it in doc["items"]:
+		if it["placement"]["kind"] == "corner":
+			taken[it["placement"]["corner"]] = true
+	var out := []
+	for corner in RoomGeometry.CORNERS:
+		if not taken.has(corner):
+			out.append({"kind": "trap", "text": "Bass trap in the %s corner: tames %s" % [corner.replace("_", " "), tames],
+				"spot": {"corner": corner}, "add": {"type": "bass_trap", "params": {}, "placement": KitDoc.corner_placement(corner)}})
+	return out
+
+
+## "43", "43 and 86", "43, 57 and 86".
+static func _and(words: PackedStringArray) -> String:
+	if words.size() <= 1:
+		return "".join(words)
+	return ", ".join(words.slice(0, words.size() - 1)) + " and " + words[words.size() - 1]
