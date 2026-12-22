@@ -37,7 +37,8 @@ static func build(diameter_in: float, depth_in: float, opts: Dictionary) -> Node
 	var sides: Array[float] = [1.0]
 	if not single:
 		sides.append(-1.0)
-	_shell(root, r, h, wall, shell_mat, custom)
+	if opts.get("shell", true):
+		_shell(root, r, h, wall, shell_mat, custom)
 	for side in sides:
 		var kind: String = opts.get("top_head" if side > 0 else "bottom_head", "coated")
 		if kind != "none":
@@ -93,6 +94,8 @@ static func _head(root: Node3D, r: float, y: float, side: float, kind: String) -
 
 
 static func _hoop(root: Node3D, r: float, y: float, side: float, kind: String, hw: Material, shell_mat: Material) -> void:
+	if kind == "none":
+		return
 	var p: PackedVector2Array
 	if kind == "wood":
 		p = MeshKit.rounded_outline(r - 0.0008, r + 0.008, -0.012, LIP, 0.0025)

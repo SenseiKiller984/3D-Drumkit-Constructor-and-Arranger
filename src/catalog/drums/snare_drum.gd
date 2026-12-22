@@ -20,6 +20,13 @@ func _init() -> void:
 	params.append_array(DrumCommon.finish_params("coated", "clear"))
 
 
+## Which head the wires lie across: −1 under the bottom head (every snare
+## drum), +1 on top of the batter head (a caixa with `wires` "top"). The
+## wires, their end plates and straps, and the butt end mirror with it.
+static func wire_side(p: Dictionary) -> float:
+	return 1.0 if p.get("wires", "bottom") == "top" else -1.0
+
+
 func mount_offset(p: Dictionary) -> Transform3D:
 	return Transform3D(Basis(), Vector3(0, Units.to_m(p["depth"], "in") * 0.5 + 0.005, 0))
 
@@ -37,6 +44,7 @@ func build(p: Dictionary) -> Node3D:
 	var hw := Materials.hardware(p.get("hardware", "chrome"))
 	# Throw-off and butt end sit in the gap between lugs at -45°, wires run between them.
 	var dir := Vector3(-sin(PI * 0.25), 0, cos(PI * 0.25))
+	var ws := -wire_side(p)  # 1 with the wires underneath, as every snare drum has them
 	if Detail.high():
 		_high_parts(root, p, r, h, dir, hw, mat)
 		return root
@@ -44,11 +52,11 @@ func build(p: Dictionary) -> Node3D:
 	throw_off.transform = Transform3D(Basis(Vector3.UP, atan2(dir.x, dir.z)), dir * (r + 0.012))
 	root.add_child(throw_off)
 	var butt := MeshKit.box(Vector3(0.026, minf(0.03, h * 0.5), 0.016), hw)
-	butt.transform = Transform3D(Basis(Vector3.UP, atan2(dir.x, dir.z)), -dir * (r + 0.01) + Vector3(0, -h * 0.25, 0))
+	butt.transform = Transform3D(Basis(Vector3.UP, atan2(dir.x, dir.z)), -dir * (r + 0.01) + Vector3(0, ws * (-h * 0.25), 0))
 	root.add_child(butt)
 	var wires := MeshKit.box(Vector3(0.075, 0.0015, r * 1.7), Materials.hardware("brushed"))
-	wires.transform = Transform3D(Basis(Vector3.UP, atan2(dir.x, dir.z)), Vector3(0, -h * 0.5 - 0.0035, 0))
-	root.add_child(wires)
+	wires.transform = Transform3D(Basis(Vector3.UP, atan2(dir.x, dir.z)), Vector3(0, ws * (-h * 0.5 - 0.0035), 0))
+	root.add_child(Detail.tag(wires, "snare_wire"))
 	return root
 
 
@@ -56,6 +64,7 @@ func build(p: Dictionary) -> Node3D:
 ## wires between end plates, straps over the bottom hoop to both ends, and the
 ## rolled centre bead of a brass or steel shell.
 func _high_parts(root: Node3D, p: Dictionary, r: float, h: float, dir: Vector3, hw: Material, shell_mat: Material) -> void:
+	var ws := -wire_side(p)
 	var face := Basis(Vector3.UP, atan2(dir.x, dir.z))  # local +Z out along dir
 	var tall := minf(0.04, h * 0.42)  # leaves the knob clear of the top hoop
 	var body := MeshKit.box(Vector3(0.024, tall, 0.012), hw)
@@ -71,12 +80,12 @@ func _high_parts(root: Node3D, p: Dictionary, r: float, h: float, dir: Vector3, 
 	knob.position = dir * (r + 0.0055) + Vector3(0, tall * 0.5 + 0.0075, 0)
 	root.add_child(Detail.tag(knob, "tension_knob"))
 	var butt_tall := minf(0.026, h * 0.3)
-	var butt_y := -h * 0.5 + 0.009 + butt_tall * 0.5  # just above the bottom hoop
+	var butt_y := ws * (-h * 0.5 + 0.009 + butt_tall * 0.5)  # just inside the hoop on the wires' side
 	var butt := MeshKit.box(Vector3(0.022, butt_tall, 0.009), hw)
 	butt.transform = Transform3D(face, -dir * (r + 0.004) + Vector3(0, butt_y, 0))
 	root.add_child(Detail.tag(butt, "butt_plate"))
-	# Wires lie just under the bottom head, across a 7 cm band.
-	var wire_y := -h * 0.5 - 0.0031
+	# Wires lie just under the bottom head (or on the batter), across a 7 cm band.
+	var wire_y := ws * (-h * 0.5 - 0.0031)
 	var wire_len := r * 1.45
 	var across := face * Vector3.RIGHT
 	var wire_mesh := MeshKit.rod_mesh(wire_len, 0.0006, 8)
@@ -93,8 +102,9 @@ func _high_parts(root: Node3D, p: Dictionary, r: float, h: float, dir: Vector3, 
 		plate.transform = Transform3D(face, d * (wire_len * 0.5 + 0.006) + Vector3(0, wire_y, 0))
 		root.add_child(Detail.tag(plate, "snare_end_plate"))
 		# Strap: out from the plate, under the hoop's edge, up to the throw-off or butt.
-		var under := -h * 0.5 - 0.0058
-		var reach_y := -tall * 0.5 if end > 0 else butt_y - butt_tall * 0.5
+		var under := ws * (-h * 0.5 - 0.0058)
+		# With the wires on top the throw-off's strap stops on its knob.
+		var reach_y := (-tall * 0.5 if ws > 0.0 else tall * 0.5 + 0.012) if end > 0 else butt_y - ws * butt_tall * 0.5
 		var pts := [d * (wire_len * 0.5 + 0.012) + Vector3(0, wire_y, 0), d * (r - 0.003) + Vector3(0, under, 0),
 			d * (r + 0.0058) + Vector3(0, under, 0), d * (r + 0.0058) + Vector3(0, reach_y, 0)]
 		for i in 3:

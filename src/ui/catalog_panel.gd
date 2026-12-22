@@ -14,6 +14,7 @@ const CATEGORY_NAMES := {
 const DRAG_KIND := "catalog_part"
 
 var _search: LineEdit
+var _scroll: ScrollContainer
 var _list: VBoxContainer
 ## Sections in display order: {"header": Button, "body": VBoxContainer,
 ## "parent": section or null, "open": bool, "entries": [{"button", "type"}]}
@@ -80,6 +81,7 @@ func _ready() -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	col.add_child(scroll)
+	_scroll = scroll
 	_list = VBoxContainer.new()
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_list.add_theme_constant_override("separation", 1)
@@ -90,6 +92,20 @@ func _ready() -> void:
 	_empty.visible = false
 	_list.add_child(_empty)
 	rebuild()
+
+
+func scroll_container() -> ScrollContainer:
+	return _scroll
+
+
+## Touch mode: a swipe scrolls the list, a tap adds a part, and a part held
+## still for a moment can then be dragged into the 3D view.
+func set_touch(on: bool) -> void:
+	var have := _scroll.get_node_or_null("TouchScroll")
+	if on and have == null:
+		TouchScroll.new().attach(_scroll)
+	elif not on and have != null:
+		have.queue_free()
 
 
 ## Rebuilds the list from the registry and the starter kits.

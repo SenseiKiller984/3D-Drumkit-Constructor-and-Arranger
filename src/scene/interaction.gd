@@ -55,9 +55,56 @@ var _turn_got := 0.0
 var _block_shown := false
 var _hover := ""
 var _box: Panel
+## A tap this close (logical px) to a piece, marker or ring still hits it.
+var finger_radius := LayoutRules.FINGER_RADIUS
+## While a touch step runs: how far round the touch point pick() may look.
+var _pick_radius := 0.0
+var _gestures := TouchGestures.new()
 
 
 # --- pure helpers ----------------------------------------------------------
+
+## What a touch gesture (TouchGestures) does here, as the mouse steps it
+## stands for: ["down", pos, shift], ["move", pos], ["up", pos],
+## ["zoom", factor], ["pan", rel] or ["cancel"]. A long-press is a
+## Shift+press: it toggles a piece in the selection, or starts a box select
+## on empty space. Spreading two fingers zooms in, as the wheel does.
+static func touch_steps(g: Dictionary) -> Array:
+	match String(g.get("kind", "")):
+		"tap":
+			return [["down", g["pos"], false], ["up", g["pos"]]]
+		"hold":
+			return [["down", g["pos"], true]]
+		"hold_end", "drag_end":
+			return [["up", g["pos"]]]
+		"drag_begin":
+			if g["held"]:
+				return [["move", g["pos"]]]
+			return [["down", g["from"], false], ["move", g["pos"]]]
+		"drag_move":
+			return [["move", g["pos"]]]
+		"pinch":
+			return [["zoom", 1.0 / float(g["factor"])]]
+		"pan":
+			return [["pan", g["rel"]]]
+		"cancel":
+			return [["cancel"]]
+	return []
+
+
+## A mouse event Godot made from a touch. The view reads the touch itself.
+static func is_emulated(e: InputEvent) -> bool:
+	return e is InputEventMouse and e.device == InputEvent.DEVICE_ID_EMULATION
+
+
+## Where a missed tap looks next: 8 directions at r/2, then at r, starting
+## at +x and turning 45° at a time.
+static func finger_offsets(r: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for ring_r in [r * 0.5, r]:
+		for i in 8:
+			out.append(Vector2.RIGHT.rotated(-i * PI / 4.0) * ring_r)
+	return out
 
 ## Where `p` lies along a polyline, 0..1 by arc length (nearest point).
 static func nearest_along(points: PackedVector3Array, p: Vector3) -> float:
@@ -179,6 +226,26 @@ func clear() -> void:
 	select(PackedStringArray())
 
 
+## True while a press, drag, turn, mount or box select is in progress.
+func busy() -> bool:
+	return _mode != Mode.NONE
+
+
+func duplicate_selection() -> void:
+	if selection.is_empty():
+		return
+	var ids := store.duplicate_items(selection)
+	if ids.size() > 0:
+		select(ids)
+
+
+func delete_selection() -> void:
+	if selection.is_empty():
+		return
+	store.remove(selection)
+	clear()
+
+
 ## Moves a piece onto another mount. Returns "" or the refusal (also toasted).
 func try_mount(id: String, parent_id: String, socket_id: String, along: float) -> String:
 	var it := KitDoc.find_item(store.doc, id)
@@ -218,12 +285,43 @@ func _refresh_ring() -> void:
 
 # --- picking -----------------------------------------------------------------
 
+## What is under `screen`, or (for a finger) a little way round it.
 func pick(screen: Vector2, mask: int) -> Dictionary:
+	var hit := pick_exact(screen, mask)
+	return hit if not hit.is_empty() else pick_near(screen, mask)
+
+
+## What is exactly under `screen`.
+func pick_exact(screen: Vector2, mask: int) -> Dictionary:
 	kit_view.flush_picks()
 	var cam := rig.camera()
 	var from := cam.project_ray_origin(screen)
-	var q := PhysicsRayQueryParameters3D.create(from, from + cam.project_ray_normal(screen) * 500.0, mask)
-	return viewport.find_world_3d().direct_space_state.intersect_ray(q)
+	var space := viewport.find_world_3d().direct_space_state
+	return space.intersect_ray(PhysicsRayQueryParameters3D.create(from, from + cam.project_ray_normal(screen) * 500.0, mask))
+
+
+## For a finger, which is wider than a pointer: what is a little way round
+## `screen` (nothing for a mouse).
+func pick_near(screen: Vector2, mask: int) -> Dictionary:
+	if _pick_radius <= 0.0:
+		return {}
+	kit_view.flush_picks()
+	var cam := rig.camera()
+	var space := viewport.find_world_3d().direct_space_state
+	for o in finger_offsets(_pick_radius):
+		var p := screen + o
+		var f := cam.project_ray_origin(p)
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(f, f + cam.project_ray_normal(p) * 500.0, mask))
+		if not hit.is_empty():
+			return hit
+	return {}
+
+
+## Whether a press turns the selection: the ring exactly under the finger
+## wins (as with the mouse), then a piece exactly under it, and only then the
+## ring a little way round it.
+static func press_on_ring(exact_ring: bool, exact_item: bool, near_ring: bool) -> bool:
+	return exact_ring or (not exact_item and near_ring)
 
 
 ## The 3D point under the mouse: on a piece if there is one, else on the
@@ -248,6 +346,11 @@ func item_at(screen: Vector2) -> String:
 # --- mouse -------------------------------------------------------------------
 
 func _on_input(event: InputEvent) -> void:
+	if is_emulated(event):
+		return
+	if event is InputEventScreenTouch or event is InputEventScreenDrag:
+		touch_input(event)
+		return
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		match mb.button_index:
@@ -271,6 +374,40 @@ func _on_input(event: InputEvent) -> void:
 		_motion((event as InputEventMouseMotion).position, (event as InputEventMouseMotion).relative)
 
 
+# --- touch -------------------------------------------------------------------
+
+## A finger event in the view: recognised as a gesture, then run as the
+## mouse steps it stands for, with finger-sized picking.
+func touch_input(event: InputEvent) -> void:
+	_run_touch(_gestures.feed(event, Time.get_ticks_msec()))
+
+
+func _process(_delta: float) -> void:
+	if _gestures.active():
+		_run_touch(_gestures.tick(Time.get_ticks_msec()))
+
+
+func _run_touch(gestures: Array) -> void:
+	for g in gestures:
+		for step in touch_steps(g):
+			_pick_radius = finger_radius
+			match step[0]:
+				"down":
+					_left_down(step[1], step[2])
+				"move":
+					_motion(step[1], step[1] - _last_pos)
+				"up":
+					_left_up(step[1])
+				"zoom":
+					rig.zoom(step[1])
+				"pan":
+					rig.pan(step[1])
+				"cancel":
+					cancel_drag()
+					_mode = Mode.NONE
+			_pick_radius = 0.0
+
+
 func _left_down(pos: Vector2, shift: bool) -> void:
 	_press_pos = pos
 	_last_pos = pos
@@ -280,7 +417,8 @@ func _left_down(pos: Vector2, shift: bool) -> void:
 	if _press_measure:
 		_mode = Mode.PRESS_EMPTY
 		return
-	if ring.visible and not shift and not pick(pos, RING_MASK).is_empty():
+	var exact := pick_exact(pos, ITEM_MASK)
+	if ring.visible and not shift and press_on_ring(not pick_exact(pos, RING_MASK).is_empty(), not exact.is_empty(), exact.is_empty() and not pick_near(pos, RING_MASK).is_empty()):
 		_mode = Mode.ROTATE
 		_ring_angle = _angle_on_ring(pos)
 		_turn_want = 0.0
@@ -289,7 +427,7 @@ func _left_down(pos: Vector2, shift: bool) -> void:
 		ring.set_active(true)
 		store.begin_gesture()
 		return
-	var hit := pick(pos, ITEM_MASK)
+	var hit := exact if not exact.is_empty() else pick_near(pos, ITEM_MASK)
 	var id := kit_view.item_id_from(hit.get("collider")) if not hit.is_empty() else ""
 	_press_background = ""
 	if id != "" and not shift and not grabs_on_press(store.doc, id, selection):
@@ -498,15 +636,11 @@ func handle_key(k: InputEventKey) -> bool:
 		KEY_Y when ctrl:
 			store.redo()
 		KEY_D when ctrl and not k.echo:
-			if not selection.is_empty():
-				var ids := store.duplicate_items(selection)
-				if ids.size() > 0:
-					select(ids)
+			duplicate_selection()
 		KEY_DELETE, KEY_BACKSPACE:
 			if selection.is_empty() or k.echo:
 				return false
-			store.remove(selection)
-			clear()
+			delete_selection()
 		KEY_Q when not ctrl:
 			rotate_selection(KEY_TURN_FINE if k.shift_pressed else KEY_TURN)
 		KEY_E when not ctrl:

@@ -130,6 +130,9 @@ static func _cymbals_by_type(raw: Dictionary) -> Dictionary:
 
 
 static func save(path: String, doc: Dictionary) -> Error:
+	if FilePaths.is_uri(path):
+		# An Android picker URI: no temporary file beside it to rename.
+		return FilePaths.write_text(path, serialize(doc))
 	var tmp := path + ".tmp"
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null:
@@ -143,11 +146,12 @@ static func save(path: String, doc: Dictionary) -> Error:
 
 
 static func load_path(path: String) -> Dictionary:
-	if not FileAccess.file_exists(path):
-		return {"error": "Couldn't read %s." % path.get_file()}
+	var shown := FilePaths.display_name(path)
+	if not FilePaths.is_uri(path) and not FileAccess.file_exists(path):
+		return {"error": "Couldn't read %s." % shown}
 	var text := FileAccess.get_file_as_string(path)
 	if text == "" and FileAccess.get_open_error() != OK:
-		return {"error": "Couldn't read %s." % path.get_file()}
+		return {"error": "Couldn't read %s." % shown}
 	return parse(text)
 
 

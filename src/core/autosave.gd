@@ -26,7 +26,9 @@ func save_now() -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_PREDELETE and is_inside_tree():
+	# Closing the window, the app going to the background (Android may end it
+	# there without warning) and the node going away all save.
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_PREDELETE and is_inside_tree():
 		save_now()
 
 

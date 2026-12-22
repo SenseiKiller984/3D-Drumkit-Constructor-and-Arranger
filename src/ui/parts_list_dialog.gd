@@ -81,26 +81,23 @@ func copy_to_clipboard() -> void:
 ## UTF-8 with a byte-order mark, so spreadsheet apps (Excel on Windows) read
 ## "×" and other non-ASCII labels correctly.
 func save_csv(path: String) -> Error:
-	return _write(path, PartsList.to_csv(_rows), true)
+	return _write(FilePaths.with_extension(path, ".csv"), PartsList.to_csv(_rows), true)
 
 
 func save_text(path: String) -> Error:
-	return _write(path, PartsList.to_text(_rows, _kit_name))
+	return _write(FilePaths.with_extension(path, ".txt"), PartsList.to_text(_rows, _kit_name))
 
 
+## Writes straight to the path or picker URI.
 func _write(path: String, text: String, bom := false) -> Error:
-	var f := FileAccess.open(path, FileAccess.WRITE)
-	if f == null:
-		return FileAccess.get_open_error()
-	if bom:
-		f.store_buffer(PackedByteArray([0xEF, 0xBB, 0xBF]))
-	f.store_string(text)
-	f.close()
-	return OK
+	var data := PackedByteArray([0xEF, 0xBB, 0xBF]) if bom else PackedByteArray()
+	data.append_array(text.to_utf8_buffer())
+	return FilePaths.write_bytes(path, data)
 
 
 func _report(err: Error, path: String) -> void:
-	toast_requested.emit("Saved %s." % path.get_file() if err == OK else "Couldn't save %s (%s)." % [path.get_file(), error_string(err)])
+	var shown := FilePaths.display_name(path)
+	toast_requested.emit("Saved %s." % shown if err == OK else "Couldn't save %s (%s)." % [shown, error_string(err)])
 
 
 func _button(row: HBoxContainer, text: String, tip: String, on_press: Callable) -> Button:

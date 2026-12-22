@@ -23,6 +23,46 @@ static func build_piece(t: PartType, p: Dictionary) -> Node3D:
 	return n
 
 
+## How long reference_ms()'s fixed work takes on this project's test machine
+## at full speed: the fastest of about 2,700 runs on 2026-12-22 (2.29 to
+## 2.32 ms). Rebuild budgets are milliseconds at this speed.
+const REFERENCE_MS := 2.3
+
+
+## Does a fixed amount of work that uses none of the app's code (GDScript
+## maths and one small mesh) and says how long it took, in ms: how fast the
+## machine is running right now.
+static func reference_ms() -> float:
+	var t0 := Time.get_ticks_usec()
+	var v := PackedVector3Array()
+	v.resize(20000)
+	for i in 20000:
+		var a := i * 0.001
+		v[i] = Vector3(cos(a), sin(a), a).normalized()
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = v
+	ArrayMesh.new().add_surface_from_arrays(Mesh.PRIMITIVE_POINTS, arrays)
+	return (Time.get_ticks_usec() - t0) / 1000.0
+
+
+## `ms`, measured while the fixed work took `ref_ms`, as it would be at the
+## reference speed.
+static func at_reference_speed(ms: float, ref_ms: float) -> float:
+	return ms * REFERENCE_MS / maxf(ref_ms, 0.001)
+
+
+## How long `work` takes, in ms at the reference speed. A shared test machine
+## can run at half speed for seconds at a time; the fixed work, timed just
+## before and just after, takes that out, so only the cost of `work` counts.
+static func timed(work: Callable) -> float:
+	var before := reference_ms()
+	var t0 := Time.get_ticks_usec()
+	work.call()
+	var ms := (Time.get_ticks_usec() - t0) / 1000.0
+	return at_reference_speed(ms, (before + reference_ms()) * 0.5)
+
+
 ## Defaults, all-min and all-max parameter sets of a part type.
 static func param_sets(t: PartType) -> Array:
 	var lo := {}

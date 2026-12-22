@@ -636,6 +636,56 @@ static func shared(key: String, make: Callable) -> Mesh:
 	return _shared_meshes[key]
 
 
+## One triangle surface holding a copy of `mesh`'s first surface at each of
+## `xforms` (rigid transforms): many small repeated parts (tacks) as one
+## mesh. Keeps the "tangents" meta when `mesh` has it.
+static func repeated(mesh: Mesh, xforms: Array[Transform3D]) -> ArrayMesh:
+	var src := mesh.surface_get_arrays(0)
+	var sv: PackedVector3Array = src[Mesh.ARRAY_VERTEX]
+	var sn = src[Mesh.ARRAY_NORMAL]
+	var st = src[Mesh.ARRAY_TANGENT]
+	var su = src[Mesh.ARRAY_TEX_UV]
+	var si = src[Mesh.ARRAY_INDEX]
+	var count := sv.size()
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var tans := PackedFloat32Array()
+	var uvs := PackedVector2Array()
+	var idx := PackedInt32Array()
+	for xf in xforms:
+		var base := verts.size()
+		for i in count:
+			verts.append(xf * sv[i])
+			if sn != null:
+				norms.append((xf.basis * (sn as PackedVector3Array)[i]).normalized())
+			if st != null:
+				var t := xf.basis * Vector3(st[i * 4], st[i * 4 + 1], st[i * 4 + 2])
+				tans.append_array([t.x, t.y, t.z, st[i * 4 + 3]])
+			if su != null:
+				uvs.append((su as PackedVector2Array)[i])
+		if si != null:
+			for j in (si as PackedInt32Array):
+				idx.append(base + j)
+		else:
+			for j in count:
+				idx.append(base + j)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_INDEX] = idx
+	if sn != null:
+		arrays[Mesh.ARRAY_NORMAL] = norms
+	if st != null:
+		arrays[Mesh.ARRAY_TANGENT] = tans
+	if su != null:
+		arrays[Mesh.ARRAY_TEX_UV] = uvs
+	var out := ArrayMesh.new()
+	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	if mesh.has_meta("tangents"):
+		out.set_meta("tangents", true)
+	return out
+
+
 ## A mesh instance of `mesh` with `mat`.
 static func instance(mesh: Mesh, mat: Material, xf := Transform3D.IDENTITY) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()

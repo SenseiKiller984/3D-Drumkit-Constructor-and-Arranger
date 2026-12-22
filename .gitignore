@@ -1,4 +1,9 @@
 .godot/
-build/
+# Exports, screenshots and the throwaway Android key. The .gdignore keeps
+# Godot from importing any of it into the game.
+build/*
+!build/.gdignore
+build/android/
+*.keystore
 *.tmp
 .superpowers/

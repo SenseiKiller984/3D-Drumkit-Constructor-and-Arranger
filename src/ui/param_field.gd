@@ -222,6 +222,7 @@ func _build_number() -> void:
 	box.custom_minimum_size.x = BOX_WIDTH
 	box.alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	box.select_all_on_focus = true
+	box.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER_DECIMAL
 	box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	box.text_submitted.connect(func(t: String) -> void:
 		_apply_text(t)
@@ -248,6 +249,8 @@ func _build_number() -> void:
 	slider.max_value = to_display(lim.y)
 	slider.step = step()
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if TouchMode.on:
+		slider.custom_minimum_size.y = LayoutRules.TOUCH_TARGET
 	slider.value_changed.connect(func(sv: float) -> void:
 		if not _syncing:
 			set_display_value(snappedf(sv, step())))
