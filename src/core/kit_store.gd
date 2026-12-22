@@ -32,6 +32,20 @@ const _SETTINGS := {
 	"environment.riser.height": {"type": TYPE_FLOAT, "min": 0.1, "max": 0.8},
 	"environment.riser.x": {"type": TYPE_FLOAT, "min": -20.0, "max": 20.0},
 	"environment.riser.z": {"type": TYPE_FLOAT, "min": -20.0, "max": 20.0},
+	"environment.room.enabled": {"type": TYPE_BOOL},
+	"environment.room.length": {"type": TYPE_FLOAT, "min": 1.5, "max": 100.0},
+	"environment.room.width": {"type": TYPE_FLOAT, "min": 1.5, "max": 100.0},
+	"environment.room.height": {"type": TYPE_FLOAT, "min": 2.0, "max": 30.0},
+	"environment.room.from_back": {"type": TYPE_FLOAT, "min": 0.0, "max": 100.0},
+	"environment.room.from_left": {"type": TYPE_FLOAT, "min": 0.0, "max": 100.0},
+	"environment.room.materials.floor": {"type": TYPE_STRING, "material": "floor"},
+	"environment.room.materials.ceiling": {"type": TYPE_STRING, "material": "ceiling"},
+	"environment.room.materials.front": {"type": TYPE_STRING, "material": "wall"},
+	"environment.room.materials.back": {"type": TYPE_STRING, "material": "wall"},
+	"environment.room.materials.left": {"type": TYPE_STRING, "material": "wall"},
+	"environment.room.materials.right": {"type": TYPE_STRING, "material": "wall"},
+	"environment.room.audience": {"type": TYPE_STRING, "options": ["empty", "half", "full"]},
+	"environment.room.playing": {"type": TYPE_STRING, "options": ["soft", "medium", "loud"]},
 	"drummer.visible": {"type": TYPE_BOOL},
 	"drummer.height_cm": {"type": TYPE_FLOAT, "min": 150.0, "max": 200.0},
 	"drummer.show_reach": {"type": TYPE_BOOL},
@@ -502,6 +516,10 @@ static func coerce_setting(path: String, value: Variant) -> Variant:
 				return null
 			if rule.has("options") and not rule["options"].has(value):
 				return null
+			# A material id that can cover this kind of surface.
+			if rule.has("material") and not (AcousticMaterials.MATERIALS.has(value)
+					and AcousticMaterials.MATERIALS[value]["on"].has(rule["material"])):
+				return null
 			return value
 	return null
 
@@ -523,11 +541,17 @@ func set_setting(path: String, value: Variant) -> void:
 		target = target[keys[i]]
 	if target[keys[-1]] == v:
 		return
-	_snapshot()
-	target = doc
+	var work: Dictionary = doc.duplicate(true)
+	target = work
 	for i in keys.size() - 1:
 		target = target[keys[i]]
 	target[keys[-1]] = v
+	RoomRules.after_setting(work, path)
+	# A limit may put the value straight back: then there is nothing to undo,
+	# but whoever showed the value still has to hear.
+	if work != doc:
+		_snapshot()
+		doc = work
 	changed.emit("settings")
 
 

@@ -54,6 +54,11 @@ static func parse(text: String) -> Dictionary:
 		version += 1
 	var notes := PackedStringArray()
 	var doc := KitDoc.new_doc(str(raw["name"]) if typeof(raw.get("name")) == TYPE_STRING else "Untitled kit")
+	# The room starts as the file's own setting has it, so a file without a
+	# room (version 2), or with parts of one, gets that setting's.
+	var mode: Variant = KitStore.coerce_setting("environment.mode", _dig(raw, "environment.mode"))
+	if mode != null:
+		doc["environment"]["room"].merge(RoomRules.defaults(mode), true)
 	for path in KitStore.setting_paths():
 		if path == "name":
 			continue
@@ -100,6 +105,7 @@ static func parse(text: String) -> Dictionary:
 	doc["items"] = items.filter(func(it): return accepted.has(it["id"]))
 	if removed > 0:
 		notes.append("Removed 1 piece whose mount was missing." if removed == 1 else "Removed %d pieces whose mount was missing." % removed)
+	RoomRules.enforce(doc)
 	return {"doc": doc, "notes": notes}
 
 

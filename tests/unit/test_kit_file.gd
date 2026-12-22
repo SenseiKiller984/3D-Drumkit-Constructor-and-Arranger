@@ -6,6 +6,7 @@ func _sample_doc() -> Dictionary:
 	d["name"] = "Sample"
 	d["units"] = "cm"
 	d["environment"]["mode"] = "stage"
+	d["environment"]["room"].merge(RoomRules.defaults("stage"), true)
 	d["environment"]["riser"]["enabled"] = true
 	d["drummer"]["height_cm"] = 182.5
 	d["items"][0]["placement"] = KitDoc.floor_placement(0.123456789, -0.1, 33.3)
@@ -38,7 +39,7 @@ func test_not_a_kit_file() -> void:
 
 
 func test_newer_version_refused() -> void:
-	assert_eq(KitFile.parse("{\"format\":\"drumkit\",\"version\":99,\"items\":[]}")["error"], "This kit was made by a newer version of the app.")
+	assert_eq(KitFile.parse("{\"format\":\"drumkit\",\"version\":4,\"items\":[]}")["error"], "This kit was made by a newer version of the app.")
 
 
 func test_missing_sections_are_filled() -> void:
@@ -230,11 +231,49 @@ func test_missing_or_unknown_kind_opens_as_a_crash() -> void:
 		assert_false(_cym(r, i)["params"].has("kind"), str(i))
 
 
-func test_a_kit_saved_now_says_version_2_and_reopens_the_same() -> void:
-	assert_eq(KitDoc.VERSION, 2)
+func test_a_kit_saved_now_says_version_3_and_reopens_the_same() -> void:
+	assert_eq(KitDoc.VERSION, 3)
 	var d := StarterKits.build("Metal double-kick")
 	var text := KitFile.serialize(d)
-	assert_eq(JSON.parse_string(text)["version"], 2.0)
+	assert_eq(JSON.parse_string(text)["version"], 3.0)
 	var r := KitFile.parse(text)
 	assert_eq(r["notes"], PackedStringArray())
 	assert_eq(KitFile.serialize(r["doc"]), text)
+
+
+# --- version 3: the room -----------------------------------------------------
+
+func test_version_3_round_trip_with_room() -> void:
+	var d := _sample_doc()
+	var room: Dictionary = d["environment"]["room"]
+	room.merge(RoomRules.defaults("stage"), true)
+	room["enabled"] = true
+	room["height"] = 7.5
+	room["audience"] = "full"
+	room["playing"] = "soft"
+	room["materials"] = {"floor": "carpet", "ceiling": "acoustic_tiles", "front": "glass", "back": "curtains", "left": "brick", "right": "wood_panel"}
+	var r := KitFile.parse(KitFile.serialize(d))
+	assert_eq(r["doc"], d)
+	assert_eq(r["notes"].size(), 0)
+
+
+func _v2(mode: String) -> Dictionary:
+	return KitFile.parse(JSON.stringify({"format": "drumkit", "version": 2, "environment": {"mode": mode}}))
+
+
+func test_version_2_opens_with_walls_off() -> void:
+	for mode in ["floor", "stage"]:
+		var room: Dictionary = _v2(mode)["doc"]["environment"]["room"]
+		var want := (RoomRules.HALL if mode == "stage" else RoomRules.PRACTICE).duplicate(true)
+		want.merge({"enabled": false, "audience": "empty", "playing": "medium", "hidden_pieces": []})
+		assert_eq(room, want, mode)
+
+
+func test_a_bad_room_is_repaired() -> void:
+	var r := KitFile.parse(JSON.stringify({"format": "drumkit", "version": 3, "environment": {"mode": "stage",
+			"stage": {"width": 15.0}, "room": {"enabled": true, "width": 5.0, "materials": {"floor": "lava", "left": "acoustic_tiles"}}}}))
+	var room: Dictionary = r["doc"]["environment"]["room"]
+	assert_true(room["enabled"])
+	assert_eq(room["width"], 15.0, "the room fits round the stage")
+	assert_eq(room["materials"], RoomRules.HALL["materials"], "bad materials take the hall's")
+	assert_eq(room["height"], 6.0)

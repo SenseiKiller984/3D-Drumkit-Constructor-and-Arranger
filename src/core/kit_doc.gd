@@ -2,10 +2,12 @@ class_name KitDoc
 ## Helpers for the kit document: a plain, JSON-safe Dictionary.
 
 const FORMAT := "drumkit"
-const VERSION := 2
+const VERSION := 3
 
 
 static func new_doc(p_name: String = "Untitled kit") -> Dictionary:
+	var room := RoomRules.defaults("floor")
+	room.merge({"enabled": false, "audience": "empty", "playing": "medium", "hidden_pieces": []})
 	return {
 		"format": FORMAT,
 		"version": VERSION,
@@ -16,6 +18,7 @@ static func new_doc(p_name: String = "Untitled kit") -> Dictionary:
 			"mode": "floor",
 			"stage": {"width": 8.0, "depth": 6.0, "height": 0.6},
 			"riser": {"enabled": false, "width": 2.4, "depth": 2.4, "height": 0.4, "x": 0.0, "z": 0.0},
+			"room": room,
 		},
 		"drummer": {"visible": false, "height_cm": 175.0, "show_reach": false},
 		"items": [],
