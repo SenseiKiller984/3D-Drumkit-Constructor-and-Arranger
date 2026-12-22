@@ -33,6 +33,17 @@ static func mount_placement(parent: String, socket: String, along: float = 0.5, 
 	return {"kind": "mount", "parent": parent, "socket": socket, "along": float(along), "spin": float(spin)}
 
 
+## A room piece on a surface (RoomGeometry.SURFACES): its centre `u` across
+## and `v` up the surface, in metres from the surface's (0, 0) corner.
+static func surface_placement(surface: String, u: float, v: float) -> Dictionary:
+	return {"kind": "surface", "surface": surface, "u": float(u), "v": float(v)}
+
+
+## A room piece standing in a corner of the room (RoomGeometry.CORNERS).
+static func corner_placement(corner: String) -> Dictionary:
+	return {"kind": "corner", "corner": corner}
+
+
 static func new_id() -> String:
 	return "i%08x%02x" % [randi(), randi() & 0xff]
 

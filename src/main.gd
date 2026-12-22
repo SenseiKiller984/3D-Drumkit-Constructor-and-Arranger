@@ -458,6 +458,7 @@ func _on_store_changed(reason: String) -> void:
 		select(kept)
 	toolbar.refresh()
 	properties.refresh()
+	catalog.set_room_shown(RoomGeometry.enabled(store.doc["environment"]))
 	status_bar.show_doc(store.doc)
 	if _warn_timer != null:
 		_warn_timer.start()

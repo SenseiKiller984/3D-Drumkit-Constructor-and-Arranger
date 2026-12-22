@@ -517,6 +517,10 @@ func _start_item_drag() -> void:
 		toast_requested.emit("That piece is locked. Unlock it to move it.")
 		_mode = Mode.HOLD
 		return
+	# Room pieces stay where they are: they have no drag yet.
+	if RoomPieces.is_room_piece(it):
+		_mode = Mode.HOLD
+		return
 	if it["placement"]["kind"] == "floor":
 		var xf: Transform3D = kit_view.latest_world()["xforms"].get(_press_item, Transform3D.IDENTITY)
 		_plane_y = xf.origin.y

@@ -172,9 +172,13 @@ func try_add(specs: Array, updates: Dictionary = {}, find_room: bool = false) ->
 		if t == null:
 			return {"work": work, "ids": ids, "reason": "Unknown part type '%s'." % spec["type"]}
 		var id := KitDoc.new_id()
+		var type_id: String = spec["type"]
 		var src: Dictionary = spec["placement"]
 		var placement: Dictionary
-		if src["kind"] == "floor":
+		if RoomPieces.KINDS.has(src["kind"]):
+			placement = RoomPieces.clean_placement(src)
+			type_id = RoomPieces.type_for_surface(type_id, placement.get("surface", ""))
+		elif src["kind"] == "floor":
 			placement = KitDoc.floor_placement(src.get("x", 0.0), src.get("z", 0.0), src.get("rot_y", 0.0))
 		else:
 			var parent: String = refs.get(src["parent_ref"], "") if src.has("parent_ref") else src.get("parent", "")
@@ -182,9 +186,13 @@ func try_add(specs: Array, updates: Dictionary = {}, find_room: bool = false) ->
 			var reason := MountRules.can_mount(work, spec["type"], "", parent, src["socket"])
 			if reason != "":
 				return {"work": work, "ids": ids, "reason": reason}
-		work["items"].append({"id": id, "type": spec["type"], "params": ParamDef.sanitize(t.params, spec.get("params", {}), work["free_mode"]), "placement": placement, "locked": false})
+		var room_reason := RoomPieces.add_refusal(work, type_id, placement)
+		if room_reason != "":
+			return {"work": work, "ids": ids, "reason": room_reason}
+		work["items"].append({"id": id, "type": type_id, "params": ParamDef.sanitize(t.params, spec.get("params", {}), work["free_mode"]), "placement": placement, "locked": false})
 		refs[spec.get("ref", id)] = id
 		ids.append(id)
+	RoomRules.sync_trap_heights(work)
 	var moved := {}
 	for id in ids:
 		moved[id] = true
@@ -267,8 +275,17 @@ func set_placement(id: String, placement: Dictionary) -> String:
 	if idx < 0:
 		return "That piece no longer exists."
 	var it: Dictionary = doc["items"][idx]
+	var type_id: String = it["type"]
 	var clean: Dictionary
-	if placement["kind"] == "mount":
+	if RoomPieces.KINDS.has(placement["kind"]):
+		# A panel moved to the other kind of surface swaps type, keeping its params.
+		clean = RoomPieces.clean_placement(placement)
+		type_id = RoomPieces.type_for_surface(type_id, clean.get("surface", ""))
+		if not RoomPieces.fits(type_id, clean):
+			return "A %s can't go there." % _type_name(it["type"]).to_lower()
+	elif RoomPieces.is_room_type(type_id):
+		return "A %s can't go there." % _type_name(type_id).to_lower()
+	elif placement["kind"] == "mount":
 		var reason := MountRules.can_mount(doc, it["type"], id, placement["parent"], placement["socket"])
 		if reason != "":
 			return reason
@@ -278,10 +295,12 @@ func set_placement(id: String, placement: Dictionary) -> String:
 		if t != null and not t.is_floor():
 			return "A %s can't stand on the floor by itself." % t.name.to_lower()
 		clean = KitDoc.floor_placement(placement.get("x", 0.0), placement.get("z", 0.0), placement.get("rot_y", 0.0))
-	if clean == it["placement"]:
+	if clean == it["placement"] and type_id == it["type"]:
 		return ""
 	var work: Dictionary = doc.duplicate(true)
 	work["items"][idx]["placement"] = clean
+	work["items"][idx]["type"] = type_id
+	RoomRules.sync_trap_heights(work)
 	var reason := _new_overlap(work, {id: true}, {})
 	if reason != "":
 		return reason
@@ -440,6 +459,7 @@ func duplicate_items(ids: PackedStringArray) -> PackedStringArray:
 		if holder != "" and KitDoc.index_of(doc, holder) < 0:
 			copied[holder] = true
 			new_root = holder
+		RoomRules.sync_trap_heights(work)
 		var check := {}
 		if _new_overlap(work, copied, check) != "" and not _find_room(work, new_root, copied, check):
 			work["items"] = work["items"].filter(func(it: Dictionary) -> bool: return not copied.has(it["id"]))
@@ -456,6 +476,8 @@ func duplicate_items(ids: PackedStringArray) -> PackedStringArray:
 
 func _placement_for_copy(work: Dictionary, item: Dictionary, world: Dictionary) -> Dictionary:
 	var p: Dictionary = item["placement"]
+	if RoomPieces.is_room_piece(item):
+		return RoomPieces.copy_placement(work, item)
 	if p["kind"] == "floor":
 		return KitDoc.floor_placement(float(p["x"]) + 0.25, p["z"], p["rot_y"])
 	var parent := KitDoc.find_item(work, p["parent"])
@@ -629,7 +651,7 @@ func _find_room(work: Dictionary, root_id: String, moved: Dictionary, check: Dic
 				spot["x"] = float(start["x"]) + cos(a) * ROOM_STEP * ring
 				spot["z"] = float(start["z"]) + sin(a) * ROOM_STEP * ring
 				tries.append(spot)
-	else:
+	elif p["kind"] == "mount":
 		var parent := KitDoc.find_item(work, p["parent"])
 		var pt := PartRegistry.get_type(parent.get("type", ""))
 		var s := pt.socket(parent["params"], p["socket"]) if pt != null else null

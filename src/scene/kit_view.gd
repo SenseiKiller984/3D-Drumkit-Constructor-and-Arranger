@@ -72,13 +72,18 @@ var _cables: Node3D
 var drummer: DrummerView
 
 
-## Bounds of the pieces (not the drummer figure), in this node's space.
+## Bounds of the kit's pieces (not the drummer figure, nor the room's panels
+## and traps), in this node's space.
 func items_box() -> AABB:
+	var room := {}
+	for it in _store.doc["items"]:
+		if RoomPieces.is_room_piece(it):
+			room[it["id"]] = true
 	var box := AABB()
 	var has := false
 	for id in _nodes:
 		var n: Node3D = _nodes[id]
-		if not n.visible:
+		if not n.visible or room.has(id):
 			continue
 		var b := MeshKit.aabb_of_node(n)
 		if b.size == Vector3.ZERO:

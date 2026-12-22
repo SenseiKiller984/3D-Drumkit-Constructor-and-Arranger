@@ -1,8 +1,9 @@
 class_name PropertiesPanel
 extends PanelContainer
-## Right panel. Nothing selected: kit settings. One piece: its parameters,
-## position or mount, and Duplicate/Delete/Lock. Several: count, Duplicate,
-## Delete and Rotate ±15°. The layout is rebuilt only when its shape changes
+## Right panel. Nothing selected: kit settings. One piece: its parameters
+## (not hidden ones), position or mount (none yet for a room piece), and
+## Duplicate/Delete/Lock. Several: count, Duplicate, Delete and Rotate ±15°.
+## The layout is rebuilt only when its shape changes
 ## (selection, type, units, free mode, mount); otherwise values refresh in
 ## place, so a slider keeps working while the store updates under it.
 
@@ -208,7 +209,7 @@ func _update() -> void:
 		fields["rot_y"].set_value(float(p["rot_y"]))
 		for k in ["x", "z", "rot_y"]:
 			fields[k].set_editable(not it["locked"])
-	else:
+	elif p["kind"] == "mount":
 		var parent := KitDoc.find_item(store.doc, p["parent"])
 		var pt := PartRegistry.get_type(parent.get("type", ""))
 		_parent_label.text = pt.parts_label(parent["params"], store.doc["units"]) if pt != null else "?"
@@ -237,12 +238,12 @@ func _build_single(it: Dictionary) -> void:
 	_body.add_child(_warn_box)
 	var groups: Array[String] = []
 	for d in t.params:
-		if not groups.has(d.group):
+		if not d.hidden and not groups.has(d.group):
 			groups.append(d.group)
 	for g in groups:
 		_section(g if g != "" else "Setup")
 		for d in t.params:
-			if d.group != g:
+			if d.group != g or d.hidden:
 				continue
 			var key := d.key
 			var f := ParamField.create(d, it["params"][key], store.doc["units"], store.doc["free_mode"])
@@ -255,7 +256,7 @@ func _build_single(it: Dictionary) -> void:
 		_place_field("x", "Left / right", "cm", -POSITION_RANGE_CM, POSITION_RANGE_CM, id)
 		_place_field("z", "Front / back", "cm", -POSITION_RANGE_CM, POSITION_RANGE_CM, id)
 		_place_field("rot_y", "Rotation", "deg", -180.0, 180.0, id)
-	else:
+	elif p["kind"] == "mount":
 		_section("Mount")
 		var row := HBoxContainer.new()
 		var l := Label.new()

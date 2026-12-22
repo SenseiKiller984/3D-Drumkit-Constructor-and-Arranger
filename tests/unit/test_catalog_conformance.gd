@@ -90,7 +90,7 @@ func test_labels_kinds_and_holders() -> void:
 		assert_true(PartRegistry.CATEGORY_ORDER.has(t.category), t.id + " category")
 		assert_true(t.mounts_on.size() > 0, t.id + " mounts_on")
 		for k in t.mounts_on:
-			assert_true(k == "floor" or Socket.KINDS.has(k), t.id + " mounts_on " + k)
+			assert_true(k == "floor" or Socket.KINDS.has(k) or RoomPieces.MOUNT_KINDS.has(k), t.id + " mounts_on " + k)
 		if t.default_holder != "":
 			var h := PartRegistry.get_type(t.default_holder)
 			assert_true(h != null, t.id + " holder exists")
@@ -104,6 +104,17 @@ func _placed_doc(t: PartType) -> Dictionary:
 	if t.is_floor():
 		d["items"].append({"id": "x", "type": t.id, "params": t.defaults(), "placement": KitDoc.floor_placement(0.4, 0.2, 30), "locked": false})
 		return d
+	# Room pieces, in a practice room with the walls on.
+	var room_spot := {
+		"wall": KitDoc.surface_placement("left", 1.0, 1.4),
+		"ceiling": KitDoc.surface_placement("ceiling", 1.5, 2.0),
+		"corner": KitDoc.corner_placement("back_left"),
+	}
+	for k in t.mounts_on:
+		if room_spot.has(k):
+			d["environment"]["room"]["enabled"] = true
+			d["items"].append({"id": "x", "type": t.id, "params": t.defaults(), "placement": room_spot[k], "locked": false})
+			return d
 	var h := PartRegistry.get_type(t.default_holder)
 	if h == null:
 		return {}

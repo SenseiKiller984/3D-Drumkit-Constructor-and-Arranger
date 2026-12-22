@@ -126,6 +126,8 @@ static func _resolve(id: String, by_id: Dictionary, orphans: Dictionary, socket_
 		var x := float(p["x"])
 		var z := float(p["z"])
 		t = Transform3D(Basis(Vector3.UP, deg_to_rad(float(p["rot_y"]))), Vector3(x, surface_height(env, x, z), z))
+	elif RoomPieces.KINDS.has(p["kind"]):
+		t = RoomPieces.xform(env, it)
 	else:
 		var parent_id: String = p["parent"]
 		var parent_t := _resolve(parent_id, by_id, orphans, socket_cache, xforms, env)

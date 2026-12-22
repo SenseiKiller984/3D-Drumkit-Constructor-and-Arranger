@@ -4,7 +4,7 @@ class_name PartsList
 
 const CATEGORY_NAMES := {
 	"drums": "Drums", "cymbals": "Cymbals", "hardware": "Hardware",
-	"percussion": "Percussion", "electronic": "Electronics",
+	"percussion": "Percussion", "electronic": "Electronics", "room": "Room",
 }
 
 

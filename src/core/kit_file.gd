@@ -71,11 +71,18 @@ static func parse(text: String) -> Dictionary:
 	var unknown: Array[String] = []
 	var seen_ids := {}
 	var resized := 0
-	var raw_items: Variant = raw.get("items", [])
-	for r in (raw_items if typeof(raw_items) == TYPE_ARRAY else []):
+	# The room pieces put away while the walls are off are cleaned like the
+	# rest, then go back where the walls say (RoomRules.place_pieces).
+	var raw_items: Array = []
+	for list: Variant in [raw.get("items", []), _dig(raw, "environment.room.hidden_pieces")]:
+		if typeof(list) == TYPE_ARRAY:
+			raw_items.append_array(list)
+	for r in raw_items:
 		if typeof(r) != TYPE_DICTIONARY:
 			continue
-		var type_id: String = str(r.get("type", ""))
+		var placement := _clean_placement(r.get("placement"))
+		# A panel takes the type of the surface it is on.
+		var type_id := RoomPieces.type_for_surface(str(r.get("type", "")), placement.get("surface", ""))
 		var t := PartRegistry.get_type(type_id)
 		if t == null:
 			unknown.append(type_id)
@@ -92,7 +99,7 @@ static func parse(text: String) -> Dictionary:
 			"id": id,
 			"type": type_id,
 			"params": clean,
-			"placement": _clean_placement(r.get("placement")),
+			"placement": placement,
 			"locked": r.get("locked", false) if typeof(r.get("locked")) == TYPE_BOOL else false,
 		})
 	if resized > 0:
@@ -106,6 +113,8 @@ static func parse(text: String) -> Dictionary:
 	if removed > 0:
 		notes.append("Removed 1 piece whose mount was missing." if removed == 1 else "Removed %d pieces whose mount was missing." % removed)
 	RoomRules.enforce(doc)
+	RoomRules.place_pieces(doc)
+	RoomRules.sync_trap_heights(doc)
 	return {"doc": doc, "notes": notes}
 
 
@@ -166,6 +175,8 @@ static func _clean_placement(p: Variant) -> Dictionary:
 		return KitDoc.floor_placement(0, 0)
 	if p.get("kind", "") == "mount":
 		return KitDoc.mount_placement(str(p.get("parent", "")), str(p.get("socket", "")), clampf(_num(p.get("along"), 0.5), 0.0, 1.0), _num(p.get("spin"), 0.0))
+	if RoomPieces.KINDS.has(p.get("kind", "")):
+		return RoomPieces.clean_placement(p)
 	return KitDoc.floor_placement(_num(p.get("x"), 0.0), _num(p.get("z"), 0.0), _num(p.get("rot_y"), 0.0))
 
 
@@ -173,21 +184,23 @@ static func _num(v: Variant, fallback: float) -> float:
 	return float(v) if typeof(v) == TYPE_INT or typeof(v) == TYPE_FLOAT else fallback
 
 
-## Floor items are accepted; mounted items are accepted once their parent is,
-## if the mount rules allow them there. Whatever never gets accepted is dropped.
+## Floor items and room pieces are accepted where their type fits
+## (RoomPieces.fits); mounted items are accepted once their parent is, if the
+## mount rules allow them there. Whatever never gets accepted is dropped.
 static func _accepted_ids(base_doc: Dictionary, items: Array) -> Dictionary:
 	var work: Dictionary = base_doc.duplicate(true)
 	work["items"] = []
 	var accepted := {}
 	for it in items:
-		if it["placement"]["kind"] == "floor":
+		var kind: String = it["placement"]["kind"]
+		if (kind == "floor" or RoomPieces.KINDS.has(kind)) and RoomPieces.fits(it["type"], it["placement"]):
 			work["items"].append(it)
 			accepted[it["id"]] = true
 	var progress := true
 	while progress:
 		progress = false
 		for it in items:
-			if accepted.has(it["id"]) or not accepted.has(it["placement"]["parent"]):
+			if accepted.has(it["id"]) or it["placement"]["kind"] != "mount" or not accepted.has(it["placement"]["parent"]):
 				continue
 			if MountRules.can_mount(work, it["type"], it["id"], it["placement"]["parent"], it["placement"]["socket"]) == "":
 				work["items"].append(it)

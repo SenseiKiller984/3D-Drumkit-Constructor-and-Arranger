@@ -6,11 +6,11 @@ extends RefCounted
 
 var id: String = ""
 var name: String = ""
-var category: String = ""  # "drums" | "cymbals" | "hardware" | "percussion" | "electronic"
+var category: String = ""  # "drums" | "cymbals" | "hardware" | "percussion" | "electronic" | "room"
 var subcategory: String = ""
 var description: String = ""
 var params: Array[ParamDef] = []
-var mounts_on: PackedStringArray = PackedStringArray()  # "floor" and/or socket kinds
+var mounts_on: PackedStringArray = PackedStringArray()  # "floor", socket kinds, or room kinds (RoomPieces.MOUNT_KINDS)
 var default_holder: String = ""
 ## Params the default holder gets when it comes along with the piece, so the
 ## holder fits it (a side snare closes its snare stand's basket).
