@@ -184,7 +184,10 @@ func test_file_keeps_room_pieces_and_cleans_bad_ones() -> void:
 	assert_eq(a.get("params", {}).get("size"), "60x60", "keeping its params")
 	assert_eq(a.get("placement"), KitDoc.surface_placement("ceiling", 1.0, 1.0))
 	var b := KitDoc.find_item(doc, "b")
-	assert_eq(b.get("placement"), KitDoc.surface_placement("front", 0.0, 0.0), "an unknown surface becomes the front wall")
+	assert_eq(b.get("placement", {}).get("surface"), "front", "an unknown surface becomes the front wall")
+	# Its bad u and v become 0, and the panel then slides inside the wall.
+	assert_near(float(b.get("placement", {}).get("u", 0.0)), 0.3)
+	assert_near(float(b.get("placement", {}).get("v", 0.0)), 0.6)
 	assert_true(KitDoc.find_item(doc, "c").is_empty(), "a trap on a wall is dropped")
 	var d := KitDoc.find_item(doc, "d")
 	assert_eq(d.get("placement"), KitDoc.corner_placement("back_left"))

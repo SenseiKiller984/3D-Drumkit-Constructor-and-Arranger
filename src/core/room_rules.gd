@@ -36,6 +36,8 @@ static func after_setting(doc: Dictionary, path: String) -> void:
 	enforce(doc)
 	if path == "environment.room.enabled":
 		set_walls(doc, room["enabled"])
+	if path.begins_with("environment."):
+		keep_pieces_inside(doc)
 	sync_trap_heights(doc)
 
 
@@ -72,6 +74,48 @@ static func set_walls(doc: Dictionary, on: bool) -> void:
 ## Puts each room piece where the walls being on or off says.
 static func place_pieces(doc: Dictionary) -> void:
 	set_walls(doc, RoomGeometry.enabled(doc["environment"]))
+
+
+## The centre nearest `uv` that keeps a panel of `size` (across, up) inside
+## `surface`. In stage mode a back wall's panel stays above the stage, and so
+## does a side wall's beside a stage as wide as the room. A panel too tall to
+## clear the stage under the ceiling stays under the ceiling.
+static func clamp_panel(env: Dictionary, surface: String, size: Vector2, uv: Vector2) -> Vector2:
+	var extent := RoomGeometry.surface_size(env, surface)
+	var half := size * 0.5
+	var u := clampf(uv.x, half.x, maxf(half.x, extent.x - half.x))
+	var bottom := 0.0
+	if env["mode"] == "stage" and RoomGeometry.WALLS.has(surface) and surface != "front":
+		var stage: Dictionary = env["stage"]
+		var beside := surface == "back"
+		if not beside and float(stage["width"]) >= float(env["room"]["width"]) - RoomFit.SLACK:
+			# The stage is at the back: u 0 on the left wall, the far end on the right.
+			var depth := float(stage["depth"])
+			beside = u - half.x < depth if surface == "left" else u + half.x > extent.x - depth
+		if beside:
+			bottom = float(stage["height"])
+	var v := clampf(uv.y, half.y, maxf(half.y, extent.y - half.y))
+	v = maxf(v, minf(bottom + half.y, extent.y - half.y))
+	return Vector2(u, v)
+
+
+## Slides the panel `it` (a surface placement) inside its surface.
+static func keep_panel_inside(env: Dictionary, it: Dictionary) -> void:
+	var p: Dictionary = it["placement"]
+	var uv := Vector2(p["u"], p["v"])
+	var inside := clamp_panel(env, p["surface"], AcousticPanel.panel_size(it["params"]), uv)
+	# A Vector2 is less exact than the doc's numbers: only write what moved.
+	if inside.x != uv.x:
+		p["u"] = inside.x
+	if inside.y != uv.y:
+		p["v"] = inside.y
+
+
+## Slides every panel inside its surface.
+static func keep_pieces_inside(doc: Dictionary) -> void:
+	for it in doc["items"]:
+		if it["placement"]["kind"] == "surface":
+			keep_panel_inside(doc["environment"], it)
 
 
 ## Keeps every trap's `fit_height` at the ceiling's height above its base.

@@ -114,6 +114,7 @@ static func parse(text: String) -> Dictionary:
 		notes.append("Removed 1 piece whose mount was missing." if removed == 1 else "Removed %d pieces whose mount was missing." % removed)
 	RoomRules.enforce(doc)
 	RoomRules.place_pieces(doc)
+	RoomRules.keep_pieces_inside(doc)
 	RoomRules.sync_trap_heights(doc)
 	return {"doc": doc, "notes": notes}
 

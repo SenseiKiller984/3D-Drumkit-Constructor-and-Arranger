@@ -4,8 +4,9 @@ extends RefCounted
 ## No edit may put pieces through each other (Overlap): a move or turn stops
 ## where the pieces meet, and any other edit that would is refused with a
 ## notice. Pieces already through each other (a file made elsewhere) can
-## still be edited, as long as no new pair goes through. Loading, replacing
-## the kit and undo/redo are never checked.
+## still be edited, as long as no new pair goes through. With the walls on,
+## the walls stop pieces the same way (RoomFit). Loading, replacing the kit
+## and undo/redo are never checked.
 
 signal changed(reason: String)  # "load" | "items" | "params" | "settings" | "undo" | "redo"
 signal notice(text: String)
@@ -189,7 +190,10 @@ func try_add(specs: Array, updates: Dictionary = {}, find_room: bool = false) ->
 		var room_reason := RoomPieces.add_refusal(work, type_id, placement)
 		if room_reason != "":
 			return {"work": work, "ids": ids, "reason": room_reason}
-		work["items"].append({"id": id, "type": type_id, "params": ParamDef.sanitize(t.params, spec.get("params", {}), work["free_mode"]), "placement": placement, "locked": false})
+		var item := {"id": id, "type": type_id, "params": ParamDef.sanitize(t.params, spec.get("params", {}), work["free_mode"]), "placement": placement, "locked": false}
+		if placement["kind"] == "surface":
+			RoomRules.keep_panel_inside(work["environment"], item)
+		work["items"].append(item)
 		refs[spec.get("ref", id)] = id
 		ids.append(id)
 	RoomRules.sync_trap_heights(work)
@@ -596,11 +600,11 @@ func _drop_children_without_socket(d: Dictionary, parent_id: String) -> int:
 	return gone.size()
 
 
-## "" when `after` puts no new pair of pieces through each other, among the
-## pairs that involve `moved` ({id: true}) or anything mounted on them, that
-## the current kit does not already have; otherwise a message naming the
-## first new pair, moved piece first. `check` ({}) carries what one edit's
-## repeated checks can share.
+## "" when `after` puts no new piece through a wall (RoomFit) and no new pair
+## of pieces through each other, among `moved` ({id: true}) and anything
+## mounted on them, that the current kit does not already have; otherwise a
+## message naming the first new one, moved piece first. `check` ({}) carries
+## what one edit's repeated checks can share.
 func _new_overlap(after: Dictionary, moved: Dictionary, check: Dictionary) -> String:
 	if not check.has("only"):
 		var only := {}
@@ -613,7 +617,11 @@ func _new_overlap(after: Dictionary, moved: Dictionary, check: Dictionary) -> St
 	var only: Dictionary = check["only"]
 	if only.is_empty():
 		return ""
-	var pairs := Overlap.pairs(after, KitWorld.compute(after), only)
+	var world := KitWorld.compute(after)
+	var walled := _new_through_wall(after, world, only, check)
+	if walled != "":
+		return walled
+	var pairs := Overlap.pairs(after, world, only)
 	if pairs.is_empty():
 		return ""
 	if not check.has("before"):
@@ -630,6 +638,24 @@ func _new_overlap(after: Dictionary, moved: Dictionary, check: Dictionary) -> St
 			a = b
 			b = swap
 		return "%s would go through %s." % [(a["type"] as PartType).parts_label(a["item"]["params"], units), (b["type"] as PartType).parts_label(b["item"]["params"], units)]
+	return ""
+
+
+## `_new_overlap` for the walls: the first of `only` that is through a wall
+## (or the stage or riser) in `after` and wasn't in the current kit.
+func _new_through_wall(after: Dictionary, world: Dictionary, only: Dictionary, check: Dictionary) -> String:
+	if not RoomGeometry.enabled(after["environment"]):
+		return ""
+	for id in only:
+		var through := RoomFit.blocked_by(after, world, id)
+		if through == "":
+			continue
+		if not check.has("world"):
+			check["world"] = KitWorld.compute(doc)
+		if RoomFit.blocked_by(doc, check["world"], id) != "":
+			continue
+		var it := KitDoc.find_item(after, id)
+		return "%s would go through %s." % [PartRegistry.get_type(it["type"]).parts_label(it["params"], after.get("units", "in")), through]
 	return ""
 
 
