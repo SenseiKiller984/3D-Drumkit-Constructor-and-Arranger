@@ -920,3 +920,114 @@ func test_a_starter_kit_fix_past_two_refused_steps() -> void:
 	var after := _m(store.doc)
 	assert_true(float(Arrangement.entry(after, tom["id"])["over"]) < float(Arrangement.entry(m, tom["id"])["over"]), "nearer")
 	assert_eq(_worse(m, after, []), [])
+
+
+## A starter kit for a drummer `height_cm` tall, every piece played every bar.
+func _every_bar(name: String, height_cm: float) -> Dictionary:
+	var doc := StarterKits.build(name)
+	doc["drummer"]["height_cm"] = height_cm
+	for it in doc["items"]:
+		if Importance.playable(it["type"]):
+			it["importance"] = "every_bar"
+	return doc
+
+
+## Every lever the too_far tip about `pid` has, each stepped through all its
+## steps: the candidates the store passes, cheapest first.
+func _clean_candidates(store: KitStore, world: Dictionary, m: Dictionary, pid: String) -> Array:
+	var ctx := ArrangementFix._context(store.doc, world, m)
+	var out := []
+	for first in ArrangementFix._too_far(ctx, pid):
+		var lever: Dictionary = first["lever"]
+		var ways := 1 if first["changes"][0].has("placement") else 2
+		for way in ways:
+			for k in range(1, int(lever["n"]) + 1):
+				var r: Dictionary = (lever["try"] as Callable).call(way, k, k - 1, true)
+				if not r.is_empty() and not r["c"].is_empty() and store.check_changes(r["c"]["changes"]) == "":
+					out.append(r["c"])
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["cost"] < b["cost"])
+	return out
+
+
+## Crowded starter kits whose first steps go through other pieces, one
+## further step on the same lever being clean (the final review's cases):
+## the Fix is there, and no clean step of any lever is smaller.
+func test_a_continued_fix_is_the_smallest_clean_step() -> void:
+	for case in [["Fusion", 150.0, "crash_cymbal", 18.0], ["Fusion", 150.0, "rack_tom", 12.0],
+			["Jazz 4-piece", 175.0, "crash_ride_cymbal", 18.0], ["Hybrid", 150.0, "multi_pad", 0.0]]:
+		var store := KitStore.new(_every_bar(case[0], case[1]))
+		var piece := {}
+		for it in store.doc["items"]:
+			if it["type"] == case[2] and (case[3] == 0.0 or float(it["params"].get("size", it["params"].get("diameter", 0.0))) == case[3]):
+				piece = it
+				break
+		var label := "%s %d cm, %s" % [case[0], case[1], case[2]]
+		assert_false(piece.is_empty(), "setup: %s" % label)
+		if piece.is_empty():
+			continue
+		var world := KitWorld.compute(store.doc)
+		var m := Arrangement.measure(store.doc, world)
+		var got := _fix_for(store, piece["id"])
+		assert_eq(got.get("tip", {}).get("kind"), "too_far", "setup: %s" % label)
+		var clean := _clean_candidates(store, world, m, piece["id"])
+		assert_false(clean.is_empty(), "setup: %s has a clean step" % label)
+		if clean.is_empty():
+			continue
+		var fix: Array = got.get("fix", [])
+		assert_false(fix.is_empty(), "%s: no Fix, though a step %.0f is clean" % [label, clean[0]["cost"]])
+		var cost := -1.0
+		for c in clean:
+			if c["changes"] == fix:
+				cost = c["cost"]
+				break
+		assert_true(cost >= 0.0 and cost <= float(clean[0]["cost"]) + 0.5,
+			"%s: the Fix costs %.1f, the smallest clean step %.1f" % [label, cost, clean[0]["cost"]])
+
+
+## A slide's candidate is the kit worked out where the stand lands: on a
+## riser the same as working the whole kit out again.
+func test_a_slide_world_is_the_kit_worked_out() -> void:
+	var slides := 0
+	for width in [1.6, 2.0]:
+		var doc := _riser_doc(width, 0.0)
+		var crash := _first_of_type(doc, "crash_cymbal")
+		var world := KitWorld.compute(doc)
+		var m := Arrangement.measure(doc, world)
+		var ctx := ArrangementFix._context(doc, world, m)
+		var chain := ArrangementFix._chain(ctx, crash["id"])
+		var c := ArrangementFix._slide(ctx, crash["id"], chain[-1], ArrangementFix._metric("too_far", m["body"]))
+		if c.is_empty():
+			continue
+		slides += 1
+		var full := KitWorld.compute(c["variant"])
+		for id in full["xforms"]:
+			var a: Transform3D = c["world"]["xforms"][id]
+			var b: Transform3D = full["xforms"][id]
+			assert_true(a.origin.distance_to(b.origin) < 1e-4 and a.basis.is_equal_approx(b.basis), "%.1f m riser: %s" % [width, id])
+	assert_true(slides > 0, "setup: a slide candidate")
+
+
+## Metal for a 150 cm drummer: the hi-hat's slide moves the whole drum rack,
+## and every step of it leaves some piece on the rack worse. Ruling that out
+## step after step is still quick.
+func test_a_fix_on_a_big_rack_is_fast() -> void:
+	var store := KitStore.new(StarterKits.build("Metal double-kick"))
+	store.doc["drummer"]["height_cm"] = 150.0
+	var world := KitWorld.compute(store.doc)
+	Overlap.check(store.doc, world)
+	var m := Arrangement.measure(store.doc, world)
+	var hats := _first_of_type(store.doc, "hihat_cymbals")
+	var tip := {}
+	for t in Arrangement.tips(store.doc, world, m):
+		if (t["ids"] as PackedStringArray).has(hats["id"]):
+			tip = t
+	assert_eq(tip.get("kind"), "too_far", "setup")
+	if tip.is_empty():
+		return
+	var work := func() -> void: ArrangementFix.find(store, world, m, tip)
+	var best := INF
+	var runs := 0
+	while runs < 3 or (best >= 20.0 and runs < 7):
+		best = minf(best, KitStats.timed(work))
+		runs += 1
+	assert_true(best < 20.0, "%.2f ms at the reference speed (budget 20, best of %d)" % [best, runs])
