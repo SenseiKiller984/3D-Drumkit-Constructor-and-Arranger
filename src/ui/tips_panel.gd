@@ -31,12 +31,12 @@ func _init() -> void:
 
 
 ## "Effort: 62", then "→ …" while the fixes are pending (`after` < 0), or what
-## all the fixes would bring it down to.
+## all the fixes would bring it down to when that reads lower.
 static func effort_line(effort: float, after: float) -> String:
 	var line := "Effort: %d" % roundi(effort)
 	if after < 0.0:
 		return line + " → …"
-	if after < effort:
+	if roundi(after) < roundi(effort):
 		return line + " → %d after all fixes" % roundi(after)
 	return line
 

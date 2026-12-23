@@ -67,6 +67,9 @@ func test_effort_lines() -> void:
 	assert_eq(TipsPanel.effort_line(62.4, 47.6), "Effort: 62 → 48 after all fixes")
 	assert_eq(TipsPanel.effort_line(0.0, 0.0), "Effort: 0")
 	assert_eq(TipsPanel.effort_line(62.4, 62.4), "Effort: 62")
+	# A drop that rounds to nothing says nothing.
+	assert_eq(TipsPanel.effort_line(62.3, 61.6), "Effort: 62")
+	assert_eq(TipsPanel.effort_line(62.3, 61.4), "Effort: 62 → 61 after all fixes")
 
 
 func test_the_page_reads_in_order() -> void:
