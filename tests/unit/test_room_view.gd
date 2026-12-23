@@ -374,3 +374,63 @@ func test_panels_go_with_their_faded_surface() -> void:
 	assert_eq(kv.node_for(panel).process_mode, Node.PROCESS_MODE_INHERIT)
 	rv.free()
 	kv.free()
+
+
+
+## A box drag round the kit leaves a faded panel alone, as a click does: in
+## the front view of the --walls=tips room the front wall's panel lies across
+## the kit.
+func test_box_select_skips_faded_panels() -> void:
+	var vp := SubViewport.new()
+	vp.size = Vector2i(1600, 900)
+	vp.own_world_3d = true
+	_root().add_child(vp)
+	var rig := CameraRig.new()
+	vp.add_child(rig)
+	var s := KitStore.new(StarterKits.build("Rock 5-piece"))
+	(load("res://src/main.gd") as GDScript).apply_start_args(s, {"walls": "tips"})
+	var env: Dictionary = s.doc["environment"]
+	var panels := PackedStringArray()
+	for it in s.doc["items"]:
+		if RoomPieces.is_room_piece(it) and it["placement"].get("surface", "") == "front":
+			panels.append(it["id"])
+	assert_eq(panels.size(), 1, "setup: the tips hang a panel on the front wall")
+	var kv := KitView.new()
+	kv.bind(s)
+	vp.add_child(kv)
+	rig.apply_preset("front", kv.items_box(), BodyDims.for_kit(s.doc, KitWorld.compute(s.doc))["eye"], true)
+	_orbit_to(rig, rig.yaw, rig.pitch, 6.0)  # stepped back, the panel is in front of the kit
+	var cam := rig.camera()
+	var rv := _view(env)
+	rv.update_fade(cam.global_position)
+	assert_true(rv.faded_surfaces().has("front"), "setup: the front view is outside the front wall")
+	# A drag round the kit on screen: its bounds' corners, a little grown.
+	var box := kv.items_box()
+	var round_kit := Rect2(cam.unproject_position(box.position), Vector2.ZERO)
+	for i in 8:
+		round_kit = round_kit.expand(cam.unproject_position(box.get_endpoint(i)))
+	round_kit = round_kit.grow(10.0)
+	var kit := PackedStringArray()
+	for it in s.doc["items"]:
+		if not RoomPieces.is_room_piece(it):
+			kit.append(it["id"])
+	var inter := Interaction.new()
+	inter.store = s
+	inter.kit_view = kv
+	inter.rig = rig
+	inter.viewport = vp
+	inter._box = Panel.new()
+	var on_panel := cam.unproject_position(MeshKit.aabb_of_node(kv.node_for(panels[0])).get_center())
+	assert_eq(inter.item_at(on_panel), panels[0], "setup: with the wall drawn, a click picks the panel")
+	inter._box_select(round_kit)
+	assert_true(inter.selection.has(panels[0]), "setup: and it is in the box")
+	kv.set_faded_surfaces(rv.faded_surfaces())
+	assert_true(inter.item_at(on_panel) != panels[0], "a click goes through a faded panel")
+	inter.select(PackedStringArray())
+	inter._box_select(round_kit)
+	assert_false(inter.selection.has(panels[0]), "a faded panel is not box-selected")
+	assert_eq(inter.selection, kit, "the kit is")
+	inter._box.free()
+	inter.free()
+	rv.free()
+	vp.free()

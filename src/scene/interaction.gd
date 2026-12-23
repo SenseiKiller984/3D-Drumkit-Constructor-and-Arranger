@@ -577,6 +577,8 @@ func _box_select(r: Rect2) -> void:
 	var xf: Dictionary = kit_view.latest_world()["xforms"]
 	for it in store.doc["items"]:
 		var n := kit_view.node_for(it["id"])
+		if n != null and not n.visible:
+			continue  # hidden, e.g. a panel on a faded wall: as unpickable as by click
 		var p: Vector3 = MeshKit.aabb_of_node(n).get_center() if n != null else (xf.get(it["id"], Transform3D.IDENTITY) as Transform3D).origin
 		if cam.is_position_behind(p):
 			continue
