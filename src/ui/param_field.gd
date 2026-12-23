@@ -124,6 +124,15 @@ func set_value(v: Variant) -> void:
 	_syncing = false
 
 
+## Stops a number's slider at `v` (in the stored unit), short of its own
+## maximum, without emitting anything; the box still takes any value.
+func set_slider_max(v: float) -> void:
+	_syncing = true
+	slider.max_value = to_display(v)
+	slider.set_value_no_signal(display_value())
+	_syncing = false
+
+
 ## Applies a value entered in display units (or an option, bool or colour) as
 ## if the user had entered it: clamps, converts once, emits when it changed.
 func set_display_value(v: Variant) -> void:

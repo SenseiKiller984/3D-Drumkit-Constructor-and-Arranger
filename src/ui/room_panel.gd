@@ -19,6 +19,11 @@ const SIZES := [
 	["from_back", "From back wall", true],
 	["from_left", "From left wall", true],
 ]
+## Sizes whose sliders run exponentially, so a room of a few metres gets
+## most of their travel.
+const EXP_SIZES := ["length", "width", "height"]
+## The kit's spot settings and the size each one's slider stops at.
+const SPOT_LIMITS := {"from_back": "length", "from_left": "width"}
 ## [surface, label, kind of material]
 const SURFACES := [
 	["floor", "Floor", "floor"],
@@ -118,6 +123,17 @@ func refresh() -> void:
 		return
 	for path in fields:
 		(fields[path] as ParamField).set_value(KitSettingsPanel._read(store.doc, path))
+	_cap_spot_sliders()
+
+
+## The kit's spot sliders stop at the room's length and width (RoomRules
+## holds a typed value there too).
+func _cap_spot_sliders() -> void:
+	var room: Dictionary = store.doc["environment"]["room"]
+	for key in SPOT_LIMITS:
+		var f: ParamField = fields.get("environment.room." + key)
+		if f != null:
+			f.set_slider_max(float(room[SPOT_LIMITS[key]]))
 
 
 ## Shows what RoomAnalysis.compute worked out.
@@ -159,6 +175,8 @@ func _rebuild() -> void:
 			var path: String = "environment.room." + s[0]
 			var rule: Dictionary = KitStore._SETTINGS[path]
 			_field(ParamDef.number(path, s[1], "m", rule["min"], rule["max"], float(env["room"][s[0]])))
+			(fields[path] as ParamField).slider.exp_edit = EXP_SIZES.has(s[0])
+	_cap_spot_sliders()
 	_section("Materials")
 	for s in SURFACES:
 		var options := AcousticMaterials.options(s[2])

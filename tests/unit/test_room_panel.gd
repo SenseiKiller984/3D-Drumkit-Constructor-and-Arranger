@@ -209,6 +209,35 @@ func test_typing_keeps_focus() -> void:
 	_free()
 
 
+## The size sliders run exponentially, so normal rooms get most of their
+## travel; the kit's spot sliders stop at the room's length and width.
+func test_room_sliders_fit_the_room() -> void:
+	for units in ["in", "cm"]:
+		var doc := _doc()
+		doc["units"] = units
+		var p := _panel(doc)
+		for key in ["length", "width", "height"]:
+			var f: ParamField = p.fields["environment.room." + key]
+			assert_true(f.slider.exp_edit, key + " slider is exponential")
+			assert_near(f.slider.min_value, f.to_display(KitStore._SETTINGS["environment.room." + key]["min"]), 1e-6, key)
+			assert_near(f.slider.max_value, f.to_display(KitStore._SETTINGS["environment.room." + key]["max"]), 1e-6, key)
+		var back: ParamField = p.fields["environment.room.from_back"]
+		var left: ParamField = p.fields["environment.room.from_left"]
+		assert_false(back.slider.exp_edit)
+		assert_near(back.slider.max_value, back.to_display(4.5), 1e-6, "from the back wall: up to the room's length")
+		assert_near(left.slider.max_value, left.to_display(3.5), 1e-6, "from the left wall: up to its width")
+		p.store.set_setting("environment.room.length", 3.0)
+		p.store.set_setting("environment.room.width", 2.5)
+		p.refresh()
+		assert_near(back.slider.max_value, back.to_display(3.0), 1e-6, "follows the length")
+		assert_near(left.slider.max_value, left.to_display(2.5), 1e-6, "follows the width")
+		assert_near(p.store.doc["environment"]["room"]["from_left"], 1.75, 1e-9, "the kit's spot is where it was")
+		# Typed in, a value past the wall is still held at it.
+		back.set_display_value(back.to_display(50.0))
+		assert_near(p.store.doc["environment"]["room"]["from_back"], 3.0, 1e-9)
+	_free()
+
+
 func test_a_change_of_units_rebuilds() -> void:
 	var p := _panel(_doc())
 	var length: ParamField = p.fields["environment.room.length"]

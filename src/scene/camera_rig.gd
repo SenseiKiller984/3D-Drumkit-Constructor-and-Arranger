@@ -6,6 +6,9 @@ extends Node3D
 
 const TWEEN_TIME := 0.35
 const PRESETS := ["drummer", "front", "side", "top"]
+## How far up orbiting can tilt the view (degrees; it always looks down a
+## little).
+const MAX_PITCH := -2.0
 
 var target := Vector3(0, 0.7, -0.3)
 var yaw := 200.0  # degrees about +Y; 0 = camera behind the target on +Z, looking -Z
@@ -98,7 +101,9 @@ func orbit(delta: Vector2) -> void:
 		ortho = false
 		distance = maxf(ortho_size * 1.4, 1.0)
 	yaw = fposmod(yaw - delta.x * 0.3, 360.0)
-	pitch = clampf(pitch - delta.y * 0.3, -89.5, -2.0)
+	# Looking up or level (after look_at_spot), it carries on from there
+	# rather than snapping down into the range, and never goes further up.
+	pitch = clampf(pitch - delta.y * 0.3, -89.5, maxf(MAX_PITCH, pitch))
 	_apply()
 
 
@@ -160,7 +165,8 @@ func apply_preset(name_: String, kit_box: AABB, eye: Vector3, instant: bool = fa
 
 
 ## Turns the camera to a spot: it sits `distance_` along `normal` from
-## `point`, looking at it.
+## `point`, looking at it. For a ceiling spot it looks straight up, past
+## where orbiting goes; the next orbit carries on from there.
 func look_at_spot(point: Vector3, normal: Vector3, distance_: float, instant: bool = false) -> void:
 	var n := normal.normalized()
 	# The camera sits at target + basis.z × distance (see _apply).

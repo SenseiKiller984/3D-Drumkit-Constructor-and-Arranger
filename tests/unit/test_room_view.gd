@@ -293,6 +293,65 @@ func test_look_at_spot_puts_the_camera_inside() -> void:
 	rig.free()
 
 
+## After Show, the first orbit carries on from where the camera looks: from
+## a ceiling spot (looking straight up) or a wall's (level), outside the
+## orbit's usual range, it doesn't snap the view. Within the range it is as
+## before.
+func test_orbit_after_show_carries_on_without_a_snap() -> void:
+	var env: Dictionary = _store().doc["environment"]
+	var rig := CameraRig.new()
+	var up := RoomPanel.spot_view(env, {"surface": "ceiling", "u": 1.0, "v": 1.0})
+	rig.look_at_spot(up["point"], up["normal"], up["distance"], true)
+	assert_near(rig.pitch, 90.0, 1e-3, "looking up at the ceiling spot")
+	rig.orbit(Vector2(0, -10))
+	assert_near(rig.pitch, 90.0, 1e-3, "it goes no further up than it was")
+	var at := rig.camera().transform.origin
+	rig.orbit(Vector2(0, 2))
+	assert_near(rig.pitch, 89.4, 1e-3, "a small drag turns it a little")
+	var moved := rig.camera().transform.origin.distance_to(at)
+	assert_true(moved < 0.05, "and the camera barely moves (%.3f m)" % moved)
+	rig.orbit(Vector2(0, 400))
+	assert_near(rig.pitch, 89.4 - 120.0, 1e-3, "down into the usual range")
+	rig.orbit(Vector2(0, -400))
+	assert_near(rig.pitch, -2.0, 1e-3, "and kept in it")
+	var wall := RoomPanel.spot_view(env, {"surface": "left", "u": 1.0, "v": 1.2})
+	rig.look_at_spot(wall["point"], wall["normal"], wall["distance"], true)
+	assert_near(rig.pitch, 0.0, 1e-3)
+	rig.orbit(Vector2(0, 1))
+	assert_near(rig.pitch, -0.3, 1e-3, "a wall spot's level view goes on from level")
+	rig.apply_preset("top", AABB(Vector3(-1, 0, -1), Vector3(2, 1, 2)), Vector3.ZERO, true)
+	rig.orbit(Vector2(0, 1))
+	assert_near(rig.pitch, -89.5, 1e-3, "the top view's first orbit as before")
+	rig.free()
+
+
+## A bass trap goes, and can't be picked, while both walls of its corner are
+## faded out of the camera's way: a floor-to-ceiling trap would block a view
+## from that corner. With one of them back it shows.
+func test_traps_go_with_both_their_walls() -> void:
+	var s := _store()
+	var env: Dictionary = s.doc["environment"]
+	var trap := s.add_item("bass_trap", KitDoc.corner_placement("front_left"))
+	var other := s.add_item("bass_trap", KitDoc.corner_placement("back_right"))
+	assert_true(trap != "" and other != "", "setup: traps in")
+	var kv := KitView.new()
+	kv.bind(s)
+	var rv := _view(env)
+	# Out past the front left corner.
+	var corner := RoomGeometry.corner_frame(env, "front_left")
+	rv.update_fade(corner.origin + (-corner.basis.x - corner.basis.z) * 1.5 + Vector3.UP * 1.2)
+	assert_eq(rv.faded_surfaces(), {"front": true, "left": true}, "setup: both its walls are faded")
+	kv.set_faded_surfaces(rv.faded_surfaces())
+	assert_false(kv.node_for(trap).visible, "the trap goes with them")
+	assert_eq(kv.node_for(trap).process_mode, Node.PROCESS_MODE_DISABLED, "and can't be picked")
+	assert_true(kv.node_for(other).visible, "a trap in another corner stays")
+	kv.set_faded_surfaces({"front": true})
+	assert_true(kv.node_for(trap).visible, "one wall back: it shows")
+	assert_eq(kv.node_for(trap).process_mode, Node.PROCESS_MODE_INHERIT)
+	rv.free()
+	kv.free()
+
+
 func test_reflections_see_the_whole_room() -> void:
 	var s := _store()
 	s.set_setting("environment.room.materials.left", "glass")

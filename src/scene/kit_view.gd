@@ -126,28 +126,39 @@ func sync() -> void:
 	drummer.update_from(doc, _world)
 
 
-## Hides the panels on `surfaces` ({surface: true}): their wall or ceiling
-## has faded out of the camera's way, so they go with it, and a click there
-## reaches what is behind them. The others show again.
+## Hides the panels on `surfaces` ({surface: true}), and the traps in a
+## corner whose two walls both are: their walls or ceiling have faded out of
+## the camera's way, so they go with them, and a click there reaches what is
+## behind them. The others show again.
 func set_faded_surfaces(surfaces: Dictionary) -> void:
 	if surfaces == _faded:
 		return
 	_faded = surfaces.duplicate()
 	for it in _store.doc["items"]:
-		if it["placement"]["kind"] == "surface" and _nodes.has(it["id"]):
+		if RoomPieces.is_room_piece(it) and _nodes.has(it["id"]):
 			_show(it)
 
 
-## Shows a placed item unless it is a panel on a faded surface; a hidden
-## panel leaves the physics world, so rays miss it.
+## Shows a placed item unless it is a room piece gone with its faded walls
+## (_gone); a hidden piece leaves the physics world, so rays miss it.
 func _show(it: Dictionary) -> void:
 	var n: Node3D = _nodes[it["id"]]
-	var p: Dictionary = it["placement"]
-	var faded: bool = p["kind"] == "surface" and _faded.has(p["surface"])
+	var faded := _gone(it["placement"])
 	n.visible = _world["xforms"].has(it["id"]) and not faded
 	var mode := Node.PROCESS_MODE_DISABLED if faded else Node.PROCESS_MODE_INHERIT
 	if n.process_mode != mode:
 		n.process_mode = mode
+
+
+## Whether a piece placed at `p` goes with the faded surfaces: a panel on
+## one, or a trap in a corner whose two walls are both faded.
+func _gone(p: Dictionary) -> bool:
+	match p["kind"]:
+		"surface":
+			return _faded.has(p["surface"])
+		"corner":
+			return Array(RoomGeometry.corner_walls(p["corner"])).all(func(w: String) -> bool: return _faded.has(w))
+	return false
 
 
 ## Rebuilds every piece (after the detail level changes).
