@@ -4,7 +4,7 @@ extends TestCase
 func test_new_doc_shape() -> void:
 	var d := KitDoc.new_doc("My kit")
 	assert_eq(d["format"], "drumkit")
-	assert_eq(d["version"], 3)
+	assert_eq(d["version"], 4)
 	assert_eq(d["name"], "My kit")
 	assert_eq(d["units"], "in")
 	assert_eq(d["free_mode"], false)

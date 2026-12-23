@@ -19,7 +19,7 @@ func _walled_stage() -> KitStore:
 
 func test_new_kits_have_walls_off_and_a_practice_room() -> void:
 	var d := KitDoc.new_doc()
-	assert_eq(d["version"], 3)
+	assert_eq(d["version"], 4)
 	var want := RoomRules.PRACTICE.duplicate(true)
 	want.merge({"enabled": false, "audience": "empty", "playing": "medium", "hidden_pieces": [], "saved": {}})
 	assert_eq(d["environment"]["room"], want)

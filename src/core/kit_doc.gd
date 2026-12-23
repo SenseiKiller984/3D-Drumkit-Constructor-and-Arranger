@@ -2,7 +2,7 @@ class_name KitDoc
 ## Helpers for the kit document: a plain, JSON-safe Dictionary.
 
 const FORMAT := "drumkit"
-const VERSION := 3
+const VERSION := 4
 
 
 static func new_doc(p_name: String = "Untitled kit") -> Dictionary:

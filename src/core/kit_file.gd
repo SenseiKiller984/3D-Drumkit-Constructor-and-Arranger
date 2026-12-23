@@ -16,7 +16,13 @@ const DECIMALS := 9
 
 
 static func serialize(doc: Dictionary) -> String:
-	return JSON.stringify(_rounded(doc), "\t", true, true)
+	var out: Dictionary = _rounded(doc)
+	# Always written, so the kit opens the same everywhere.
+	for it in out["items"]:
+		var value := Importance.of(doc, it)
+		if value != "":
+			it["importance"] = value
+	return JSON.stringify(out, "\t", true, true)
 
 
 ## A copy of `v` with every float rounded to DECIMALS places.
@@ -97,13 +103,18 @@ static func parse(text: String) -> Dictionary:
 		var clean := ParamDef.sanitize(t.params, params, doc["free_mode"])
 		if r.get(_FROM_CYMBAL, false) and params.has("size") and clean["size"] != params["size"]:
 			resized += 1
-		items.append({
+		var item := {
 			"id": id,
 			"type": type_id,
 			"params": clean,
 			"placement": placement,
 			"locked": r.get("locked", false) if typeof(r.get("locked")) == TYPE_BOOL else false,
-		})
+		}
+		# Missing or unknown, it starts at its type's value (Importance.of).
+		var importance := Importance.clean(r.get("importance"))
+		if importance != "" and Importance.playable(type_id):
+			item["importance"] = importance
+		items.append(item)
 	if resized > 0:
 		notes.append("Adjusted 1 cymbal size to fit its new catalog entry." if resized == 1 else "Adjusted %d cymbal sizes to fit their new catalog entries." % resized)
 	if unknown.size() > 0:

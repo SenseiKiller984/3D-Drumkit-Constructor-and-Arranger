@@ -39,7 +39,7 @@ func test_not_a_kit_file() -> void:
 
 
 func test_newer_version_refused() -> void:
-	assert_eq(KitFile.parse("{\"format\":\"drumkit\",\"version\":4,\"items\":[]}")["error"], "This kit was made by a newer version of the app.")
+	assert_eq(KitFile.parse("{\"format\":\"drumkit\",\"version\":5,\"items\":[]}")["error"], "This kit was made by a newer version of the app.")
 
 
 func test_missing_sections_are_filled() -> void:
@@ -231,11 +231,11 @@ func test_missing_or_unknown_kind_opens_as_a_crash() -> void:
 		assert_false(_cym(r, i)["params"].has("kind"), str(i))
 
 
-func test_a_kit_saved_now_says_version_3_and_reopens_the_same() -> void:
-	assert_eq(KitDoc.VERSION, 3)
+func test_a_kit_saved_now_says_version_4_and_reopens_the_same() -> void:
+	assert_eq(KitDoc.VERSION, 4)
 	var d := StarterKits.build("Metal double-kick")
 	var text := KitFile.serialize(d)
-	assert_eq(JSON.parse_string(text)["version"], 3.0)
+	assert_eq(JSON.parse_string(text)["version"], 4.0)
 	var r := KitFile.parse(text)
 	assert_eq(r["notes"], PackedStringArray())
 	assert_eq(KitFile.serialize(r["doc"]), text)
@@ -270,7 +270,7 @@ func test_saved_rooms_round_trip() -> void:
 	var r := KitFile.parse(KitFile.serialize(s.doc))
 	assert_eq(r["notes"].size(), 0)
 	assert_eq(r["doc"], s.doc)
-	assert_eq(r["doc"]["version"], 3)
+	assert_eq(r["doc"]["version"], 4)
 	var back := KitStore.new(r["doc"])
 	back.set_setting("environment.mode", "floor")
 	assert_eq(back.doc["environment"]["room"]["length"], 6.0)
@@ -334,3 +334,66 @@ func test_a_bad_room_is_repaired() -> void:
 	assert_eq(room["width"], 15.0, "the room fits round the stage")
 	assert_eq(room["materials"], RoomRules.HALL["materials"], "bad materials take the hall's")
 	assert_eq(room["height"], 6.0)
+
+
+# --- version 4: importance ----------------------------------------------------
+
+func _item_of(doc: Dictionary, type_id: String) -> Dictionary:
+	for it in doc["items"]:
+		if it["type"] == type_id:
+			return it
+	fail("no %s in the kit" % type_id)
+	return {}
+
+
+## A starter kit as a version 3 file had it: no "importance" keys.
+func _rock_raw(version: int) -> Dictionary:
+	var raw := StarterKits.build("Rock 5-piece")
+	raw["version"] = version
+	return raw
+
+
+func test_version_3_opens_with_starting_values() -> void:
+	var r := KitFile.parse(JSON.stringify(_rock_raw(3)))
+	assert_eq(r["notes"], PackedStringArray())
+	assert_eq(r["doc"]["version"], 4)
+	assert_eq(Importance.of(r["doc"], _item_of(r["doc"], "ride_cymbal")), "often")
+	assert_eq(Importance.of(r["doc"], _item_of(r["doc"], "snare_drum")), "every_bar")
+
+
+func test_version_4_keeps_importance() -> void:
+	var raw := _rock_raw(4)
+	_item_of(raw, "snare_drum")["importance"] = "rarely"
+	var r := KitFile.parse(JSON.stringify(raw))
+	assert_eq(r["notes"], PackedStringArray())
+	assert_eq(_item_of(r["doc"], "snare_drum").get("importance"), "rarely")
+	# Saving writes every playable item's value, so compare what is written.
+	var text := KitFile.serialize(r["doc"])
+	var again := KitFile.parse(text)
+	assert_eq(_item_of(again["doc"], "snare_drum").get("importance"), "rarely")
+	assert_eq(KitFile.serialize(again["doc"]), text)
+
+
+func test_save_writes_importance_for_every_playable_item() -> void:
+	var text := KitFile.serialize(StarterKits.build("Rock 5-piece"))
+	var raw: Dictionary = JSON.parse_string(text)
+	for it in raw["items"]:
+		assert_eq(it.has("importance"), Importance.playable(it["type"]), it["type"])
+
+
+func test_save_leaves_the_kit_as_it_was() -> void:
+	var d := StarterKits.build("Rock 5-piece")
+	var before := d.duplicate(true)
+	KitFile.serialize(d)
+	assert_eq(d, before)
+
+
+func test_unknown_importance_and_keys_on_stands_are_dropped() -> void:
+	var raw := _rock_raw(4)
+	_item_of(raw, "snare_drum")["importance"] = "loud"
+	_item_of(raw, "snare_stand")["importance"] = "often"
+	var r := KitFile.parse(JSON.stringify(raw))
+	assert_eq(r["notes"], PackedStringArray())
+	assert_eq(Importance.of(r["doc"], _item_of(r["doc"], "snare_drum")), "every_bar")
+	assert_false(_item_of(r["doc"], "snare_drum").has("importance"))
+	assert_false(_item_of(r["doc"], "snare_stand").has("importance"))

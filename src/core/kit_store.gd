@@ -8,7 +8,7 @@ extends RefCounted
 ## the walls stop pieces the same way (RoomFit). Loading, replacing the kit
 ## and undo/redo are never checked.
 
-signal changed(reason: String)  # "load" | "items" | "params" | "settings" | "undo" | "redo"
+signal changed(reason: String)  # "load" | "items" | "params" | "importance" | "settings" | "undo" | "redo"
 signal notice(text: String)
 
 const MAX_HISTORY := 200
@@ -348,6 +348,24 @@ func set_locked(ids: PackedStringArray, locked: bool) -> void:
 			doc["items"][idx]["locked"] = locked
 	if touched:
 		changed.emit("items")
+
+
+## Sets how often the playable pieces among `ids` are played, as one undo
+## step. Locked pieces too: nothing moves.
+func set_importance(ids: PackedStringArray, value: String) -> void:
+	if Importance.clean(value) == "":
+		return
+	var targets: Array[int] = []
+	for id in ids:
+		var idx := KitDoc.index_of(doc, id)
+		if idx >= 0 and Importance.playable(doc["items"][idx]["type"]) and Importance.of(doc, doc["items"][idx]) != value:
+			targets.append(idx)
+	if targets.is_empty():
+		return
+	_snapshot()
+	for idx in targets:
+		doc["items"][idx]["importance"] = value
+	changed.emit("importance")
 
 
 ## Moves the unlocked floor pieces among `ids` by (dx, dz) metres, or as far
