@@ -220,3 +220,52 @@ func test_high_picks_use_the_normal_model_after_flush() -> void:
 	assert_eq(_pick_triangles(_pick_of(v, snare)), _normal_triangles("snare_drum", it["params"]), "picking uses the Normal model")
 	assert_eq(_pick_triangles(_pick_of(v, _first_of_type(s.doc, "kick_drum"))), _normal_triangles("kick_drum", KitDoc.find_item(s.doc, _first_of_type(s.doc, "kick_drum"))["params"]), "pieces built in High too")
 	v.free()
+
+
+func test_tip_highlight() -> void:
+	var s := KitStore.new(StarterKits.build("Rock 5-piece"))
+	var v := KitView.new()
+	v.bind(s)
+	var ride := _first_of_type(s.doc, "ride_cymbal")
+	v.set_highlight(PackedStringArray([ride]), "tip")
+	assert_eq(v.highlighted("tip"), PackedStringArray([ride]))
+	assert_true(_any_overlay(v.node_for(ride)))
+	var teal := Color(0.2, 0.85, 0.75, 0.35)
+	var mi: MeshInstance3D = v.node_for(ride).find_children("*", "MeshInstance3D", true, false)[0]
+	var tint := mi.material_overlay as ShaderMaterial
+	assert_eq(tint.get_shader_parameter("color"), teal)
+	assert_true(tint.next_pass == null)
+	# Selected too: the tint, with the selection outline over it.
+	v.set_highlight(PackedStringArray([ride]), "selected")
+	var both := mi.material_overlay as ShaderMaterial
+	assert_eq(both.get_shader_parameter("color"), teal)
+	assert_true(both.next_pass != null, "the outline follows")
+	if both.next_pass != null:
+		assert_eq((both.next_pass as ShaderMaterial).get_shader_parameter("color"), Color(1.0, 0.62, 0.16))
+	v.set_highlight(PackedStringArray(), "")
+	assert_eq(v.highlighted("tip"), PackedStringArray())
+	assert_false(_any_overlay(v.node_for(ride)))
+	v.free()
+
+
+func test_tip_highlight_keeps_cymbal_holes() -> void:
+	Detail.set_level("high")  # real holes are High's
+	var s := KitStore.new(StarterKits.build("Rock 5-piece"))
+	var v := KitView.new()
+	v.bind(s)
+	var ride := _first_of_type(s.doc, "ride_cymbal")
+	s.update_params(ride, {"holes": "perforated"})
+	v.set_highlight(PackedStringArray([ride]), "tip")
+	var holed := 0
+	for n in v.node_for(ride).find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		var own := mi.material_override as ShaderMaterial
+		if own == null or not own.get_meta("cymbal_holes", false):
+			continue
+		holed += 1
+		var over := mi.material_overlay as ShaderMaterial
+		assert_eq(over.get_shader_parameter("color"), Color(0.2, 0.85, 0.75, 0.35))
+		assert_eq(over.get_shader_parameter("hole_count"), own.get_shader_parameter("hole_count"))
+		assert_eq(over.get_shader_parameter("cut"), own.get_shader_parameter("cut"))
+	assert_true(holed > 0, "setup: the ride has holed surfaces")
+	v.free()

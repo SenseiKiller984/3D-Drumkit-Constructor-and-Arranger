@@ -24,6 +24,8 @@ var selection := PackedStringArray()
 ## "param:<key>", "x", "z", "rot_y", "along", "spin", "surface", "u", "v",
 ## "corner" -> ParamField
 var fields := {}
+## The one piece's "How often you play it" choice, null if it isn't playable.
+var importance_choice: OptionButton
 var _body: VBoxContainer
 var _shape := ""
 var _settings: KitSettingsPanel
@@ -165,6 +167,7 @@ func _rebuild(shape: String) -> void:
 	_settings = null
 	_socket_opt = null
 	_warn_box = null
+	importance_choice = null
 	if selection.is_empty() and not kit_when_empty:
 		var hint := Label.new()
 		hint.text = "Tap a piece to edit it."
@@ -204,6 +207,8 @@ func _update() -> void:
 		sub += ("  ·  " if sub != "" else "") + "Locked"
 	_subtitle.text = sub
 	_subtitle.visible = sub != ""
+	if importance_choice != null:
+		importance_choice.select(Importance.VALUES.find(Importance.of(store.doc, it)))
 	for d in t.params:
 		var f: ParamField = fields.get("param:" + d.key)
 		if f == null:
@@ -254,6 +259,8 @@ func _build_single(it: Dictionary) -> void:
 	_warn_box = VBoxContainer.new()
 	_warn_box.name = "Warnings"
 	_body.add_child(_warn_box)
+	if Importance.playable(it["type"]):
+		_build_importance(id)
 	var groups: Array[String] = []
 	for d in t.params:
 		if not d.hidden and not groups.has(d.group):
@@ -330,6 +337,32 @@ func _build_single(it: Dictionary) -> void:
 		var desc := _label(t.description, "DimLabel")
 		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		desc.add_theme_font_size_override("font_size", 12)
+
+
+## A choice of the four importance values, in Importance.VALUES order.
+static func importance_option() -> OptionButton:
+	var o := OptionButton.new()
+	o.custom_minimum_size.x = ParamField.CONTROL_WIDTH
+	o.clip_text = true
+	o.fit_to_longest_item = false
+	for v in Importance.VALUES:
+		o.add_item(Importance.LABELS[v])
+	return o
+
+
+func _build_importance(id: String) -> void:
+	var row := HBoxContainer.new()
+	_body.add_child(row)
+	var l := Label.new()
+	l.text = "How often you play it"
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = 60
+	row.add_child(l)
+	importance_choice = importance_option()
+	importance_choice.item_selected.connect(func(i: int) -> void:
+		store.set_importance(PackedStringArray([id]), Importance.VALUES[i]))
+	row.add_child(importance_choice)
 
 
 func _place_field(key: String, label: String, unit: String, lo: float, hi: float, id: String) -> void:
