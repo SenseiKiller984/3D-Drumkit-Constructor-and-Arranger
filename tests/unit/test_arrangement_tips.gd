@@ -85,7 +85,8 @@ func _swap_doc(type_id: String, x_cm: float, z_cm: float) -> Dictionary:
 		var c := Cymbal.from_kind("splash", {})
 		b.on(stand, "top", c[0], c[1])
 	else:
-		b.on_floor(type_id, x_cm, z_cm)
+		var stand := b.on_floor("percussion_stand", x_cm, z_cm, 0, {"height": 80.0})
+		b.on(stand, "post", type_id)
 	doc["items"].append_array(b.doc("")["items"])
 	return doc
 
@@ -155,13 +156,30 @@ func test_swap_copy_and_rules() -> void:
 	assert_true(tip["rank"] >= Arrangement.MIN_SWAP_GAIN)
 
 
+## Checks that `doc`'s `type_id` and left crash meet every swap condition but
+## the one under test: on `side` (the crash on the left), nearer than the
+## crash, the crash past its zone, and enough to gain were they alike.
+func _assert_would_swap(doc: Dictionary, type_id: String, side: String) -> void:
+	var m := _m(doc)
+	var a := Arrangement.entry(m, _first_of_type(doc, type_id)["id"])
+	var c := Arrangement.entry(m, _first_of_type(doc, "crash_cymbal")["id"])
+	assert_eq([a["side"], c["side"]], [side, "left"], "setup: %s sides" % type_id)
+	assert_true(a["dist"] < c["dist"], "setup: %s nearer, %.3f < %.3f" % [type_id, a["dist"], c["dist"]])
+	assert_true(c["over"] > 0.0, "setup: %s, crash over %.3f" % [type_id, c["over"]])
+	var w_a: float = Importance.WEIGHTS[a["importance"]]
+	var w_c: float = Importance.WEIGHTS[c["importance"]]
+	assert_true(w_a < w_c, "setup: %s played less" % type_id)
+	var gain: float = (w_c * c["over"] + w_a * a["over"]
+		- w_c * maxf(0.0, a["dist"] - c["zone"]) - w_a * maxf(0.0, c["dist"] - a["zone"])) * 100.0
+	assert_true(gain >= Arrangement.MIN_SWAP_GAIN, "setup: %s gain %.2f" % [type_id, gain])
+
+
 func test_no_swap_across_sides_or_kinds() -> void:
 	var across := _swap_doc("splash_cymbal", 40, -5)
-	assert_eq(Arrangement.entry(_m(across), _first_of_type(across, "splash_cymbal")["id"])["side"], "right", "setup")
+	_assert_would_swap(across, "splash_cymbal", "right")
 	assert_eq(_of_kind(_tips(across), "swap").size(), 0)
 	var kinds := _swap_doc("cowbell", -55, -5)
-	var bell := Arrangement.entry(_m(kinds), _first_of_type(kinds, "cowbell")["id"])
-	assert_eq(bell["side"], "left", "setup")
+	_assert_would_swap(kinds, "cowbell", "left")
 	assert_eq(_of_kind(_tips(kinds), "swap").size(), 0)
 
 
