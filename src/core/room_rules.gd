@@ -15,6 +15,13 @@ const HALL := {
 }
 ## Metres of floor a hall keeps in front of the stage.
 const AUDIENCE_FLOOR := 2.0
+## The settings (environment.mode) that each keep a room of their own.
+const MODES := ["floor", "stage"]
+## What each setting keeps of its own room while the other is in use
+## (environment.room.saved): its size, the kit's spot and the materials.
+## Whether the walls are on, how hard you play, the audience and the pieces
+## put away stay with the room whichever setting it is.
+const OWN := ["length", "width", "height", "from_back", "from_left", "materials"]
 
 
 ## The room a setting ("floor" or "stage") starts with: size, kit spot and
@@ -28,7 +35,7 @@ static func after_setting(doc: Dictionary, path: String) -> void:
 	var env: Dictionary = doc["environment"]
 	var room: Dictionary = env["room"]
 	if path == "environment.mode":
-		room.merge(defaults(env["mode"]), true)
+		switch_room(room, env["mode"])
 	elif path.begins_with("environment.stage.") and env["mode"] == "stage" and RoomGeometry.enabled(env):
 		var stage: Dictionary = env["stage"]
 		stage["width"] = minf(stage["width"], room["width"])
@@ -39,6 +46,50 @@ static func after_setting(doc: Dictionary, path: String) -> void:
 	if path.begins_with("environment."):
 		keep_pieces_inside(doc)
 	sync_trap_heights(doc)
+
+
+## Keeps the room of the setting being left in `room.saved`, and gives the
+## room of setting `to`: the one it kept, or on a first visit its defaults.
+## The limits (enforce) come after. Only a change of setting comes here, and
+## there are two, so the one being left is the other.
+static func switch_room(room: Dictionary, to: String) -> void:
+	var from := "floor" if to == "stage" else "stage"
+	var saved: Dictionary = room.get_or_add("saved", {})
+	var own := {}
+	for k in OWN:
+		own[k] = room[k].duplicate(true) if room[k] is Dictionary else room[k]
+	saved[from] = own
+	room.merge((saved[to] as Dictionary).duplicate(true) if saved.has(to) else defaults(to), true)
+	saved.erase(to)
+
+
+## `raw` (a file's environment.room.saved) made safe: only the settings there
+## are, each keeping only what a setting keeps (OWN), within the room's
+## limits, and that setting's defaults for anything missing or bad.
+static func clean_saved(raw: Variant) -> Dictionary:
+	var out := {}
+	if typeof(raw) != TYPE_DICTIONARY:
+		return out
+	for mode in MODES:
+		var r: Variant = raw.get(mode)
+		if typeof(r) != TYPE_DICTIONARY:
+			continue
+		var room := defaults(mode)
+		for k in OWN:
+			if k != "materials":
+				var v: Variant = KitStore.coerce_setting("environment.room." + k, r.get(k))
+				if v != null:
+					room[k] = v
+		var materials: Variant = r.get("materials")
+		if typeof(materials) == TYPE_DICTIONARY:
+			for surface in room["materials"]:
+				var v: Variant = KitStore.coerce_setting("environment.room.materials." + surface, materials.get(surface))
+				if v != null:
+					room["materials"][surface] = v
+		room["from_back"] = minf(room["from_back"], room["length"])
+		room["from_left"] = minf(room["from_left"], room["width"])
+		out[mode] = room
+	return out
 
 
 ## A hall fits round the stage, and the kit's spot stays inside the room.

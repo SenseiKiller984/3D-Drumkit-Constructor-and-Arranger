@@ -257,6 +257,45 @@ func test_version_3_round_trip_with_room() -> void:
 	assert_eq(r["notes"].size(), 0)
 
 
+## The room each setting keeps while the other is in use is saved with the
+## kit and opens again as it was.
+func test_saved_rooms_round_trip() -> void:
+	var s := KitStore.new(_sample_doc())
+	s.set_setting("environment.mode", "floor")
+	s.set_setting("environment.room.length", 6.0)
+	s.set_setting("environment.room.materials.left", "brick")
+	s.set_setting("environment.mode", "stage")
+	var saved: Dictionary = s.doc["environment"]["room"]["saved"]
+	assert_eq(saved.keys(), ["floor"])
+	var r := KitFile.parse(KitFile.serialize(s.doc))
+	assert_eq(r["notes"].size(), 0)
+	assert_eq(r["doc"], s.doc)
+	assert_eq(r["doc"]["version"], 3)
+	var back := KitStore.new(r["doc"])
+	back.set_setting("environment.mode", "floor")
+	assert_eq(back.doc["environment"]["room"]["length"], 6.0)
+	assert_eq(back.doc["environment"]["room"]["materials"]["left"], "brick")
+
+
+## A saved room keeps only what a setting remembers, within the room's
+## limits; anything else, or a setting that doesn't exist, is dropped.
+func test_bad_saved_rooms_are_repaired() -> void:
+	var r := KitFile.parse(JSON.stringify({"format": "drumkit", "version": 3, "environment": {"mode": "stage", "room": {"saved": {
+		"floor": {"length": 500, "width": 0.2, "height": "tall", "from_back": 7.0, "enabled": true, "playing": "loud",
+			"materials": {"floor": "lava", "left": "brick", "ceiling": "acoustic_tiles", "door": "glass"}, "colour": "red"},
+		"garden": {"length": 5.0}}}}}))
+	var saved: Dictionary = r["doc"]["environment"]["room"]["saved"]
+	assert_eq(saved.keys(), ["floor"], "only the settings there are")
+	var floor_room: Dictionary = saved.get("floor", {})
+	var want := RoomRules.defaults("floor")
+	want.merge({"length": 100.0, "width": 1.5, "from_back": 7.0, "from_left": 1.5}, true)
+	want["materials"].merge({"left": "brick", "ceiling": "acoustic_tiles"}, true)
+	assert_eq(floor_room, want, "clamped, with the setting's own defaults where a value is bad")
+	for bad in [5, "x", [], {"floor": 3}]:
+		var raw := {"format": "drumkit", "version": 3, "environment": {"room": {"saved": bad}}}
+		assert_eq(KitFile.parse(JSON.stringify(raw))["doc"]["environment"]["room"]["saved"], {}, str(bad))
+
+
 func _v2(mode: String) -> Dictionary:
 	return KitFile.parse(JSON.stringify({"format": "drumkit", "version": 2, "environment": {"mode": mode}}))
 
@@ -265,7 +304,7 @@ func test_version_2_opens_with_walls_off() -> void:
 	for mode in ["floor", "stage"]:
 		var room: Dictionary = _v2(mode)["doc"]["environment"]["room"]
 		var want := (RoomRules.HALL if mode == "stage" else RoomRules.PRACTICE).duplicate(true)
-		want.merge({"enabled": false, "audience": "empty", "playing": "medium", "hidden_pieces": []})
+		want.merge({"enabled": false, "audience": "empty", "playing": "medium", "hidden_pieces": [], "saved": {}})
 		assert_eq(room, want, mode)
 
 

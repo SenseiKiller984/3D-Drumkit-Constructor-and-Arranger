@@ -7,7 +7,7 @@ const VERSION := 3
 
 static func new_doc(p_name: String = "Untitled kit") -> Dictionary:
 	var room := RoomRules.defaults("floor")
-	room.merge({"enabled": false, "audience": "empty", "playing": "medium", "hidden_pieces": []})
+	room.merge({"enabled": false, "audience": "empty", "playing": "medium", "hidden_pieces": [], "saved": {}})
 	return {
 		"format": FORMAT,
 		"version": VERSION,

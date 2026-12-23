@@ -160,8 +160,9 @@ was.
 
 With the walls on, the **Practice room** and **Stage** buttons choose what the
 room is: a small practice room (4.5 × 3.5 × 2.6 m to start with) or a hall
-round the stage (20 × 12 × 6 m). Switching between the two starts that room's
-size and materials afresh.
+round the stage (20 × 12 × 6 m). Each setting keeps its own room: switching
+back brings back the size, the kit's place and the materials you gave it
+there. The hall still grows to fit round a bigger stage.
 
 ### The Room tab
 

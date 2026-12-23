@@ -21,7 +21,7 @@ func test_new_kits_have_walls_off_and_a_practice_room() -> void:
 	var d := KitDoc.new_doc()
 	assert_eq(d["version"], 3)
 	var want := RoomRules.PRACTICE.duplicate(true)
-	want.merge({"enabled": false, "audience": "empty", "playing": "medium", "hidden_pieces": []})
+	want.merge({"enabled": false, "audience": "empty", "playing": "medium", "hidden_pieces": [], "saved": {}})
 	assert_eq(d["environment"]["room"], want)
 	assert_eq(RoomRules.PRACTICE["length"], 4.5)
 	assert_eq(RoomRules.PRACTICE["width"], 3.5)
@@ -51,6 +51,80 @@ func test_mode_switch_gives_that_settings_room() -> void:
 	assert_false(_room(s)["enabled"])
 	assert_true(s.undo())
 	assert_eq(s.doc, before, "one undo restores the practice room")
+
+
+## Each setting remembers its own room: a practice room changed, then left
+## for the stage and come back to, is the one the person made.
+func test_each_setting_keeps_its_own_room() -> void:
+	var s := KitStore.new()
+	s.set_setting("environment.room.enabled", true)
+	s.set_setting("environment.room.length", 6.0)
+	s.set_setting("environment.room.materials.left", "brick")
+	s.set_setting("environment.room.playing", "loud")
+	s.set_setting("environment.mode", "stage")
+	for key in RoomRules.HALL:
+		assert_eq(_room(s)[key], RoomRules.HALL[key], "the first visit to the stage gives the hall: " + key)
+	s.set_setting("environment.room.height", 9.0)
+	s.set_setting("environment.room.materials.front", "curtains")
+	s.set_setting("environment.room.audience", "full")
+	s.set_setting("environment.mode", "floor")
+	assert_eq(_room(s)["length"], 6.0, "the practice room's length is back")
+	assert_eq(_room(s)["materials"]["left"], "brick", "and its left wall")
+	assert_eq(_room(s)["width"], RoomRules.PRACTICE["width"])
+	assert_eq(_room(s)["height"], RoomRules.PRACTICE["height"])
+	# What goes with the room whichever setting it is.
+	assert_true(_room(s)["enabled"])
+	assert_eq(_room(s)["playing"], "loud")
+	assert_eq(_room(s)["audience"], "full")
+	s.set_setting("environment.mode", "stage")
+	assert_eq(_room(s)["height"], 9.0, "the hall is the one left")
+	assert_eq(_room(s)["materials"]["front"], "curtains")
+	assert_eq(_room(s)["length"], RoomRules.HALL["length"])
+	assert_eq(_room(s)["materials"]["left"], RoomRules.HALL["materials"]["left"])
+
+
+## One undo takes back each switch, and the room the switch saved with it.
+func test_undo_each_switch() -> void:
+	var s := KitStore.new()
+	s.set_setting("environment.room.length", 6.0)
+	var practice: Dictionary = s.doc.duplicate(true)
+	s.set_setting("environment.mode", "stage")
+	s.set_setting("environment.room.width", 14.0)
+	var hall: Dictionary = s.doc.duplicate(true)
+	s.set_setting("environment.mode", "floor")
+	assert_eq(_room(s)["length"], 6.0)
+	assert_true(s.undo())
+	assert_eq(s.doc, hall, "one undo goes back to the hall")
+	assert_true(s.undo())
+	assert_true(s.undo())
+	assert_eq(s.doc, practice, "and back to the practice room, with nothing saved")
+	assert_true(s.redo())
+	assert_true(s.redo())
+	assert_true(s.redo())
+	assert_eq(_room(s)["length"], 6.0, "redo brings the practice room back again")
+
+
+## A stage grown while the hall was away, or while it was there with the
+## walls off, still gets a hall that fits round it when the hall comes back.
+func test_a_grown_stage_gets_a_hall_that_fits() -> void:
+	var s := _walled_stage()
+	s.set_setting("environment.room.length", 9.0)
+	s.set_setting("environment.mode", "floor")
+	s.set_setting("environment.stage.width", 16.0)
+	s.set_setting("environment.stage.depth", 14.0)
+	s.set_setting("environment.mode", "stage")
+	assert_eq(_room(s)["width"], 16.0, "the hall widens round the stage")
+	assert_eq(_room(s)["length"], 14.0 + RoomRules.AUDIENCE_FLOOR, "and lengthens")
+	assert_eq(_stage(s)["width"], 16.0, "the stage keeps its size")
+	s = _walled_stage()
+	s.set_setting("environment.room.enabled", false)
+	s.set_setting("environment.stage.width", 18.0)
+	s.set_setting("environment.mode", "floor")
+	s.set_setting("environment.mode", "stage")
+	assert_eq(_stage(s)["width"], 18.0)
+	assert_eq(_room(s)["width"], 18.0)
+	s.set_setting("environment.room.enabled", true)
+	assert_eq(_stage(s)["width"], 18.0, "the hall fits round it")
 
 
 func test_stage_and_room_limit_each_other() -> void:

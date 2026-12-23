@@ -70,7 +70,7 @@ Each of these settles something the spec leaves open or that the code forces:
   - Placing a panel on the other kind of surface swaps its type and keeps its params.
   - This happens in `KitStore.set_placement` and `PlanAdd`.
 - **The trap's height is kept in a hidden param.** A floor-to-ceiling trap needs the room's height, but `PartType.build` only sees params. So `BassTrap` has a hidden `fit_height` param (metres) that `RoomRules` keeps equal to the ceiling height above the trap's base. `ParamDef` gains a `hidden` flag; the properties panel skips hidden params.
-- **The room follows the Setting.** Switching Floor/Practice room ↔ Stage gives that setting's default room size and materials, in the same undo step. Playing and audience are kept. This happens whether the walls are on or off, so a stage always comes with a hall that fits round it.
+- **Each setting keeps its own room.** Switching Floor/Practice room ↔ Stage keeps the room being left (size, kit spot, materials) in `environment.room.saved` and brings back the other setting's, or its defaults on a first visit, in the same undo step. Walls, playing, audience and put-away pieces stay with the room. This happens whether the walls are on or off, and a stage always gets a hall that fits round it.
   - Turning the walls on or off never changes the room's size.
   - A version 2 file gets the default room for its own setting.
 - **The hall's floor is concrete.** The spec gives the hall's walls and ceiling only.

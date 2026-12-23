@@ -67,6 +67,8 @@ static func parse(text: String) -> Dictionary:
 			var clean: Variant = KitStore.coerce_setting(path, v)
 			if clean != null:
 				_put(doc, path, clean)
+	# The room each setting keeps while the other is in use.
+	doc["environment"]["room"]["saved"] = RoomRules.clean_saved(_dig(raw, "environment.room.saved"))
 	var items: Array = []
 	var unknown: Array[String] = []
 	var seen_ids := {}
