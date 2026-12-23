@@ -1,5 +1,5 @@
 class_name RoomPanel
-extends VBoxContainer
+extends PanelPage
 ## The Room tab: the room's size and materials, how hard the kit is played,
 ## and what RoomAnalysis works out from them — ringing, booms, loudness, the
 ## mics verdict and the tips. With the walls off, only how to turn them on.
@@ -47,8 +47,6 @@ const SPOT_ROOM_SHARE := 0.8
 
 var store: KitStore
 var fields := {}  # setting path -> ParamField
-var _scroll := ScrollContainer.new()
-var _body := VBoxContainer.new()
 ## Filled by show_results; null with the walls off.
 var _results: VBoxContainer
 var _tips: VBoxContainer
@@ -57,19 +55,8 @@ var _shape := ""
 
 
 func _init() -> void:
+	super()
 	name = "Room"
-	custom_minimum_size.x = PropertiesPanel.WIDTH
-	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	add_child(_scroll)
-	var margin := MarginContainer.new()
-	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for side in ["left", "top", "right", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 10)
-	_scroll.add_child(margin)
-	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_body.add_theme_constant_override("separation", 8)
-	margin.add_child(_body)
 
 
 ## The layout depends on these; anything else is a value refresh.
@@ -145,10 +132,6 @@ func show_results(r: Dictionary) -> void:
 	_rows.clear()
 	_fill_results(r)
 	_fill_tips(r)
-
-
-func scroll_container() -> ScrollContainer:
-	return _scroll
 
 
 ## {"label", "show", "add"} of tip `index`.
@@ -284,35 +267,3 @@ func _field(d: ParamDef) -> void:
 	f.bind_to(store, func(v: Variant) -> void: store.set_setting(path, v))
 	fields[path] = f
 	_body.add_child(f)
-
-
-func _section(text: String) -> void:
-	_body.add_child(HSeparator.new())
-	var l := _text(_body, text, "SectionLabel")
-	l.uppercase = true
-
-
-func _text(to: Control, text: String, variation: String = "") -> Label:
-	var l := Label.new()
-	l.text = text
-	l.theme_type_variation = variation
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	to.add_child(l)
-	return l
-
-
-func _button(to: Control, text: String) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.focus_mode = Control.FOCUS_NONE
-	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	if TouchMode.on:
-		b.custom_minimum_size.y = LayoutRules.TOUCH_TARGET
-	to.add_child(b)
-	return b
-
-
-static func _clear(c: Control) -> void:
-	for child in c.get_children():
-		c.remove_child(child)
-		child.queue_free()

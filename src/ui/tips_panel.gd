@@ -1,5 +1,5 @@
 class_name TipsPanel
-extends VBoxContainer
+extends PanelPage
 ## The Tips page: the effort number, the arrangement tips with Show and Fix,
 ## and how often each piece is played. A view only: it shows what show_tips
 ## was last given and measures nothing itself; Show and Fix are asked of the
@@ -14,8 +14,6 @@ const CAPTION := "Lower is easier; 0 means every piece is in its zone."
 const PIECES_TITLE := "How often you play each piece"
 
 var store: KitStore
-var _scroll := ScrollContainer.new()
-var _body := VBoxContainer.new()
 var _effort: Label
 var _caption: Label
 var _tips: VBoxContainer
@@ -28,19 +26,8 @@ var _listed := []
 
 
 func _init() -> void:
+	super()
 	name = "Tips"
-	custom_minimum_size.x = PropertiesPanel.WIDTH
-	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	add_child(_scroll)
-	var margin := MarginContainer.new()
-	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for side in ["left", "top", "right", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 10)
-	_scroll.add_child(margin)
-	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_body.add_theme_constant_override("separation", 8)
-	margin.add_child(_body)
 
 
 ## "Effort: 62", then "→ …" while the fixes are pending (`after` < 0), or what
@@ -70,8 +57,7 @@ func build(p_store: KitStore) -> void:
 	_pieces_head = VBoxContainer.new()
 	_pieces_head.visible = false
 	_body.add_child(_pieces_head)
-	_pieces_head.add_child(HSeparator.new())
-	_text(_pieces_head, PIECES_TITLE, "SectionLabel").uppercase = true
+	_section(PIECES_TITLE, _pieces_head)
 	_pieces = VBoxContainer.new()
 	_body.add_child(_pieces)
 
@@ -87,10 +73,6 @@ func show_tips(r: Dictionary) -> void:
 	_effort.text = effort_line(r["effort"], r["after"]) if has_body else ""
 	_fill_tips(has_body, r["tips"])
 	_fill_pieces(r["pieces"])
-
-
-func scroll_container() -> ScrollContainer:
-	return _scroll
 
 
 ## The effort line, "" when there is none.
@@ -161,29 +143,3 @@ func _add_piece(id: String, label: String) -> void:
 		store.set_importance(PackedStringArray([id]), Importance.VALUES[i]))
 	row.add_child(choice)
 	_choices[id] = choice
-
-
-func _text(to: Control, text: String, variation: String = "") -> Label:
-	var l := Label.new()
-	l.text = text
-	l.theme_type_variation = variation
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	to.add_child(l)
-	return l
-
-
-func _button(to: Control, text: String) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.focus_mode = Control.FOCUS_NONE
-	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	if TouchMode.on:
-		b.custom_minimum_size.y = LayoutRules.TOUCH_TARGET
-	to.add_child(b)
-	return b
-
-
-static func _clear(c: Control) -> void:
-	for child in c.get_children():
-		c.remove_child(child)
-		child.queue_free()
