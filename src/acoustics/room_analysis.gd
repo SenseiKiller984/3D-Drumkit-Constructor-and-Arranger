@@ -63,6 +63,24 @@ static func target(mode: String, volume: float) -> Vector2:
 	return Vector2(0.0, 1.2)
 
 
+## Whether the middle-band ringing `mid` (s, as the Room tab shows it) is
+## longer than suits drums (`aim`, target()). Ringing is compared in whole
+## tenths of a second, as it is shown, so the verdict never disagrees with
+## the number beside it.
+static func is_too_long(mid: float, aim: Vector2) -> bool:
+	return _tenths(mid) > _tenths(aim.y)
+
+
+## Whether the low ringing is more than half again the middle (both in s, as
+## shown).
+static func is_boomy(low: float, mid: float) -> bool:
+	return _tenths(low) * 2 > _tenths(mid) * 3
+
+
+static func _tenths(seconds: float) -> int:
+	return roundi(seconds * 10.0)
+
+
 static func practice_verdict(ear_db: int) -> Dictionary:
 	return {
 		"title": "No mics needed: the kit is about %d dB at your ears" % ear_db,
@@ -71,11 +89,11 @@ static func practice_verdict(ear_db: int) -> Dictionary:
 
 
 ## The back row's level (dB), its distance and the room's critical distance
-## (m), and the middle-band ringing (s).
+## (m), and the middle-band ringing (s, as shown).
 static func stage_verdict(back_db: int, distance: float, rc: float, mid_rt: float) -> String:
 	if back_db < LIVE_DB:
 		return "Mics needed"
-	if distance > 3.0 * rc and mid_rt > 1.2:
+	if distance > 3.0 * rc and _tenths(mid_rt) > 12:
 		return "Mics needed for clarity"
 	return "Loud enough on its own"
 
@@ -103,8 +121,8 @@ static func compute(doc: Dictionary, world: Dictionary) -> Dictionary:
 	var mid_raw := (rt[2] + rt[3]) * 0.5
 	var ringing := {"low": _tenth((rt[0] + rt[1]) * 0.5), "mid": _tenth(mid_raw), "high": _tenth((rt[4] + rt[5]) * 0.5), "mid_raw": mid_raw}
 	var aim := target(env["mode"], volume)
-	var too_long := mid_raw > aim.y
-	var boomy: bool = ringing["low"] > 1.5 * ringing["mid"]
+	var too_long := is_too_long(ringing["mid"], aim)
+	var boomy := is_boomy(ringing["low"], ringing["mid"])
 	var top := float(env["stage"]["height"]) if stage else 0.0
 	if env["riser"]["enabled"]:
 		top = maxf(top, KitWorld.riser_base(env) + float(env["riser"]["height"]))

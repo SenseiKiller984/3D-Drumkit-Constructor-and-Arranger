@@ -152,6 +152,49 @@ func test_stage_verdict_thresholds() -> void:
 	assert_eq(RoomAnalysis.stage_verdict(95, 10, 3, 1.2), "Loud enough on its own")
 
 
+## The verdicts compare the ringing as the Room tab shows it, in tenths of a
+## second, so they never disagree with the number beside them.
+func test_verdicts_compare_the_shown_ringing() -> void:
+	var aim := RoomAnalysis.target("floor", 50.0)
+	assert_false(RoomAnalysis.is_too_long(snappedf(0.5, 0.1), aim), "0.5 s suits 0.3-0.5 s")
+	assert_true(RoomAnalysis.is_too_long(snappedf(0.6, 0.1), aim), "0.6 s is too long")
+	var hall := RoomAnalysis.target("stage", 9000.0)
+	assert_near(hall.y, 1.2, 1e-6)
+	assert_false(RoomAnalysis.is_too_long(snappedf(1.2, 0.1), hall), "1.2 s suits up to 1.2 s")
+	assert_true(RoomAnalysis.is_too_long(snappedf(1.3, 0.1), hall))
+	assert_false(RoomAnalysis.is_boomy(snappedf(1.5, 0.1), snappedf(1.0, 0.1)), "1.5 s is not more than half again 1.0 s")
+	assert_false(RoomAnalysis.is_boomy(snappedf(0.3, 0.1), snappedf(0.2, 0.1)))
+	assert_true(RoomAnalysis.is_boomy(snappedf(1.6, 0.1), snappedf(1.0, 0.1)))
+	assert_eq(RoomAnalysis.stage_verdict(95, 10, 3, snappedf(1.2, 0.1)), "Loud enough on its own", "1.2 s is not over 1.2 s")
+
+
+## A room whose middle ringing reads 0.5 s suits a practice room: it is not
+## too long, and only the surfaces that echo get panel tips.
+func test_ringing_that_reads_in_range_is_not_too_long() -> void:
+	var s := _store()
+	s.set_setting("environment.room.materials.ceiling", "acoustic_tiles")
+	s.set_setting("environment.room.materials.floor", "carpet")
+	s.set_setting("environment.room.height", 2.4)
+	var r := _result(s)
+	assert_true(r["ringing"]["mid_raw"] > 0.5 and r["ringing"]["mid_raw"] < 0.55, "raw %s" % r["ringing"]["mid_raw"])
+	assert_eq("%.1f s" % r["ringing"]["mid"], "0.5 s")
+	assert_false(r["too_long"], "0.5 s is in 0.3-0.5 s")
+	# One flutter (front and back), a hard ceiling and a hard right wall.
+	s = _store()
+	s.set_setting("environment.room.materials.left", "curtains")
+	s.set_setting("environment.room.materials.floor", "carpet")
+	s.set_setting("environment.room.height", 2.0)
+	r = _result(s)
+	assert_true(r["ringing"]["mid_raw"] > 0.5 and r["ringing"]["mid_raw"] < 0.55, "raw %s" % r["ringing"]["mid_raw"])
+	assert_false(r["too_long"])
+	assert_eq(r["echoes"], [{"kind": "flutter", "surfaces": PackedStringArray(["front", "back"])}])
+	var panels := _tips(r, "panel")
+	assert_false(panels.is_empty(), "the echoing walls still get panels")
+	for tip in panels:
+		assert_true(tip["spot"]["surface"] in ["front", "back"], "a ringing-driven tip on the %s" % tip["spot"]["surface"])
+	assert_eq(_tips(r, "damped"), [])
+
+
 func test_empty_kit_shows_ringing_and_booms_only() -> void:
 	var s := KitStore.new()
 	s.set_setting("environment.room.enabled", true)
