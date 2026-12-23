@@ -1,7 +1,8 @@
 extends Control
 ## App shell. Toolbar on top, catalog left, the 3D view (a SubViewport with
 ## its own World3D holding StageView, RoomView, KitView and CameraRig) in the
-## centre, properties right, status bar below, all driven by one KitStore.
+## centre, properties and the Room tab right, status bar below, all driven by
+## one KitStore.
 ## Command line (after `--`): --screenshot=<png> --kit=<starter> --view=<preset>
 ## --stage --walls (the room's walls on; --walls=tips also adds the pieces of
 ## the first two tips) --select=<part type> --drummer --reach --parts
@@ -38,6 +39,13 @@ var camera_rig: CameraRig
 var toolbar: Toolbar
 var catalog: CatalogPanel
 var properties: PropertiesPanel
+var room_panel: RoomPanel
+## The desktop layout's right column: properties or the Room tab.
+var right_panel: RightPanel
+## What the Room tab shows; {} while it isn't shown or the walls are off.
+var room_result: Dictionary
+## Tip index -> the number of its outline in the 3D view.
+var _tip_outlines := {}
 var status_bar: StatusBar
 var file_actions: FileActions
 var autosave: Autosave
@@ -97,14 +105,16 @@ func _ready() -> void:
 	if args.has("drummer") or args.has("reach"):
 		store.doc["drummer"]["visible"] = true
 		store.doc["drummer"]["show_reach"] = args.has("reach")
+	apply_effects()
+	# Bound first, so the handlers below see the kit's pieces already updated.
+	kit_view.bind(store)
 	store.changed.connect(_on_store_changed)
 	store.notice.connect(show_toast)
 	# A kit change mid-drag: the next pointer move shows a fresh preview.
 	store.changed.connect(func(_r: String) -> void: _drag_key = "")
 	# A refused edit leaves the kit as it was: put the fields back too.
 	store.notice.connect(func(_t: String) -> void: properties.refresh.call_deferred())
-	apply_effects()
-	kit_view.bind(store)
+	store.notice.connect(func(_t: String) -> void: room_panel.refresh.call_deferred())
 	interaction = Interaction.new()
 	interaction.name = "Interaction"
 	add_child(interaction)
@@ -112,6 +122,7 @@ func _ready() -> void:
 	interaction.measure = measure_tool
 	toolbar.bind(store)
 	properties.bind(store)
+	room_panel.build(store)
 	file_actions.bind(store)
 	_wire()
 	_setup_touch()
@@ -170,6 +181,7 @@ func _setup_touch() -> void:
 	touch_shell.forced = forced
 	add_child(touch_shell)
 	touch_shell.setup(self)
+	touch_shell.tab_changed.connect(func(_id: String) -> void: refresh_room())
 	get_node("Layout").visible = false
 	touch_shell.on_cancel_drag = func() -> void:
 		if get_viewport().gui_is_dragging():
@@ -358,7 +370,10 @@ func _build_layout() -> void:
 	_build_view(area)
 	_build_toast(area)
 	properties = PropertiesPanel.new()
-	middle.add_child(properties)
+	room_panel = RoomPanel.new()
+	right_panel = RightPanel.new()
+	middle.add_child(right_panel)
+	right_panel.setup({"edit": properties, "room": room_panel})
 	status_bar = StatusBar.new()
 	layout.add_child(status_bar)
 	file_actions = FileActions.new()
@@ -430,6 +445,9 @@ func _wire() -> void:
 	properties.select_requested.connect(select)
 	properties.toast_requested.connect(show_toast)
 	properties.add_rug_requested.connect(func() -> void: add_part("drum_rug", Vector2(0, -0.2)))
+	right_panel.page_changed.connect(func(_id: String) -> void: refresh_room())
+	room_panel.show_spot_requested.connect(show_tip_spot)
+	room_panel.add_requested.connect(add_room_piece)
 	file_actions.toast_requested.connect(show_toast)
 	file_actions.path_changed.connect(func(p: String) -> void: status_bar.show_file(p))
 	interaction.selection_changed.connect(_on_selection_changed)
@@ -488,11 +506,53 @@ func _on_store_changed(reason: String) -> void:
 		select(kept)
 	toolbar.refresh()
 	properties.refresh()
+	room_panel.refresh()
+	refresh_room()
 	catalog.set_room_shown(RoomGeometry.enabled(store.doc["environment"]))
 	status_bar.show_doc(store.doc)
 	if _warn_timer != null:
 		_warn_timer.start()
 	get_window().title = "%s — %s" % [store.doc["name"], APP_NAME]
+
+
+## Whether the Room tab is the page or tab on show.
+func room_shown() -> bool:
+	if touch_shell != null:
+		return touch_shell.current_tab() == "room"
+	return right_panel.current() == "room"
+
+
+## While the walls are on and the Room tab is shown, works out the room's
+## acoustics, shows them there and outlines the tips' spots in the 3D view.
+## Otherwise the outlines go.
+func refresh_room() -> void:
+	_tip_outlines = {}
+	if not RoomGeometry.enabled(store.doc["environment"]) or not room_shown():
+		room_result = {}
+		room_view.show_spots([])
+		return
+	room_result = RoomAnalysis.compute(store.doc, kit_view.latest_world())
+	room_panel.show_results(room_result)
+	var outlines := RoomPanel.outline_spots(room_result["tips"])
+	_tip_outlines = outlines["outline_of"]
+	room_view.show_spots(outlines["spots"])
+
+
+## Turns the camera to tip `index`'s spot and highlights its outline.
+func show_tip_spot(index: int) -> void:
+	if not _tip_outlines.has(index):
+		return
+	var view := RoomPanel.spot_view(store.doc["environment"], room_result["tips"][index]["spot"])
+	camera_rig.look_at_spot(view["point"], view["normal"], view["distance"])
+	room_view.highlight_spot(_tip_outlines[index])
+
+
+## Adds a tip's piece where the tip says, and selects it. A refusal shows as
+## a toast (the store's notice).
+func add_room_piece(spec: Dictionary) -> void:
+	var ids := store.add_items([spec.duplicate(true)], {}, false)
+	if ids.size() > 0:
+		select(PackedStringArray([ids[0]]))
 
 
 ## Recomputes the warnings and the footprint now and shows them: warnings in

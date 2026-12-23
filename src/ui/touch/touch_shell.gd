@@ -8,7 +8,7 @@ extends Control
 ## - Phone, sideways: top bar over the 3D view, a panel that slides in from the
 ##   right, and a tab rail on the right.
 ## - Tablet: top bar; the catalog, the 3D view and a right-hand column (Edit,
-##   Kit, Tools) side by side.
+##   Kit, Tools, Room) side by side.
 ##
 ## One box flips between a column and a row, so the 3D view keeps the same
 ## parent in every layout and is never taken out of the scene. Only the panels
@@ -18,11 +18,13 @@ extends Control
 signal layout_changed(layout: String, portrait: bool)
 ## How much of the 3D view the panel covers changed (see view_inset).
 signal inset_changed(inset: Vector2)
+## The open tab changed (see current_tab).
+signal tab_changed(id: String)
 
 ## Tab id -> the part that is its page.
-const PAGES := {"parts": "catalog", "edit": "properties", "kit": "kit_tab", "tools": "tools_tab"}
+const PAGES := {"parts": "catalog", "edit": "properties", "kit": "kit_tab", "tools": "tools_tab", "room": "room_tab"}
 ## The tabs of the tablet's right-hand column.
-const RIGHT_PAGES := ["edit", "kit", "tools"]
+const RIGHT_PAGES := ["edit", "kit", "tools", "room"]
 
 var layout := ""
 var portrait := false
@@ -42,7 +44,11 @@ var safe := MarginContainer.new()
 var actions := SelectionActions.new()
 
 var _parts := {}
-var _tab := ""
+var _tab := "":
+	set(v):
+		if v != _tab:
+			_tab = v
+			tab_changed.emit(v)
 var _relaying := false
 var _outer := BoxContainer.new()   # vertical: phone upright and tablet; a row: phone sideways
 var _column := VBoxContainer.new() # top bar over the body
@@ -113,7 +119,7 @@ func _init() -> void:
 
 
 ## Takes the parts to arrange: "view_area", "catalog", "properties",
-## "kit_tab", "tools_tab" and "top_bar".
+## "kit_tab", "tools_tab", "room_tab" and "top_bar".
 func setup_parts(parts: Dictionary) -> void:
 	_parts = parts
 	top_bar = parts["top_bar"]
@@ -145,8 +151,9 @@ func setup(main: Control) -> void:
 	status.set_stacked(true)
 	status.parts_list.visible = false  # the Tools tab has it
 	var kit := KitTab.new()
-	var toggles: Array[Button] = [tb.floor_btn, tb.stage_btn, tb.in_btn, tb.cm_btn, tb.drummer_btn, tb.reach_btn]
+	var toggles: Array[Button] = [tb.floor_btn, tb.stage_btn, tb.walls_btn, tb.in_btn, tb.cm_btn, tb.drummer_btn, tb.reach_btn]
 	kit.adopt(toggles, status)
+	kit.end_row_after(tb.walls_btn)
 	kit.build(app.store)
 	kit.add_rug_requested.connect(func() -> void: app.properties.add_rug_requested.emit())
 	var tools := ToolsTab.new()
@@ -164,7 +171,8 @@ func setup(main: Control) -> void:
 	props.kit_when_empty = false
 	var cat: CatalogPanel = app.catalog
 	cat.set_touch(true)
-	for sc: ScrollContainer in [props.scroll_container(), kit.scroll_container(), tools.scroll_container()]:
+	var room: RoomPanel = app.room_panel
+	for sc: ScrollContainer in [props.scroll_container(), kit.scroll_container(), tools.scroll_container(), room.scroll_container()]:
 		TouchScroll.new().attach(sc)
 	setup_parts({
 		"view_area": (app.view_container as Control).get_parent(),
@@ -172,6 +180,7 @@ func setup(main: Control) -> void:
 		"properties": props,
 		"kit_tab": kit,
 		"tools_tab": tools,
+		"room_tab": room,
 		"top_bar": bar,
 	})
 
@@ -320,7 +329,7 @@ static func keyboard_height() -> float:
 
 
 ## Makes room for the on-screen keyboard (`h` logical px, 0 when hidden): the
-## phone's panel goes full height; a tablet's right column (Edit, Kit, Tools)
+## phone's panel goes full height; a tablet's right column (Edit, Kit, Tools, Room)
 ## ends above the keyboard. Either way the field being edited scrolls into view.
 func set_keyboard_height(h: float) -> void:
 	h = maxf(h, 0.0)

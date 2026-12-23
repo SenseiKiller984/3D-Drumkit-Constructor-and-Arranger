@@ -4,8 +4,9 @@ func _shell() -> TouchShell:
 	var s := TouchShell.new()
 	Engine.get_main_loop().root.add_child(s)
 	var parts := {}
-	for k in ["view_area", "catalog", "properties", "kit_tab", "tools_tab", "top_bar"]:
-		var c := Control.new(); c.name = k
+	for k in ["view_area", "catalog", "properties", "kit_tab", "tools_tab", "room_tab", "top_bar"]:
+		var c: Control = RoomPanel.new() if k == "room_tab" else Control.new()
+		c.name = k
 		parts[k] = c
 	s.setup_parts(parts)
 	return s
@@ -197,4 +198,28 @@ func test_tablet_makes_room_for_the_keyboard() -> void:
 	s.set_keyboard_height(300.0)
 	assert_eq(s.panel.state, SlidePanel.State.FULL, "on a phone the panel goes full height")
 	s.set_keyboard_height(0.0)
+	s.queue_free()
+
+func test_phone_has_a_room_tab() -> void:
+	assert_eq(LayoutRules.PHONE_TABS.map(func(t): return t["id"]), ["parts", "edit", "kit", "tools", "room"])
+	var s := _shell()
+	s.relayout_for(Vector2(412, 915))
+	var changes := []
+	s.tab_changed.connect(func(id: String) -> void: changes.append(id))
+	s.open_tab("room")
+	assert_eq(s.current_tab(), "room")
+	assert_true(_part(s, "room_tab") is RoomPanel and _part(s, "room_tab").is_visible_in_tree())
+	s.panel.close()
+	assert_eq(changes, ["room", ""])
+	s.queue_free()
+
+func test_tablet_right_tabs_include_room() -> void:
+	assert_eq(LayoutRules.TABLET_TABS.map(func(t): return t["id"]), ["edit", "kit", "tools", "room"])
+	assert_eq(TouchShell.RIGHT_PAGES, ["edit", "kit", "tools", "room"])
+	var s := _shell()
+	s.relayout_for(Vector2(1280, 800))
+	s.open_tab("room")
+	assert_eq(s.current_tab(), "room")
+	assert_true(_part(s, "room_tab").is_visible_in_tree())
+	assert_false(_part(s, "properties").is_visible_in_tree())
 	s.queue_free()

@@ -31,11 +31,13 @@ const PHONE_TABS := [
 	{"id": "edit", "label": "Edit"},
 	{"id": "kit", "label": "Kit"},
 	{"id": "tools", "label": "Tools"},
+	{"id": "room", "label": "Room"},
 ]
 const TABLET_TABS := [
 	{"id": "edit", "label": "Edit"},
 	{"id": "kit", "label": "Kit"},
 	{"id": "tools", "label": "Tools"},
+	{"id": "room", "label": "Room"},
 ]
 
 

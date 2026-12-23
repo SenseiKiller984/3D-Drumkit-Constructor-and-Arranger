@@ -199,6 +199,8 @@ static func _page(main: Node, id: String) -> Control:
 			return (main.touch_shell as TouchShell).kit_tab
 		"tools":
 			return (main.touch_shell as TouchShell).tools_tab
+		"room":
+			return main.room_panel
 	return null
 
 
@@ -239,7 +241,7 @@ static func _action(main: Node, tip: String) -> Button:
 ## right-hand panel.
 static func _tabs(main: Node) -> void:
 	var shell: TouchShell = main.touch_shell
-	var ids: Array = ["parts", "edit", "kit", "tools"] if _phone(main) else TouchShell.RIGHT_PAGES
+	var ids: Array = ["parts", "edit", "kit", "tools", "room"] if _phone(main) else TouchShell.RIGHT_PAGES
 	var window := Rect2(Vector2.ZERO, main.get_viewport_rect().size)
 	for id in ids:
 		await _open(main, id)
