@@ -218,15 +218,19 @@ Every piece you strike has one of four settings: **Every bar**, **Often**,
 **Sometimes** or **Rarely**. Each type starts at a usual value: the snare,
 hi-hat and bass drum pedal every bar, the ride often, toms and crashes
 sometimes, and splashes, chinas and effects rarely. Change it under **How
-often you play it** in a piece's **Edit** panel, or for every piece at once
-on the Tips page. It is saved with the kit.
+often you play it** in a piece's **Edit** panel, or in one place on the
+Tips page. It is saved with the kit.
 
 The more often you play a piece, the closer it should be:
 
 - **Every bar:** close, in front of you, the drums about at elbow height.
-- **Often:** a little further out.
+- **Often:** a little further out, the drums still about at elbow height.
 - **Sometimes:** anywhere within comfortable reach.
 - **Rarely:** may sit a little past easy reach.
+
+Every bar and Often drums and pads, and the ride and hi-hat, should also face
+you: one tilted away by more than about 25° gets a tip. A pedal should sit in
+front of your hip.
 
 ### The Tips page
 
@@ -239,19 +243,24 @@ phone or tablet. It works the same with the walls on or off. From the top:
   change; "…" until then) it also shows what the number would be after all
   of them.
 - **The tips,** biggest first, up to eight. A tip says a piece is too far for
-  how often you play it, too high or too low, or tilted away from you, or that
-  a piece you play less has a better spot than a like piece you play more
-  (cymbal and cymbal, tom and tom, on the same side), so the two should swap.
-  A tip never moves a piece to the other side of the snare, so it suits any
-  lead hand and any way of playing. Changes under 3 cm or 3° get no tip.
+  how often you play it, too high or too low, or tilted away from you; that a
+  pedal should come further forward, in front of your hip; or that a piece
+  you play less has a better spot than a like piece you play more, on the
+  same side, so the two should swap. Like pieces are drums of the same type
+  (rack tom and rack tom, floor tom and floor tom), any two cymbals but the
+  hi-hat and clash cymbals, any two percussion pieces, and pads of the same
+  kind. A tip never moves a piece to the other side of the snare, so it suits
+  any lead hand and any way of playing. Changes under 3 cm or 3° get no tip,
+  but a piece the reach warning names always gets one.
   - **Show** turns the camera to the piece and highlights it.
   - **Fix** makes the smallest change that does it: the stand slides toward
-    you, a holder's height, length or angle is set, the piece is tilted
-    toward you, or the two pieces of a swap trade places. A fix changes only
-    the piece's own stand or holder (or the two in a swap), never puts pieces
-    through each other or through a wall, and one Undo takes it back. A tip
-    without a clean fix has no Fix, and a locked piece's tip says "It's
-    locked." instead.
+    you (or, for a pedal, forward), a holder's height, length or angle is
+    set, a floor tom's legs are set, the piece is tilted toward you, or the
+    two pieces of a swap trade places. A fix changes only the piece's own
+    stand, holder or legs (or the two in a swap), never puts pieces through
+    each other or through a wall, and one Undo takes it back. A tip without
+    a clean fix shows no Fix: it is advice only. A locked piece's tip says
+    "It's locked." instead.
 - **How often you play each piece:** every piece with its setting, left to
   right and nearest first.
 
@@ -261,7 +270,8 @@ play it." Without a throne the page asks you to add one.
 With the walls on round a practice room, one more tip says where the kit
 should stand: out of the middle of the room, where the low notes build up,
 and not right against a wall, where they boom. Its **Fix** moves the room
-round the kit.
+round the kit, when that leaves every piece inside the walls; otherwise the
+tip is advice only.
 
 ## Quality settings
 
