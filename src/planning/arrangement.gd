@@ -109,8 +109,9 @@ static func pieces_in_order(measured: Dictionary) -> Array[Dictionary]:
 	return out
 
 
-## The tips, biggest first, at most MAX_TIPS and at most one per piece: swaps,
-## then in_front, too_far, height and angle. Each is {"kind", "ids", "text",
+## The tips, biggest first, at most MAX_TIPS (those about pieces the reach
+## warning names kept first) and at most one per piece: swaps, then in_front,
+## too_far, height and angle. Each is {"kind", "ids", "text",
 ## "rank", "locked", "fix"}: ids[0] is the piece it is about (a swap's ids are
 ## [less played, more played]), rank is the effort it accounts for, and fix
 ## starts empty. [] with no throne. Pass `measured` when measure() has already
@@ -136,9 +137,25 @@ static func tips(doc: Dictionary, world: Dictionary, measured: Dictionary = {}) 
 			var tip := _piece_tip(doc, e, display)
 			if not tip.is_empty():
 				out.append(tip)
-	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["rank"] > b["rank"])
+	var by_rank := func(a: Dictionary, b: Dictionary) -> bool: return a["rank"] > b["rank"]
+	out.sort_custom(by_rank)
 	if out.size() > MAX_TIPS:
-		out.resize(MAX_TIPS)
+		# Tips about pieces the reach warning names are kept first, so the
+		# page never leaves one out for a smaller tip.
+		var warned := {}
+		for e in measured["pieces"]:
+			if e["warned"]:
+				warned[e["id"]] = true
+		var kept: Array[Dictionary] = []
+		for first in [true, false]:
+			for tip in out:
+				var about := false
+				for id in tip["ids"]:
+					about = about or warned.has(id)
+				if about == first and kept.size() < MAX_TIPS:
+					kept.append(tip)
+		kept.sort_custom(by_rank)
+		out = kept
 	return out
 
 

@@ -251,7 +251,9 @@ phone or tablet. It works the same with the walls on or off. From the top:
   hi-hat and clash cymbals, any two percussion pieces, and pads of the same
   kind. A tip never moves a piece to the other side of the snare, so it suits
   any lead hand and any way of playing. Changes under 3 cm or 3° get no tip,
-  but a piece the reach warning names always gets one.
+  but a piece the reach warning names always gets one: with more than eight
+  tips, those come first, so only a kit with more than eight warned pieces
+  leaves one out.
   - **Show** turns the camera to the piece and highlights it.
   - **Fix** makes the smallest change that does it: the stand slides toward
     you (or, for a pedal, forward), a holder's height, length or angle is

@@ -9,8 +9,8 @@ class_name ArrangementFix
 ## the store's checks, so it never collides or leaves the room. Locked pieces,
 ## and pieces on or carrying locked ones, get no fix. The search is the
 ## plan's (Task 4), within the spec's rules under Fixes. Each setting or
-## slide is a lever: when the store refuses its nearest step, it goes on
-## further out, past whatever that step went through.
+## slide is a lever: when its nearest step is refused, it goes on to the
+## nearest step further out that is past whatever that step went through.
 
 ## Holder settings a too_far fix may turn.
 const REACH_KEYS := ["height", "boom_length", "boom_angle", "boom_direction", "length", "angle", "reach", "out_angle"]
@@ -22,7 +22,8 @@ const MAX_SLIDE_M := 0.60
 ## its range over MAX_STEPS when that is bigger, so the whole range can be
 ## reached.
 const MAX_STEPS := 40
-## Candidates that may reach the store's check, the slow step, in one find().
+## Candidates that may be checked (by the store, or for a lever's step
+## going through something new: _learn_from), the slow step, in one find().
 const MAX_CHECKS := 6
 const SLIDE_STEP_M := 0.01
 ## Steps are tried this many at a time, then one at a time back from the
@@ -88,8 +89,8 @@ static func find(store: KitStore, world: Dictionary, measured: Dictionary, tip: 
 						return plain["changes"]
 					checks += 1
 				cands = _refits(ctx, swap)
-	# The cheapest candidate goes to the store's check. When the store refuses
-	# one from a lever, that lever skips further out and offers its next.
+	# The cheapest candidate goes to the store's check. When it is refused,
+	# its lever, if any, goes on further out and offers its next.
 	for i in cands.size():
 		cands[i]["order"] = i
 	var order := cands.size()
@@ -102,12 +103,14 @@ static func find(store: KitStore, world: Dictionary, measured: Dictionary, tip: 
 				best = i
 		var c: Dictionary = cands[best]
 		cands.remove_at(best)
-		if store.check_changes(c["changes"]) == "":
+		# A lever's step that goes through something new is refused here,
+		# without the store's slower check, which would refuse it too.
+		var learned: bool = c.has("lever") and _learn_from(ctx, c)
+		if not learned and store.check_changes(c["changes"]) == "":
 			return c["changes"]
 		checks += 1
 		if c.has("lever"):
-			_learn_from(ctx, c)
-			var more := _next(_skipped_past(c))
+			var more := _next(_go_on(c, learned))
 			if not more.is_empty():
 				more["order"] = order
 				order += 1
@@ -189,6 +192,7 @@ static func _step(ctx: Dictionary, pid: String, hid: String, key: String, metric
 		return clampf(v0 + (1.0 if way == 0 else -1.0) * k * step, d.min_value, d.max_value)
 	var chain := _chain(ctx, pid)
 	var probe_world := _probe_world(ctx, chain)
+	var memo := {}
 	var try := func(way: int, k: int, prev: int, make: bool) -> Dictionary:
 		var v: float = value.call(way, k)
 		if v == value.call(way, prev):
@@ -205,9 +209,11 @@ static func _step(ctx: Dictionary, pid: String, hid: String, key: String, metric
 		if make and m <= 0.0:
 			var variant := _variant(ctx, {hid: changed})
 			c = _candidate(ctx, variant, KitWorld.compute_subtree(variant, ctx["world"], hid),
-				[hid], [{"id": hid, "params": {key: v}}], pid, e, 1.0)
+				[hid], [{"id": hid, "params": {key: v}}], pid, e, 1.0, {}, memo)
+			if c.has("blocked"):
+				return {"m": m, "c": {}, "blocked": true}
 		return {"m": m, "c": c}
-	return _search(ctx, MAX_STEPS, 2, metric.call(ctx["entries"][pid]), try)
+	return _search(ctx, MAX_STEPS, 2, metric.call(ctx["entries"][pid]), try, memo)
 
 
 ## The floor item `root` slid in SLIDE_STEP_M steps, up to MAX_SLIDE_M, from
@@ -238,6 +244,15 @@ static func _slide(ctx: Dictionary, pid: String, root: String, metric: Callable,
 	dir = dir.normalized()
 	var probe := _probe(ctx, [pid], pid, {})
 	var probe_world := _probe_world(ctx, [pid])
+	var env: Dictionary = ctx["doc"]["environment"]
+	var p: Dictionary = r["placement"]
+	var x0 := float(p["x"])
+	var z0 := float(p["z"])
+	var shifted := []
+	for id in moved:
+		if not (ctx["world"]["orphans"] as PackedStringArray).has(id):
+			shifted.append(id)
+	var memo := {}
 	var try := func(_way: int, k: int, _prev: int, make: bool) -> Dictionary:
 		var v := dir * (k * SLIDE_STEP_M)
 		# A quick guess: the piece moved by v, as if the floor were flat.
@@ -247,30 +262,38 @@ static func _slide(ctx: Dictionary, pid: String, root: String, metric: Callable,
 		var m: float = metric.call(e)
 		var c := {}
 		if make and m <= 0.0:
-			var p: Dictionary = r["placement"]
-			var placement := KitDoc.floor_placement(float(p["x"]) + v.x, float(p["z"]) + v.z, p["rot_y"])
+			var placement := KitDoc.floor_placement(x0 + v.x, z0 + v.z, p["rot_y"])
 			var changed: Dictionary = r.duplicate()
 			changed["placement"] = placement
 			# The root stands on whatever is under its new spot (a riser or
-			# the stage can lift or drop it), so the candidate is the kit
-			# worked out for real, and must get there too.
+			# the stage can lift or drop it), and all on it moves with it,
+			# just as KitWorld works it out: so the candidate is the kit as
+			# it would be, and must get there too.
 			var variant := _variant(ctx, {root: changed})
-			var w := KitWorld.compute_subtree(variant, ctx["world"], root)
+			var dy := KitWorld.surface_height(env, x0 + v.x, z0 + v.z) - KitWorld.surface_height(env, x0, z0)
+			var w := _shifted(ctx["world"], shifted, Vector3(v.x, dy, v.z))
+			if _still_worse(ctx, memo, variant, w):
+				return {"m": m, "c": c}
 			var real := Arrangement.measure_piece(variant, w, ctx["measured"], pid)
 			if not real.is_empty() and float(metric.call(real)) <= 0.0:
-				c = _candidate(ctx, variant, w, [root], [{"id": root, "placement": placement}], pid, real, SLIDE_SETTINGS)
+				c = _candidate(ctx, variant, w, [root], [{"id": root, "placement": placement}], pid, real, SLIDE_SETTINGS, {}, memo)
+				if c.has("blocked"):
+					return {"m": m, "c": {}, "blocked": true}
 		return {"m": m, "c": c}
-	return _search(ctx, roundi(MAX_SLIDE_M / SLIDE_STEP_M), 1, metric.call(p0), try)
+	return _search(ctx, roundi(MAX_SLIDE_M / SLIDE_STEP_M), 1, metric.call(p0), try, memo)
 
 
 ## Steps 1 to `n` out from the start, both ways (one when `ways` is 1), as a
 ## lever: its first candidate (_next), {} when it has none.
 ## try.call(way, k, prev, make) gives {"m": the metric at step k, done when
 ## <= 0, "c": its candidate if `make` and it is clean, else {}}, or {} when
-## step k is no different from step prev or the piece can't be measured.
-static func _search(ctx: Dictionary, n: int, ways: int, start: float, try: Callable) -> Dictionary:
+## step k is no different from step prev or the piece can't be measured;
+## with "blocked" when step k still goes through what an earlier refused step
+## went through (_clear). `memo` is what try's candidates (_candidate) learn
+## as the lever goes on.
+static func _search(ctx: Dictionary, n: int, ways: int, start: float, try: Callable, memo: Dictionary) -> Dictionary:
 	return _next({"ctx": ctx, "n": n, "try": try, "k": 0, "last": [start, start], "at": [0, 0], "done": [false, ways < 2],
-		"queue": [], "from": [1, 1], "gap": [COARSE, COARSE]})
+		"queue": [], "from": [1, 1], "gap": [COARSE, COARSE], "memo": memo})
 
 
 ## The next clean candidate of `lever`, nearest step first, each way from its
@@ -293,16 +316,15 @@ static func _next(lever: Dictionary) -> Dictionary:
 			if q.y < from[q.x]:
 				continue
 			var f: Dictionary = try.call(q.x, q.y, q.y - 1, true)
+			if f.get("blocked", false):
+				from[q.x] = _past_blocked(lever, q.x, q.y)
+				continue
 			if not f.is_empty() and not f["c"].is_empty():
 				var c: Dictionary = f["c"]
 				c["lever"] = lever
 				c["way"] = q.x
 				c["k"] = q.y
-				if _clear(lever, c):
-					return c
-				# Still through what a refused step went through: the store
-				# would refuse it too, so skip on without asking.
-				_skipped_past(c)
+				return c
 		var k: int = lever["k"]
 		if k >= lever["n"] or (done[0] and done[1]):
 			return {}
@@ -326,36 +348,71 @@ static func _next(lever: Dictionary) -> Dictionary:
 	return {}
 
 
-## After the store refused candidate `c` from a lever: the pieces it went
-## through, among those it moves and with any other, that weren't through
-## each other already, are kept on the lever. A refusal for anything else,
-## such as a wall, teaches nothing.
-static func _learn_from(ctx: Dictionary, c: Dictionary) -> void:
-	var lever: Dictionary = c["lever"]
+## The first step after `k` on lever's `way` that is past the run of steps,
+## from k on, that go through what a refused step went through: one that is
+## clear of it, or no candidate at all (out of range, or not getting the
+## piece there). Found by stepping 1, 2, 4… further until past, then halving
+## back, so a long run costs a few steps and the nearest clear step is still
+## found. n + 1 when every step to the end is blocked.
+static func _past_blocked(lever: Dictionary, way: int, k: int) -> int:
+	var n: int = lever["n"]
+	var try: Callable = lever["try"]
+	var past := func(j: int) -> bool:
+		var f: Dictionary = try.call(way, j, j - 1, true)
+		return f.is_empty() or not f.get("blocked", false)
+	var lo := k
+	var hi := 0
+	var gap := 1
+	while true:
+		var j := mini(k + gap, n)
+		if j <= lo:
+			return n + 1
+		if past.call(j):
+			hi = j
+			break
+		lo = j
+		gap *= 2
+	while hi - lo > 1:
+		var mid := (lo + hi) / 2
+		if past.call(mid):
+			hi = mid
+		else:
+			lo = mid
+	return hi
+
+
+## For candidate `c` from a lever: the pieces it goes through, among those
+## it moves and with any other, that weren't through each other already and
+## the lever didn't know of, are kept in the lever's memo. Whether there were
+## any: then the store would refuse c, so find() refuses it without asking.
+static func _learn_from(ctx: Dictionary, c: Dictionary) -> bool:
 	var moved: Dictionary = c["moved"]
-	var through: Dictionary = lever.get_or_add("through", {})
+	var through: Dictionary = (c["lever"]["memo"] as Dictionary).get_or_add("through", {})
+	var learned := false
 	for pair in Overlap.pairs(c["variant"], c["world"], moved):
 		var a: String = pair[0]["id"]
 		var b: String = pair[1]["id"]
-		if not _overlapped(ctx, a, b):
-			through[b if moved.has(a) else a] = true
+		var other := b if moved.has(a) else a
+		if not _overlapped(ctx, a, b) and not through.has(other):
+			through[other] = true
+			learned = true
+	return learned
 
 
-## Whether lever candidate `c` puts none of the pieces it moves through
-## another that an earlier refused step of its lever went through. Checking
-## only those few is quick, and a candidate that fails would fail the
-## store's check as well.
-static func _clear(lever: Dictionary, c: Dictionary) -> bool:
-	var through: Dictionary = lever.get("through", {})
+## Whether the pieces `moved` (in the kit as `variant` and `w`) go through
+## none of the pieces in `through` that they weren't through already: those
+## an earlier refused step of the same lever went through. Checking only
+## those few is quick, and a step that fails would fail the store's check
+## as well.
+static func _clear(ctx: Dictionary, through: Dictionary, variant: Dictionary, w: Dictionary, moved: Dictionary) -> bool:
 	if through.is_empty():
 		return true
-	var moved: Dictionary = c["moved"]
 	var items := []
-	for it in c["variant"]["items"]:
+	for it in variant["items"]:
 		if moved.has(it["id"]) or through.has(it["id"]):
 			items.append(it)
-	for pair in Overlap.pairs({"items": items}, c["world"], moved):
-		if not _overlapped(lever["ctx"], pair[0]["id"], pair[1]["id"]):
+	for pair in Overlap.pairs({"items": items}, w, moved):
+		if not _overlapped(ctx, pair[0]["id"], pair[1]["id"]):
 			return false
 	return true
 
@@ -369,14 +426,21 @@ static func _overlapped(ctx: Dictionary, a: String, b: String) -> bool:
 	return known[key]
 
 
-## Candidate `c`'s lever, once `c` is refused: on c's way it goes on from a
-## gap further out, the gap doubling each time, so a few steps reach past
-## whatever was in the way.
-static func _skipped_past(c: Dictionary) -> Dictionary:
+## Candidate `c`'s lever, once `c` is refused. When the lever learned what c
+## went through (`learned`), it goes on from the next step on c's way: steps
+## still through those pieces are ruled out without asking the store
+## (_clear, _past_blocked), so the nearest step past them is found. A
+## refusal for anything else, such as a wall, teaches it nothing: it goes on
+## from a gap further out, the gap doubling each time, so a few checks reach
+## past whatever was in the way.
+static func _go_on(c: Dictionary, learned: bool) -> Dictionary:
 	var lever: Dictionary = c["lever"]
 	var way: int = c["way"]
-	lever["from"][way] = int(c["k"]) + int(lever["gap"][way])
-	lever["gap"][way] = int(lever["gap"][way]) * 2
+	if learned:
+		lever["from"][way] = int(c["k"]) + 1
+	else:
+		lever["from"][way] = int(c["k"]) + int(lever["gap"][way])
+		lever["gap"][way] = int(lever["gap"][way]) * 2
 	return lever
 
 
@@ -468,19 +532,33 @@ static func _swap_candidate(ctx: Dictionary, variant: Dictionary, w: Dictionary,
 ## otherwise. Cost is the cm piece `pid`'s centre moved, `e` being its entry
 ## after, plus SETTING_COST per setting. "moved" holds the ids of `roots` and
 ## everything on them, the pieces the store's check looks at.
-static func _candidate(ctx: Dictionary, variant: Dictionary, w: Dictionary, roots: Array, changes: Array, pid: String, e: Dictionary, settings: float, exempt: Dictionary = {}) -> Dictionary:
+## A lever's `memo` keeps what its earlier steps found: the pieces a refused
+## step went through ("through", see _clear; a step still through them gives
+## {"blocked": true}) and the piece that last made a step worse ("worse"),
+## looked at first, as the next step most often fails on it too.
+static func _candidate(ctx: Dictionary, variant: Dictionary, w: Dictionary, roots: Array, changes: Array, pid: String, e: Dictionary, settings: float, exempt: Dictionary = {}, memo: Dictionary = {}) -> Dictionary:
 	var entries: Dictionary = ctx["entries"]
-	var now := {}
 	var moved := {}
+	var ids := []
 	for root in roots:
 		for id in _subtree(ctx, root):
-			moved[id] = true
-			if not entries.has(id) or now.has(id):
-				continue
-			var a := Arrangement.measure_piece(variant, w, ctx["measured"], id)
-			if a.is_empty() or a["side"] != entries[id]["side"] or not _no_worse(entries[id], a, exempt.has(id)):
-				return {}
-			now[id] = a
+			if not moved.has(id):
+				moved[id] = true
+				if entries.has(id):
+					ids.append(id)
+	if not _clear(ctx, memo.get("through", {}), variant, w, moved):
+		return {"blocked": true}
+	var worse: String = memo.get("worse", "")
+	if ids.has(worse):
+		ids.erase(worse)
+		ids.push_front(worse)
+	var now := {}
+	for id in ids:
+		var a := _no_worse_entry(ctx, variant, w, id, exempt.has(id))
+		if a.is_empty():
+			memo["worse"] = id
+			return {}
+		now[id] = a
 	var pieces := []
 	for b in ctx["measured"]["pieces"]:
 		pieces.append(now.get(b["id"], b))
@@ -493,6 +571,24 @@ static func _candidate(ctx: Dictionary, variant: Dictionary, w: Dictionary, root
 	var moved_m: float = (e["centre"] as Vector3).distance_to(entries[pid]["centre"])
 	return {"changes": changes, "cost": moved_m * 100.0 + SETTING_COST * settings,
 		"variant": variant, "world": w, "moved": moved}
+
+
+## Piece `id`'s entry in the kit as `variant` and `w` when it is no worse
+## than it is now (on its side of the line too, see _no_worse), else {}.
+static func _no_worse_entry(ctx: Dictionary, variant: Dictionary, w: Dictionary, id: String, any_effort: bool) -> Dictionary:
+	var b: Dictionary = ctx["entries"][id]
+	var a := Arrangement.measure_piece(variant, w, ctx["measured"], id)
+	if a.is_empty() or a["side"] != b["side"] or not _no_worse(b, a, any_effort):
+		return {}
+	return a
+
+
+## Whether the piece that made a lever's last step worse (its memo's
+## "worse") is still worse off in the kit as `variant` and `w`: then the step
+## fails, and nothing else needs working out.
+static func _still_worse(ctx: Dictionary, memo: Dictionary, variant: Dictionary, w: Dictionary) -> bool:
+	var id: String = memo.get("worse", "")
+	return id != "" and _no_worse_entry(ctx, variant, w, id, false).is_empty()
 
 
 ## Whether entry `a` is no worse than `b` was: no more effort (unless
