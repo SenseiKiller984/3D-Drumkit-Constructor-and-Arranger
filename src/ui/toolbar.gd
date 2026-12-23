@@ -1,6 +1,6 @@
 class_name Toolbar
 extends PanelContainer
-## Top bar: File menu, kit name, Floor/Stage, in/cm, Undo/Redo, View and
+## Top bar: File menu, kit name, Floor/Stage and Walls, in/cm, Undo/Redo, View and
 ## Settings menus,
 ## Drummer and Reach, Measure, Mirror, Screenshot. Kit settings go straight to
 ## the store; app-level actions are signals.
@@ -18,6 +18,8 @@ var file_menu: MenuButton
 var name_edit: LineEdit
 var floor_btn: Button
 var stage_btn: Button
+## Walls round the kit; with them on, Floor reads "Practice room".
+var walls_btn: Button
 var in_btn: Button
 var cm_btn: Button
 var undo_btn: Button
@@ -42,7 +44,7 @@ func _ready() -> void:
 	file_menu = _menu("File", _FILE_ITEMS, func(id: int) -> void: file_action.emit(_FILE_ITEMS[id][0]))
 	_sep()
 	name_edit = LineEdit.new()
-	name_edit.custom_minimum_size.x = 170
+	name_edit.custom_minimum_size.x = 150
 	name_edit.placeholder_text = "Kit name"
 	name_edit.tooltip_text = "Kit name"
 	name_edit.text_submitted.connect(func(t: String) -> void:
@@ -54,6 +56,7 @@ func _ready() -> void:
 	var env := ButtonGroup.new()
 	floor_btn = _toggle("Floor", "Kit on a plain floor", env, func() -> void: _setting("environment.mode", "floor"))
 	stage_btn = _toggle("Stage", "Kit on a stage", env, func() -> void: _setting("environment.mode", "stage"))
+	walls_btn = _toggle("Walls", "Walls round the kit, and the room's acoustics", null, func() -> void: _setting("environment.room.enabled", walls_btn.button_pressed))
 	_sep()
 	var units := ButtonGroup.new()
 	in_btn = _toggle("in", "Show sizes in inches", units, func() -> void: _setting("units", "in"))
@@ -87,6 +90,9 @@ func refresh() -> void:
 	if not name_edit.has_focus():
 		name_edit.text = doc["name"]
 	(stage_btn if doc["environment"]["mode"] == "stage" else floor_btn).set_pressed_no_signal(true)
+	var walls := RoomGeometry.enabled(doc["environment"])
+	walls_btn.set_pressed_no_signal(walls)
+	floor_btn.text = "Practice room" if walls else "Floor"
 	(cm_btn if doc["units"] == "cm" else in_btn).set_pressed_no_signal(true)
 	undo_btn.disabled = not store.can_undo()
 	redo_btn.disabled = not store.can_redo()

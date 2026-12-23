@@ -4,7 +4,8 @@ extends Node3D
 ## grid and a 1 m scale marker. Stage mode: a stage box (front edge toward -Z),
 ## an optional riser, a dark hall and three spotlights. In High detail the
 ## stage has plank, carpet and cloth surfaces, and metal reflects a dark hall
-## instead of the daytime sky.
+## instead of the daytime sky. With the room's walls on (set_walls), RoomView
+## draws the room's floor: the open floor lies under it, darker.
 
 const GRID_SHADER := """
 shader_type spatial;
@@ -37,6 +38,15 @@ void fragment() {
 }
 """
 
+## With the walls on: metres the open floor lies under the room's floor, and
+## how much darker it is.
+const WALLS_FLOOR_DROP := 0.002
+const WALLS_FLOOR_DARKEN := 0.5
+## A practice room's own ambient light, and the fill left beside its lights.
+const ROOM_AMBIENT := Color(0.95, 0.92, 0.86)
+const ROOM_AMBIENT_ENERGY := 0.45
+const ROOM_FILL := 0.2
+
 var _env_node: WorldEnvironment
 var _env: Environment
 var _sun: DirectionalLight3D
@@ -50,6 +60,7 @@ var _spots: Array[SpotLight3D] = []
 var live_reflections := false
 var _shadows := {}
 var _mode := "floor"
+var _walls := false
 var _riser: MeshInstance3D
 var _riser_height := 0.0
 var _day_sky: ProceduralSkyMaterial
@@ -138,12 +149,32 @@ func apply(env: Dictionary) -> void:
 	_mode = str(env.get("mode", "floor"))
 	for c in _stage_root.get_children():
 		c.free()
+	_light()
+	if _mode == "stage":
+		_build_stage(env)
+	_build_riser(env)
+
+
+## With the walls on, the open floor drops WALLS_FLOOR_DROP under the room's
+## floor and darkens, and its grid and scale marker go (the room's floor has
+## its own grid). In a practice room the sun is out and the ambient light is
+## the room's; a stage is as without walls. `mode` is the kit's setting.
+func set_walls(on: bool, mode: String) -> void:
+	_walls = on
+	_mode = mode
+	_light()
+
+
+## The lights, sky and open floor for the setting and the walls.
+func _light() -> void:
 	var stage_on := _mode == "stage"
+	var room_on := _walls and not stage_on
 	_env.sky.sky_material = _hall_sky if stage_on and Detail.high() else _day_sky
-	_floor_mat.set_shader_parameter("show_grid", not stage_on)
-	_marker.visible = not stage_on
-	_sun.visible = not stage_on
-	_fill.light_energy = 0.12 if stage_on else 0.35
+	_floor_mat.set_shader_parameter("show_grid", not stage_on and not _walls)
+	_marker.visible = not stage_on and not _walls
+	_sun.visible = not stage_on and not room_on
+	_fill.light_energy = 0.12 if stage_on else (ROOM_FILL if room_on else 0.35)
+	var floor_colour := Color(0.37, 0.36, 0.35)
 	if stage_on:
 		_env.background_mode = Environment.BG_COLOR
 		_env.background_color = Color(0.015, 0.015, 0.02)
@@ -152,19 +183,24 @@ func apply(env: Dictionary) -> void:
 		_env.ambient_light_energy = 0.22
 		# The hall stays dark, but metal still picks up soft reflections.
 		_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-		_floor_mat.set_shader_parameter("base_color", Color(0.06, 0.06, 0.065))
+		floor_colour = Color(0.06, 0.06, 0.065)
 		_env.fog_enabled = false
-		_build_stage(env)
 	else:
 		_env.background_mode = Environment.BG_SKY
 		_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 		_env.ambient_light_energy = 1.0
 		_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-		_floor_mat.set_shader_parameter("base_color", Color(0.37, 0.36, 0.35))
 		_env.fog_enabled = true
+		if room_on:
+			_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+			_env.ambient_light_color = ROOM_AMBIENT
+			_env.ambient_light_energy = ROOM_AMBIENT_ENERGY
+	if _walls:
+		floor_colour = floor_colour.darkened(WALLS_FLOOR_DARKEN)
+	_floor_mat.set_shader_parameter("base_color", floor_colour)
+	_floor.position.y = -WALLS_FLOOR_DROP if _walls else 0.0
 	for s in _spots:
 		s.visible = stage_on
-	_build_riser(env)
 
 
 ## Top of the drawn riser in metres, or -1 when no riser is drawn.

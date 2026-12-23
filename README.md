@@ -1,7 +1,8 @@
 # Drumkit Constructor
 
 A desktop app for Windows and Linux to build a drum kit in 3D, true to scale,
-and arrange it on a plain floor or on a stage.
+and arrange it on a plain floor or on a stage, with walls round it if you want
+to know how the room sounds.
 
 - **Drums:** bass drums, snares, rack toms, floor toms, tube toms, roto toms,
   timbales, a gong bass drum, orchestral drums and hand drums, each in any
@@ -44,7 +45,8 @@ Pieces mount onto each other the way real ones do: a cymbal onto a stand or
 an arm, an arm onto a clamp, a clamp onto any tube. A life-size drummer
 figure shows what is in reach. The app warns when a piece is out of reach,
 when two pieces overlap, or when a pedal cable is too short. Warnings never
-stop you from doing anything.
+stop you from doing anything. Tell it how often you play each piece and it
+suggests how to arrange the kit for less reaching, with a one-press fix.
 
 Five starter kits are included: Jazz 4-piece, Rock 5-piece, Fusion, Metal
 double-kick and Hybrid. The app can also measure distances, show the kit's
@@ -119,12 +121,12 @@ permissions.
 ### On a phone or tablet
 
 Phones (and tablets held upright) have a tab bar along the bottom, or a rail
-on the right when held sideways, with **Parts**, **Edit**, **Kit** and
-**Tools**: a tab slides its panel over the 3D view, and tapping it again, or
-Back, closes it. Drag the panel's handle to make it taller or shorter.
-Tablets held sideways keep the parts list on the left and Edit, Kit and Tools
-on the right. The top bar has the file menu (☰), Undo, Redo, View, Settings
-(⚙) and the warnings (⚠).
+on the right when held sideways, with **Parts**, **Edit**, **Kit**,
+**Tools**, **Room** and **Tips**: a tab slides its panel over the 3D view, and
+tapping it again, or Back, closes it. Drag the panel's handle to make it
+taller or shorter. Tablets held sideways keep the parts list on the left and
+Edit, Kit, Tools, Room and Tips on the right. The top bar has the file menu (☰), Undo, Redo,
+View, Settings (⚙) and the warnings (⚠).
 
 | Action | Touch |
 | --- | --- |
@@ -146,9 +148,130 @@ on the right. The top bar has the file menu (☰), Undo, Redo, View, Settings
 A keyboard and mouse plugged into a tablet work as on a computer.
 
 Edit a selected piece's sizes, heights and angles in the properties panel on
-the right. With nothing selected, the same panel holds the kit's settings:
-floor or stage, drum riser, rug, the drummer's height, and free sizes (which
-allow values beyond what is sold and flags them in red).
+the right (under **Edit**, beside **Room** and **Tips**). With nothing selected, the same
+panel holds the kit's settings: floor or stage, drum riser, rug, the
+drummer's height, and free sizes (which allow values beyond what is sold and
+flags them in red).
+
+## Room acoustics
+
+**Walls** in the toolbar (in **Kit** on a phone or tablet) puts a room round
+the kit. Turning it off takes the room away again and leaves the kit as it
+was.
+
+With the walls on, the **Practice room** and **Stage** buttons choose what the
+room is: a small practice room (4.5 × 3.5 × 2.6 m to start with) or a hall
+round the stage (20 × 12 × 6 m). Each setting keeps its own room: switching
+back brings back the size, the kit's place and the materials you gave it
+there. The hall still grows to fit round a bigger stage.
+
+### The Room tab
+
+Open it with **Room** above the properties panel, or the **Room** tab on a
+phone or tablet. Set the room's length, width and height, where the kit stands
+in a practice room, what the floor, ceiling and each wall are made of, how
+hard you play and, on a stage, how full the audience is. The results follow at
+once:
+
+- **Ringing** for low, middle and high notes, beside the range that suits
+  drums, with a note when it is too long or boomy.
+- **Booms:** the low notes the room's size favours, and where they bunch up
+  or leave gaps.
+- **Loudness** at your ears, or in the front, middle and back rows of the
+  hall.
+- **A verdict on mics:** in a practice room, how loud the kit is at your ears
+  and whether to wear hearing protection; on a stage, whether you need mics.
+- **Tips** for where a dampener would help. **Show** turns the camera to the
+  spot, which is outlined on the wall, ceiling or corner, and **Add** puts the
+  piece there.
+
+These are estimates from standard room formulas, not a measurement. Dampeners
+change how the room sounds, not how much sound gets out.
+
+### Dampeners
+
+There are three, in the catalog's **Room** section while the walls are on, or
+added from a tip:
+
+- **Wall panel** and **ceiling panel:** 60 × 60, 60 × 120 or 120 × 120 cm,
+  5 or 10 cm thick. A panel dragged from a wall onto the ceiling, or the other
+  way, becomes the other kind.
+- **Bass trap:** stands in a corner, floor to ceiling or 120 cm tall, with a
+  triangular or rounded front.
+
+Drag a panel to slide it along the walls and ceiling, or a trap from corner to
+corner. While the walls are off they are put away, and come back where they
+were, or as near as the room allows, when you turn the walls on again.
+
+A wall or ceiling fades away when the camera is behind it, so it never hides
+the kit.
+
+## Arrangement tips
+
+The app can suggest how to arrange the kit so the pieces you play most are
+the easiest to reach. The tips are for the drummer on the first throne, at
+the drummer height set for the kit.
+
+### How often you play each piece
+
+Every piece you strike has one of four settings: **Every bar**, **Often**,
+**Sometimes** or **Rarely**. Each type starts at a usual value: the snare,
+hi-hat and bass drum pedal every bar, the ride often, toms and crashes
+sometimes, and splashes, chinas and effects rarely. Change it under **How
+often you play it** in a piece's **Edit** panel, or in one place on the
+Tips page. It is saved with the kit.
+
+The more often you play a piece, the closer it should be:
+
+- **Every bar:** close, in front of you, the drums about at elbow height.
+- **Often:** a little further out, the drums still about at elbow height.
+- **Sometimes:** anywhere within comfortable reach.
+- **Rarely:** may sit a little past easy reach.
+
+Every bar and Often drums and pads, and the ride and hi-hat, should also face
+you: one tilted away by more than about 25° gets a tip. A pedal should sit in
+front of your hip.
+
+### The Tips page
+
+Open it with **Tips** above the properties panel, or the **Tips** tab on a
+phone or tablet. It works the same with the walls on or off. From the top:
+
+- **Effort:** one number for how much reaching the kit asks of you, weighted
+  by how often you play each piece. Lower is easier; 0 means every piece is
+  where its setting asks. Once the fixes are worked out (a moment after each
+  change; "…" until then) it also shows what the number would be after all
+  of them.
+- **The tips,** biggest first, up to eight. A tip says a piece is too far for
+  how often you play it, too high or too low, or tilted away from you; that a
+  pedal should come further forward, in front of your hip; or that a piece
+  you play less has a better spot than a like piece you play more, on the
+  same side, so the two should swap. Like pieces are drums of the same type
+  (rack tom and rack tom, floor tom and floor tom), any two cymbals but the
+  hi-hat and clash cymbals, any two percussion pieces, and pads of the same
+  kind. A tip never moves a piece to the other side of the snare, so it suits
+  any lead hand and any way of playing. Changes under 3 cm or 3° get no tip,
+  but a piece the reach warning names always gets one.
+  - **Show** turns the camera to the piece and highlights it.
+  - **Fix** makes the smallest change that does it: the stand slides toward
+    you (or, for a pedal, forward), a holder's height, length or angle is
+    set, a floor tom's legs are set, the piece is tilted toward you, or the
+    two pieces of a swap trade places. A fix changes only the piece's own
+    stand, holder or legs (or the two in a swap), never puts pieces through
+    each other or through a wall, and one Undo takes it back. A tip without
+    a clean fix shows no Fix: it is advice only. A locked piece's tip says
+    "It's locked." instead.
+- **How often you play each piece:** every piece with its setting, left to
+  right and nearest first.
+
+A kit with nothing worth changing gets one line: "Your kit suits how you
+play it." Without a throne the page asks you to add one.
+
+With the walls on round a practice room, one more tip says where the kit
+should stand: out of the middle of the room, where the low notes build up,
+and not right against a wall, where they boom. Its **Fix** moves the room
+round the kit, when that leaves every piece inside the walls; otherwise the
+tip is advice only.
 
 ## Quality settings
 
@@ -224,6 +347,9 @@ editor: **Editor → Manage Export Templates**).
 - The smoke test also drives the app with made-up touches in the phone and
   tablet layouts (`--touch`), and `GODOT=/path/to/godot tools/shot.sh
   --touch-layouts` saves a picture of each layout in `build/shots/`
+- One picture: `GODOT=/path/to/godot tools/shot.sh out.png --kit="Rock 5-piece"
+  --view=front`, with `--stage` for the stage, `--walls` for the room's walls,
+  or `--walls=tips` to also add the pieces of the first two tips
 
 ### The Android APK
 

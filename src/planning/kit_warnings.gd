@@ -1,7 +1,7 @@
 class_name KitWarnings
 ## Every planning warning for a kit: reach, overlaps, values beyond real
-## hardware (free mode) and cables too short for their run. Warnings never
-## block anything; they are shown in the status bar, the properties panel and
+## hardware (free mode), cables too short for their run and pieces that don't
+## fit in the room. Warnings never block anything; they are shown in the status bar, the properties panel and
 ## as a tint on the pieces.
 
 
@@ -11,6 +11,7 @@ static func compute(doc: Dictionary, world: Dictionary) -> Array[Dictionary]:
 	out.append_array(Overlap.check(doc, world))
 	out.append_array(ranges(doc))
 	out.append_array(cables(doc, world))
+	out.append_array(RoomFit.warnings(doc, world))
 	return out
 
 

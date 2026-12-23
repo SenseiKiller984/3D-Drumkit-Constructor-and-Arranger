@@ -4,7 +4,9 @@ extends Node3D
 ## bronze show the drums and floor beside them; it re-renders REFRESH_DELAY
 ## after the kit stops changing (every frame with Live reflections on).
 ## Surroundings that only the probe sees give metal something to reflect:
-## studio light panels on the floor, a glare disc at each stage spot.
+## studio light panels on the floor, a glare disc at each stage spot. With the
+## room's walls on, the probe sees the whole room, faded or not, and a glare
+## disc at each of a practice room's ceiling lights.
 
 const PROBE_LAYER := 20
 const REFRESH_DELAY := 0.3
@@ -12,6 +14,8 @@ const MARGIN := 1.0
 const MIN_SIZE := Vector3(4, 2.5, 4)
 const PANEL_ENERGY := 3.0
 const SPOT_ENERGY := 12.0
+const LAMP_ENERGY := 8.0
+const LAMP_GLARE_RADIUS := 0.2
 
 var probe: ReflectionProbe
 var _surround: Node3D
@@ -55,11 +59,22 @@ func fit(box: AABB) -> void:
 
 
 ## Replaces the surroundings for "floor" (four light panels) or "stage" (a
-## glare disc at each spot, facing the kit).
-func set_surroundings(mode: String, spots: Array[Vector3]) -> void:
+## glare disc at each spot, facing the kit). `room` is the kit's environment:
+## with its walls on, opaque copies of the room's six surfaces are added, and
+## a practice room has a glare disc at each ceiling light instead of panels.
+func set_surroundings(mode: String, spots: Array[Vector3], room: Dictionary = {}) -> void:
 	for c in _surround.get_children():
 		_surround.remove_child(c)
 		c.free()
+	var walls := not room.is_empty() and RoomGeometry.enabled(room)
+	if walls:
+		for surface in RoomGeometry.SURFACES:
+			var mi := RoomView.build_surface(room, surface)
+			# Glass too: the probe sees each surface whole.
+			var m := mi.material_override as BaseMaterial3D
+			m.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+			m.albedo_color.a = 1.0
+			_surround.add_child(_probe_only(mi))
 	if mode == "stage":
 		var disc := CylinderMesh.new()
 		disc.top_radius = 0.3
@@ -71,6 +86,17 @@ func set_surroundings(mode: String, spots: Array[Vector3]) -> void:
 			var to := (Vector3(0, 0.6, 0) - p).normalized()
 			var side := to.cross(Vector3.FORWARD) if absf(to.dot(Vector3.FORWARD)) < 0.99 else to.cross(Vector3.RIGHT)
 			mi.transform = Transform3D(Basis(side.normalized(), to, side.normalized().cross(to)).orthonormalized(), p)
+			_surround.add_child(mi)
+		return
+	if walls:
+		var lamp := CylinderMesh.new()
+		lamp.top_radius = LAMP_GLARE_RADIUS
+		lamp.bottom_radius = LAMP_GLARE_RADIUS
+		lamp.height = 0.02
+		for p in RoomView.light_positions(room):
+			# Flat, facing down at the kit.
+			var mi := _glow(lamp, Color(1.0, 0.95, 0.88), LAMP_ENERGY)
+			mi.position = p
 			_surround.add_child(mi)
 		return
 	var quad := QuadMesh.new()
@@ -130,6 +156,11 @@ func _glow(mesh: Mesh, color: Color, energy: float) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	mi.material_override = m
+	return _probe_only(mi)
+
+
+## `mi` on the probe's layer only, shadowless.
+func _probe_only(mi: MeshInstance3D) -> MeshInstance3D:
 	mi.layers = 1 << (PROBE_LAYER - 1)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Seen in reflections only: no bounced light into the room from them.

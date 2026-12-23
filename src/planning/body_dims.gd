@@ -9,13 +9,17 @@ static func compute(height_cm: float, seat_height_m: float) -> Dictionary:
 	var seat := seat_height_m
 	var hip_y := seat + 0.045 * h
 	var shoulder_y := seat + 0.338 * h
+	var eye := Vector3(0.0, seat + 0.45 * h, -0.06 * h)
 	return {
 		"seat_y": seat,
 		"hip_l": Vector3(-0.0955 * h, hip_y, 0.0),
 		"hip_r": Vector3(0.0955 * h, hip_y, 0.0),
 		"shoulder_l": Vector3(-0.1295 * h, shoulder_y, -0.04 * h),
 		"shoulder_r": Vector3(0.1295 * h, shoulder_y, -0.04 * h),
-		"eye": Vector3(0.0, seat + 0.45 * h, -0.06 * h),
+		"eye": eye,
+		# At eye height, beside and a little behind the eyes.
+		"ear_l": Vector3(-0.0435 * h, eye.y, eye.z + 0.046 * h),
+		"ear_r": Vector3(0.0435 * h, eye.y, eye.z + 0.046 * h),
 		"upper_arm": 0.186 * h,
 		"forearm": 0.146 * h,
 		"thigh": 0.245 * h,

@@ -14,6 +14,9 @@ var options: Array = []  # [[value, label], ...] for enum
 var ref_types: PackedStringArray = PackedStringArray()
 var group: String = ""
 var mirror: String = ""  # "" | "negate" | "swap_enum" | "pair:<other key>"
+## Kept by the app, never shown to the user (a bass trap's height, which
+## follows the room). Sanitized like any other.
+var hidden := false
 
 const _DEFAULT_STEPS := {"in": 0.25, "cm": 0.5, "deg": 1.0, "count": 1.0}
 const _COLOR_RE := "^#[0-9a-fA-F]{6}$"
@@ -77,6 +80,11 @@ func in_group(g: String) -> ParamDef:
 
 func mirrored(m: String) -> ParamDef:
 	mirror = m
+	return self
+
+
+func hidden_from_ui() -> ParamDef:
+	hidden = true
 	return self
 
 

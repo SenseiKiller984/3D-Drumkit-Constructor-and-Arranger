@@ -2,7 +2,9 @@ class_name Interaction
 extends Node
 ## Mouse and keys in the 3D view. Left-click selects (Shift adds or removes);
 ## dragging a floor piece moves the selection (one undo step); dragging a
-## mounted piece shows free sockets to drop it on; dragging the ring turns the
+## mounted piece shows free sockets to drop it on; dragging a room piece
+## slides a panel over the walls and the ceiling, or takes a bass trap from
+## corner to corner (one undo step); dragging the ring turns the
 ## selection; dragging empty space orbits, Shift-dragging box-selects; right
 ## or middle drag pans; the wheel zooms. Keys: Delete, Ctrl+Z, Ctrl+Shift+Z or
 ## Ctrl+Y, Ctrl+D, Q/E turn 15° (Shift 5°), 1-4 views, Esc.
@@ -18,7 +20,7 @@ const RING_MASK := 1 << (RotateRing.LAYER - 1)
 const KEY_TURN := 15.0
 const KEY_TURN_FINE := 5.0
 
-enum Mode { NONE, HOLD, PRESS_ITEM, PRESS_EMPTY, MOVE, MOUNT, ROTATE, ORBIT, PAN, BOX }
+enum Mode { NONE, HOLD, PRESS_ITEM, PRESS_EMPTY, MOVE, MOUNT, ROTATE, ORBIT, PAN, BOX, ROOM }
 ## How far (metres, degrees) the cursor runs ahead of a stopped piece before
 ## a toast says what it ran into.
 const BLOCK_TOAST_M := 0.05
@@ -34,6 +36,9 @@ var markers: SocketMarkers
 var ring: RotateRing
 ## While its `active` is on, clicks set its points instead of selecting.
 var measure: MeasureTool
+## Returns the room surfaces faded out of the camera's way ({surface: true},
+## RoomView.faded_surfaces): room drags and drops look through them.
+var faded_surfaces := Callable()
 
 var _mode := Mode.NONE
 var _press_pos := Vector2.ZERO
@@ -151,6 +156,34 @@ static func _on_plane(cam: Camera3D, screen: Vector2, plane_y: float) -> Variant
 	if t <= 0.0:
 		return null
 	return o + n * t
+
+
+## Where a ray from the camera meets the room for a room piece's drag or
+## drop: RoomGeometry.ray_hit on the surfaces that aren't in `faded`
+## ({surface: true}), so pointing through a faded wall reaches the far one.
+## {} with the walls off or when the ray meets none.
+static func room_ray_hit(env: Dictionary, from: Vector3, dir: Vector3, faded: Dictionary) -> Dictionary:
+	if not RoomGeometry.enabled(env):
+		return {}
+	var allowed := PackedStringArray()
+	for surface in RoomGeometry.SURFACES:
+		if not faded.has(surface):
+			allowed.append(surface)
+	return RoomGeometry.ray_hit(env, from, dir, allowed) if not allowed.is_empty() else {}
+
+
+## Where a drag to `hit` (room_ray_hit) takes room piece `it`: a panel onto
+## the wall or the ceiling hit, centred at the hit but inside the surface
+## (RoomRules.clamp_panel); a trap into the corner nearest the hit. {} when
+## it can't go there (a panel over the floor).
+static func room_drag_placement(env: Dictionary, it: Dictionary, hit: Dictionary) -> Dictionary:
+	if it["placement"]["kind"] == "corner":
+		return KitDoc.corner_placement(RoomGeometry.nearest_corner(env, hit["point"]))
+	var surface: String = hit["surface"]
+	if not RoomGeometry.WALLS.has(surface) and surface != "ceiling":
+		return {}
+	var uv := RoomRules.clamp_panel(env, surface, AcousticPanel.panel_size(it["params"]), Vector2(hit["u"], hit["v"]))
+	return KitDoc.surface_placement(surface, uv.x, uv.y)
 
 
 ## Whether a press on item `id` takes hold of it (to select and drag). A
@@ -343,6 +376,17 @@ func item_at(screen: Vector2) -> String:
 	return kit_view.item_id_from(hit.get("collider")) if not hit.is_empty() else ""
 
 
+## Where the ray from the camera through `screen` meets the room
+## (room_ray_hit), looking through the faded surfaces.
+func room_hit_at(screen: Vector2) -> Dictionary:
+	var env: Dictionary = store.doc["environment"]
+	if not RoomGeometry.enabled(env):
+		return {}
+	var cam := rig.camera()
+	var faded: Dictionary = faded_surfaces.call() if faded_surfaces.is_valid() else {}
+	return room_ray_hit(env, cam.project_ray_origin(screen), cam.project_ray_normal(screen), faded)
+
+
 # --- mouse -------------------------------------------------------------------
 
 func _on_input(event: InputEvent) -> void:
@@ -473,6 +517,8 @@ func _motion(pos: Vector2, rel: Vector2) -> void:
 		Mode.MOUNT:
 			var hit := pick(pos, MARKER_MASK)
 			markers.set_hover(hit.get("collider"))
+		Mode.ROOM:
+			_room_drag(room_hit_at(pos))
 		Mode.ROTATE:
 			var a := _angle_on_ring(pos)
 			var delta := rad_to_deg(wrapf(a - _ring_angle, -PI, PI))
@@ -501,6 +547,24 @@ static func drag_step(s: KitStore, ids: PackedStringArray, want: Vector2, got: V
 	return got + s.move_floor(ids, left.x, left.y)
 
 
+## One step of a room piece's drag: to where the pointer meets the room
+## (`hit`). A refused place keeps the last good one and, once per drag, says
+## why.
+func _room_drag(hit: Dictionary) -> void:
+	var it := KitDoc.find_item(store.doc, _press_item)
+	if it.is_empty() or hit.is_empty():
+		return
+	var p := room_drag_placement(store.doc["environment"], it, hit)
+	if p.is_empty():
+		return
+	var before := store.doc
+	var reason := store.set_placement(_press_item, p)
+	_changed = _changed or not is_same(store.doc, before)
+	if reason != "" and not _block_shown:
+		_block_shown = true
+		toast_requested.emit(reason)
+
+
 ## Once per drag, says why the selection stopped while the cursor ran on.
 func _toast_block(behind: bool) -> void:
 	if behind and not _block_shown and store.blocked_by != "":
@@ -516,6 +580,12 @@ func _start_item_drag() -> void:
 	if it["locked"]:
 		toast_requested.emit("That piece is locked. Unlock it to move it.")
 		_mode = Mode.HOLD
+		return
+	if RoomPieces.is_room_piece(it):
+		_changed = false
+		_block_shown = false
+		_mode = Mode.ROOM
+		store.begin_gesture()
 		return
 	if it["placement"]["kind"] == "floor":
 		var xf: Transform3D = kit_view.latest_world()["xforms"].get(_press_item, Transform3D.IDENTITY)
@@ -549,6 +619,8 @@ func _left_up(pos: Vector2) -> void:
 		Mode.MOVE, Mode.ROTATE:
 			store.end_gesture()
 			ring.set_active(false)
+		Mode.ROOM:
+			store.end_gesture()
 		Mode.MOUNT:
 			var hit := pick(pos, MARKER_MASK)
 			var body: Object = hit.get("collider")
@@ -573,6 +645,8 @@ func _box_select(r: Rect2) -> void:
 	var xf: Dictionary = kit_view.latest_world()["xforms"]
 	for it in store.doc["items"]:
 		var n := kit_view.node_for(it["id"])
+		if n != null and not n.visible:
+			continue  # hidden, e.g. a panel on a faded wall: as unpickable as by click
 		var p: Vector3 = MeshKit.aabb_of_node(n).get_center() if n != null else (xf.get(it["id"], Transform3D.IDENTITY) as Transform3D).origin
 		if cam.is_position_behind(p):
 			continue
@@ -587,6 +661,10 @@ func cancel_drag() -> bool:
 		Mode.MOVE, Mode.ROTATE:
 			store.end_gesture()
 			ring.set_active(false)
+			if _changed:
+				store.undo()
+		Mode.ROOM:
+			store.end_gesture()
 			if _changed:
 				store.undo()
 		Mode.MOUNT:

@@ -39,6 +39,13 @@ const HOOP_ALONG := [0.45, 0.25, 0.65]
 const HOOP_SOCKETS := ["hoop_left", "hoop_right"]
 ## How far (cm) a tom arm on a hoop clamp rises per try to clear the drum.
 const HOOP_LIFT_STEP := 5.0
+## Metres up a catalog click hangs a wall panel's middle when no tip
+## suggests a spot.
+const PANEL_V := 1.5
+## The walls a catalog click tries for a wall panel when no tip suggests a
+## spot: those the default front view sees first.
+const PANEL_WALLS := ["back", "left", "right", "front"]
+const EVERY_CORNER := "Every corner already has a bass trap."
 const ROUTE_LABELS := {
 	"shell": "On the bass drum's shell mount",
 	"hoop": "On a clamp on the bass drum hoop",
@@ -67,10 +74,18 @@ static func _needs_kick_route(t: PartType, sel: Dictionary) -> bool:
 
 ## Returns {"specs": [new item spec, ...], "updates": {id: param patch}} or
 ## {"error": reason}. `route` picks one of routes(); "" takes the first.
-static func plan(doc: Dictionary, type_id: String, selected_id: String, at: Vector2, clamp_type: String = "multi_clamp", route: String = "") -> Dictionary:
+## A room piece ignores the selection and goes where room_placement() says,
+## from `room_hit` (RoomGeometry.ray_hit) or, without one, a catalog click,
+## which avoids the surfaces `faded` ({surface: true}) out of the camera's way.
+static func plan(doc: Dictionary, type_id: String, selected_id: String, at: Vector2, clamp_type: String = "multi_clamp", route: String = "", room_hit: Dictionary = {}, faded: Dictionary = {}) -> Dictionary:
 	var t := PartRegistry.get_type(type_id)
 	if t == null:
 		return {"error": "Unknown part."}
+	if RoomPieces.is_room_type(type_id):
+		var r := room_placement(doc, type_id, room_hit, faded)
+		if r.has("error"):
+			return r
+		return {"specs": [{"ref": "r0", "type": r["type"], "params": r.get("params", {}), "placement": r["placement"]}], "updates": {}}
 	if t.is_floor():
 		return {"specs": [_floor_spec("r0", type_id, at)]}
 	var sel := KitDoc.find_item(doc, selected_id) if selected_id != "" else {}
@@ -105,6 +120,51 @@ static func plan(doc: Dictionary, type_id: String, selected_id: String, at: Vect
 					holder_spec["params"] = t.holder_params.duplicate()
 					return {"specs": [holder_spec, {"ref": "r1", "type": type_id, "params": {}, "placement": _mount_ref("r0", s.id)}]}
 	return {"error": "Select a stand or mount for the %s first." % t.name.to_lower()}
+
+
+## Where a new room piece goes: {"type", "placement"} (and "params" when a
+## tip says which panel) or {"error"}.
+## - On a ray hit: a panel on the hit surface, centred at the hit but inside
+##   the surface (RoomRules.clamp_panel), its type following the surface; a
+##   trap in the corner nearest the hit.
+## - Without one (a catalog click): the first suggested spot of its kind
+##   (RoomAnalysis tips). Else a panel goes to the free spot nearest the
+##   middle of the first surface with room: for a wall panel PANEL_V up on
+##   the PANEL_WALLS in turn, those not `faded` out of the camera's way
+##   first; for a ceiling panel, the ceiling. With no room anywhere it is
+##   refused. A trap goes in the first free corner, back corners first.
+static func room_placement(doc: Dictionary, type_id: String, room_hit: Dictionary, faded: Dictionary = {}) -> Dictionary:
+	var env: Dictionary = doc["environment"]
+	if not RoomGeometry.enabled(env):
+		return {"error": RoomPieces.WALLS_OFF}
+	var t := PartRegistry.get_type(type_id)
+	if t == null:
+		return {"error": "Unknown part."}
+	if t.mounts_on.has("corner"):
+		if RoomPieces.free_corner(doc) == "":
+			return {"error": EVERY_CORNER}
+		var corner := RoomGeometry.nearest_corner(env, room_hit["point"]) if not room_hit.is_empty() else RoomPieces.free_corner(doc)
+		return {"type": type_id, "placement": KitDoc.corner_placement(corner)}
+	var size := AcousticPanel.panel_size(t.defaults())
+	if not room_hit.is_empty():
+		var surface: String = room_hit["surface"]
+		if not RoomGeometry.WALLS.has(surface) and surface != "ceiling":
+			return {"error": "A %s can't go there." % t.name.to_lower()}
+		var uv := RoomRules.clamp_panel(env, surface, size, Vector2(room_hit["u"], room_hit["v"]))
+		return {"type": RoomPieces.type_for_surface(type_id, surface), "placement": KitDoc.surface_placement(surface, uv.x, uv.y)}
+	var world := KitWorld.compute(doc)
+	for tip in RoomAnalysis.compute(doc, world)["tips"]:
+		var add: Dictionary = tip["add"]
+		if add.get("type", "") == type_id:
+			return {"type": type_id, "params": add.get("params", {}).duplicate(), "placement": add["placement"].duplicate()}
+	var surfaces := ["ceiling"]
+	if t.mounts_on.has("wall"):
+		surfaces = PANEL_WALLS.filter(func(w: String) -> bool: return not faded.has(w))
+		surfaces.append_array(PANEL_WALLS.filter(func(w: String) -> bool: return faded.has(w)))
+	var spot := RoomAnalysis.free_panel_spot(doc, world, surfaces, t.defaults()["size"], PANEL_V)
+	if spot.is_empty():
+		return {"error": "There's no free space left for a %s." % t.name.to_lower()}
+	return {"type": type_id, "placement": KitDoc.surface_placement(spot["surface"], spot["u"], spot["v"])}
 
 
 ## The spin (degrees) that turns a piece mounted on a socket with world pose

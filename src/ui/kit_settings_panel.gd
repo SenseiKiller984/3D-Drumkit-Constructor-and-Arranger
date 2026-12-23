@@ -25,7 +25,8 @@ var name_edit: LineEdit
 
 ## The layout depends on these; anything else is a value refresh.
 static func shape_of(doc: Dictionary) -> String:
-	return "settings|%s|%s|%s|%s" % [doc["units"], doc["free_mode"], doc["environment"]["mode"], doc["environment"]["riser"]["enabled"]]
+	var env: Dictionary = doc["environment"]
+	return "settings|%s|%s|%s|%s|%s" % [doc["units"], doc["free_mode"], env["mode"], env["riser"]["enabled"], RoomGeometry.enabled(env)]
 
 
 func build(p_store: KitStore) -> void:
@@ -48,7 +49,8 @@ func build(p_store: KitStore) -> void:
 	row.add_child(name_edit)
 	add_child(row)
 	_section("Environment")
-	_field(ParamDef.choice("environment.mode", "Setting", [["floor", "Floor"], ["stage", "Stage"]], "floor"))
+	var floor_name := "Practice room" if RoomGeometry.enabled(doc["environment"]) else "Floor"
+	_field(ParamDef.choice("environment.mode", "Setting", [["floor", floor_name], ["stage", "Stage"]], "floor"))
 	for n in NUMBERS:
 		if n[3] == "stage" and doc["environment"]["mode"] == "stage":
 			_number(n)

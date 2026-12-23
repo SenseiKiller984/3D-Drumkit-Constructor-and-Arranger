@@ -13,33 +13,37 @@ class_name DropPlan
 ## With no `route`, a part that can go onto a bass drum two ways (shell mount
 ## or hoop clamp) takes the first way that is clear; red only when every way
 ## is blocked.
-static func compute(store: KitStore, type_id: String, target_id: String, at: Vector2, route: String = "") -> Dictionary:
+## `room_hit`: where the pointer meets the room (RoomGeometry.ray_hit), which
+## a room piece goes on; room pieces ignore `target_id`.
+static func compute(store: KitStore, type_id: String, target_id: String, at: Vector2, route: String = "", room_hit: Dictionary = {}) -> Dictionary:
+	if RoomPieces.is_room_type(type_id):
+		target_id = ""
 	if route == "":
 		var first := {}
 		for c in PlanAdd.routes(store.doc, type_id, target_id):
-			var r := _compute(store, type_id, target_id, at, c["id"])
+			var r := _compute(store, type_id, target_id, at, c["id"], room_hit)
 			if r["error"] == "" and r["reason"] == "":
 				return r
 			if first.is_empty():
 				first = r
 		if not first.is_empty():
 			return first
-	return _compute(store, type_id, target_id, at, route)
+	return _compute(store, type_id, target_id, at, route, room_hit)
 
 
 ## The ways onto the piece (PlanAdd.routes) that a drop could take without
 ## going through anything, for the menu that asks which way.
-static func clear_routes(store: KitStore, type_id: String, target_id: String, at: Vector2) -> Array:
+static func clear_routes(store: KitStore, type_id: String, target_id: String, at: Vector2, room_hit: Dictionary = {}) -> Array:
 	var out := []
 	for c in PlanAdd.routes(store.doc, type_id, target_id):
-		var r := _compute(store, type_id, target_id, at, c["id"])
+		var r := _compute(store, type_id, target_id, at, c["id"], room_hit)
 		if r["error"] == "" and r["reason"] == "":
 			out.append(c)
 	return out
 
 
-static func _compute(store: KitStore, type_id: String, target_id: String, at: Vector2, route: String) -> Dictionary:
-	var plan := PlanAdd.plan(store.doc, type_id, target_id, at, "multi_clamp", route)
+static func _compute(store: KitStore, type_id: String, target_id: String, at: Vector2, route: String, room_hit: Dictionary = {}) -> Dictionary:
+	var plan := PlanAdd.plan(store.doc, type_id, target_id, at, "multi_clamp", route, room_hit)
 	if plan.has("error"):
 		return _nothing(_drop_error(type_id, target_id, plan["error"]))
 	var specs: Array = plan["specs"]

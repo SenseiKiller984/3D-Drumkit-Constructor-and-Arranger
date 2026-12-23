@@ -69,6 +69,44 @@ static func compute(doc: Dictionary) -> Dictionary:
 	return {"xforms": xforms, "orphans": PackedStringArray(orphans.keys())}
 
 
+## `world` (as compute gave it) with only `root_id` and what is mounted on it
+## worked out again from `doc`: for an edit to that piece alone, which can't
+## move anything else. `world` itself is left alone.
+static func compute_subtree(doc: Dictionary, world: Dictionary, root_id: String) -> Dictionary:
+	var by_id := {}
+	var children := {}
+	for it in doc["items"]:
+		by_id[it["id"]] = it
+		var p: Dictionary = it["placement"]
+		if p["kind"] == "mount":
+			(children.get_or_add(p["parent"], []) as Array).append(it["id"])
+	var xforms: Dictionary = (world["xforms"] as Dictionary).duplicate()
+	if not by_id.has(root_id):
+		return {"xforms": xforms, "orphans": world["orphans"]}
+	var ids: Array[String] = [root_id]
+	var subtree := {root_id: true}
+	var i := 0
+	while i < ids.size():
+		for c in children.get(ids[i], []):
+			if not subtree.has(c):
+				subtree[c] = true
+				ids.append(c)
+		i += 1
+	# Nothing outside the subtree hangs on it, so only its own orphans can change.
+	var orphans := {}
+	for id in world["orphans"]:
+		if not subtree.has(id):
+			orphans[id] = true
+	orphans.merge(_find_orphans(by_id, ids))
+	for id in ids:
+		xforms.erase(id)
+	var socket_cache := {}
+	var env: Dictionary = doc["environment"]
+	for id in ids:
+		_resolve(id, by_id, orphans, socket_cache, xforms, env)
+	return {"xforms": xforms, "orphans": PackedStringArray(orphans.keys())}
+
+
 static func socket_world(doc: Dictionary, world: Dictionary, item_id: String, socket_id: String, along: float) -> Transform3D:
 	var it := KitDoc.find_item(doc, item_id)
 	var t := PartRegistry.get_type(it.get("type", ""))
@@ -79,9 +117,11 @@ static func socket_world(doc: Dictionary, world: Dictionary, item_id: String, so
 	return base * s.pose(along) if s != null else base
 
 
-static func _find_orphans(by_id: Dictionary) -> Dictionary:
+## The orphans among `ids` (default: every item of `by_id`).
+static func _find_orphans(by_id: Dictionary, ids: Array = []) -> Dictionary:
 	var orphans := {}
-	for id in by_id:
+	var check: Array = ids if not ids.is_empty() else by_id.keys()
+	for id in check:
 		var chain := {}
 		var cur: String = id
 		while true:
@@ -104,7 +144,7 @@ static func _find_orphans(by_id: Dictionary) -> Dictionary:
 				break
 			cur = parent
 	# Missing sockets.
-	for id in by_id:
+	for id in check:
 		var p: Dictionary = by_id[id]["placement"]
 		if p["kind"] == "mount" and not orphans.has(id) and by_id.has(p["parent"]):
 			var parent_item: Dictionary = by_id[p["parent"]]
@@ -126,6 +166,8 @@ static func _resolve(id: String, by_id: Dictionary, orphans: Dictionary, socket_
 		var x := float(p["x"])
 		var z := float(p["z"])
 		t = Transform3D(Basis(Vector3.UP, deg_to_rad(float(p["rot_y"]))), Vector3(x, surface_height(env, x, z), z))
+	elif RoomPieces.KINDS.has(p["kind"]):
+		t = RoomPieces.xform(env, it)
 	else:
 		var parent_id: String = p["parent"]
 		var parent_t := _resolve(parent_id, by_id, orphans, socket_cache, xforms, env)

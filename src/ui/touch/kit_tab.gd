@@ -1,6 +1,6 @@
 class_name KitTab
 extends VBoxContainer
-## The touch layouts' Kit tab: Floor or Stage, inches or centimetres, Drummer
+## The touch layouts' Kit tab: Floor or Stage, Walls, inches or centimetres, Drummer
 ## and Reach (the desktop toolbar's own buttons, moved here), the kit's
 ## footprint, piece count and file (the status bar, stacked), and the kit
 ## settings that the desktop shows with nothing selected.
@@ -32,7 +32,7 @@ func _init() -> void:
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_theme_constant_override("separation", 12)
 	margin.add_child(box)
-	# Pairs side by side: Floor | Stage, in | cm, Drummer | Reach.
+	# Pairs side by side: Floor | Stage, Walls, in | cm, Drummer | Reach.
 	_toggles.columns = 2
 	_toggles.add_theme_constant_override("h_separation", 8)
 	_toggles.add_theme_constant_override("v_separation", 8)
@@ -52,6 +52,14 @@ func adopt(toggles: Array[Button], status: StatusBar) -> void:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if status != null:
 		_move(status, _status_slot)
+
+
+## Leaves the cell after `b` empty, so the pairs after it stay side by side.
+func end_row_after(b: Button) -> void:
+	var gap := Control.new()
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toggles.add_child(gap)
+	_toggles.move_child(gap, b.get_index() + 1)
 
 
 ## Shows the kit settings for this store and keeps them up to date.

@@ -39,6 +39,8 @@ static func run(main: Node) -> bool:
 		await _rotation(main)
 		await _files(main)
 		await _screenshot(main)
+		await _room(main)
+		await _tips(main)
 		await _quality(main)
 	if _failures.is_empty():
 		print("SMOKE OK")
@@ -199,6 +201,10 @@ static func _page(main: Node, id: String) -> Control:
 			return (main.touch_shell as TouchShell).kit_tab
 		"tools":
 			return (main.touch_shell as TouchShell).tools_tab
+		"room":
+			return main.room_panel
+		"tips":
+			return main.tips_panel
 	return null
 
 
@@ -239,7 +245,7 @@ static func _action(main: Node, tip: String) -> Button:
 ## right-hand panel.
 static func _tabs(main: Node) -> void:
 	var shell: TouchShell = main.touch_shell
-	var ids: Array = ["parts", "edit", "kit", "tools"] if _phone(main) else TouchShell.RIGHT_PAGES
+	var ids: Array = ["parts", "edit", "kit", "tools", "room", "tips"] if _phone(main) else TouchShell.RIGHT_PAGES
 	var window := Rect2(Vector2.ZERO, main.get_viewport_rect().size)
 	for id in ids:
 		await _open(main, id)
@@ -593,6 +599,151 @@ static func _files(main: Node) -> void:
 	check(main.file_actions.open_path(path) == "", "reopened " + path)
 	await frames(main, 1)
 	check(_count(main) == n, "the reopened kit has its %d pieces (%d)" % [n, _count(main)])
+
+
+## Scrolls `c` into view in its page's `scroll` list, then taps it.
+static func _tap_in(main: Node, scroll: ScrollContainer, c: Control) -> void:
+	scroll.ensure_control_visible(c)
+	await frames(main, 3)
+	check(c.is_visible_in_tree() and c.size.x >= LayoutRules.TOUCH_TARGET - 0.5 and c.size.y >= LayoutRules.TOUCH_TARGET - 0.5,
+		"%s is finger-sized (%s)" % [(c as Button).text, str(c.size)])
+	await _tap(main, _centre(c))
+	await _settle(main)
+
+
+## A toggle on the Kit tab, tapped.
+static func _tap_toggle(main: Node, b: Button) -> void:
+	await _open(main, "kit")
+	await _tap_in(main, (main.touch_shell as TouchShell).kit_tab.scroll_container(), b)
+
+
+## Room acoustics with fingers: walls on, the Room tab, a tip added and
+## undone, a stage, walls off.
+static func _room(main: Node) -> void:
+	var store: KitStore = main.store
+	var rv: RoomView = main.room_view
+	main.select(PackedStringArray())
+	main.set_view("front", true)
+	await frames(main, 2)
+	var doc0 := KitFile.serialize(store.doc)
+	var n0 := _count(main)
+	await _tap_toggle(main, main.toolbar.walls_btn)
+	check(RoomGeometry.enabled(store.doc["environment"]), "tapping Walls turns the walls on")
+	check(SmokeRunner._room_header(main) != null and SmokeRunner._room_header(main).visible, "the catalog has its Room section")
+	await _open(main, "room")
+	var r: Dictionary = main.room_result
+	check(not r.is_empty() and SmokeRunner._room_says(main, "%.1f s" % r.get("ringing", {}).get("mid", -1.0)), "the Room tab shows the mid ringing")
+	if r.is_empty() or r["tips"].is_empty():
+		check(false, "the practice room has tips")
+		return
+	var mid: float = r["ringing"]["mid_raw"]
+	await _tap_in(main, main.room_panel.scroll_container(), main.room_panel.tip_row(0)["add"])
+	check(_count(main) == n0 + 1, "tapping Add puts one piece in the kit (%d -> %d)" % [n0, _count(main)])
+	check(main.room_result.get("ringing", {}).get("mid_raw", mid) < mid, "and the mid ringing drops")
+	store.undo()
+	main.select(PackedStringArray())
+	await frames(main, 2)
+	check(_count(main) == n0, "undo takes the panel out")
+	check(is_equal_approx(main.room_result.get("ringing", {}).get("mid_raw", -1.0), mid), "and the ringing is back")
+	await _tap_toggle(main, main.toolbar.stage_btn)
+	check(store.doc["environment"]["mode"] == "stage", "Stage tapped")
+	await _open(main, "room")
+	var title: String = main.room_result.get("verdict", {}).get("title", "")
+	check(title in ["Mics needed", "Mics needed for clarity", "Loud enough on its own"], "a stage verdict ('%s')" % title)
+	check(SmokeRunner._room_says(main, title), "the Room tab shows the verdict")
+	await _tap_toggle(main, main.toolbar.walls_btn)
+	check(not RoomGeometry.enabled(store.doc["environment"]), "tapping Walls again turns them off")
+	var drawn := false
+	for s in RoomGeometry.SURFACES:
+		var node: MeshInstance3D = rv.surface_node(s)
+		drawn = drawn or (node != null and node.is_visible_in_tree())
+	check(not drawn, "no room surface is drawn")
+	check(is_zero_approx((main.stage_view.get_node("Floor") as Node3D).position.y), "the open floor is back at 0")
+	check(_count(main) == n0, "the same pieces as before the walls")
+	var header := SmokeRunner._room_header(main)
+	check(header != null and not header.visible, "the catalog's Room section is hidden again")
+	for i in 3:
+		store.undo()
+	await frames(main, 2)
+	check(KitFile.serialize(store.doc) == doc0, "three undos put the kit back")
+	await _close_panel(main)
+	main.set_view("front", true)
+
+
+## Arrangement tips with fingers, through the Tips tab: the ride pushed out
+## and set to Every bar gets a tip; Show turns to it and Fix brings it in.
+## Undone at the end.
+static func _tips(main: Node) -> void:
+	var store: KitStore = main.store
+	var panel: TipsPanel = main.tips_panel
+	main.apply_starter("Rock 5-piece")
+	main.select(PackedStringArray())
+	main.set_view("front", true)
+	await frames(main, 2)
+	var doc0 := KitFile.serialize(store.doc)
+	var rounds: int = main.fix_rounds
+	await _open(main, "tips")
+	check(main.tips_shown() and panel.is_visible_in_tree(), "the Tips tab shows the Tips page")
+	check(await SmokeRunner.tips_ready(main, rounds), "the Tips page works its fixes out")
+	check(panel.effort_text() == "Effort: 0", "Rock at its starting values: effort 0 ('%s')" % panel.effort_text())
+	# 1. The ride pushed 20 cm out and set to Every bar from the list.
+	var ride := ""
+	for it in store.doc["items"]:
+		if it["type"] == "ride_cymbal":
+			ride = it["id"]
+	var stand: String = KitDoc.find_item(store.doc, ride)["placement"]["parent"]
+	SmokeRunner.push_out(store, stand, ride, 0.2)
+	await frames(main, 2)
+	check(SmokeRunner.tip_index(main, ride) < 0, "the ride pushed out is still in reach played often")
+	rounds = main.fix_rounds
+	check(SmokeRunner.choose_importance(panel, ride, "every_bar"), "the Tips page lists the ride")
+	await frames(main, 2)
+	var i := SmokeRunner.tip_index(main, ride)
+	check(i >= 0 and (main.tips_result["tips"][i]["text"] as String).contains(": you play it every bar"), "a tip names the ride")
+	check(await SmokeRunner.tips_ready(main, rounds), "the fixes are worked out after the pause")
+	i = SmokeRunner.tip_index(main, ride)
+	if i < 0:
+		return
+	var scroll := panel.scroll_container()
+	var from: Vector3 = main.camera_rig.camera().global_position
+	await _tap_in(main, scroll, panel.tip_row(i)["show"])
+	await main.get_tree().create_timer(CameraRig.TWEEN_TIME + 0.2).timeout
+	await frames(main, 2)
+	check(main.kit_view.highlighted("tip") == PackedStringArray([ride]), "tapping Show highlights the ride")
+	check((main.camera_rig.camera() as Camera3D).global_position.distance_to(from) > 0.1, "and turns the camera to it")
+	# 2. Fix: the effort drops, nothing overlaps, one undo takes it back.
+	var fix: Button = panel.tip_row(i)["fix"]
+	check(fix.visible, "the ride's tip has a Fix")
+	if not fix.visible:
+		return
+	var effort0 := SmokeRunner.effort_number(panel)
+	var before := KitFile.serialize(store.doc)
+	await _tap_in(main, scroll, fix)
+	check(KitFile.serialize(store.doc) != before, "tapping Fix changes the kit ('%s')" % main.last_toast)
+	check(SmokeRunner.effort_number(panel) < effort0, "the effort drops (%d -> %d)" % [effort0, SmokeRunner.effort_number(panel)])
+	check(Overlap.check(store.doc, KitWorld.compute(store.doc)).is_empty(), "nothing overlaps after the fix")
+	check(main.kit_view.highlighted("tip").is_empty(), "the ride's highlight goes with its tip")
+	rounds = main.fix_rounds
+	store.undo()
+	await frames(main, 2)
+	check(KitFile.serialize(store.doc) == before, "one undo takes the fix back")
+	# Shown again, once the page has settled, for leaving the tab to take away.
+	check(await SmokeRunner.tips_ready(main, rounds), "the fixes are worked out again")
+	i = SmokeRunner.tip_index(main, ride)
+	if i >= 0:
+		await _tap_in(main, scroll, panel.tip_row(i)["show"])
+		await frames(main, 2)
+	check(main.kit_view.highlighted("tip") == PackedStringArray([ride]), "tapping Show again highlights the ride")
+	if _phone(main):
+		await _close_panel(main)
+	else:
+		await _open(main, "edit")
+	check(not main.tips_shown() and main.kit_view.highlighted("tip").is_empty(), "leaving the Tips tab takes the tip highlight away")
+	store.undo()
+	store.undo()
+	await frames(main, 2)
+	check(KitFile.serialize(store.doc) == doc0, "two more undos: the ride as it was")
+	main.set_view("front", true)
 
 
 ## High detail says it is building, the effects a phone's renderer lacks are

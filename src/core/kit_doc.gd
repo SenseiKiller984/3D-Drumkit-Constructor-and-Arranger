@@ -2,10 +2,12 @@ class_name KitDoc
 ## Helpers for the kit document: a plain, JSON-safe Dictionary.
 
 const FORMAT := "drumkit"
-const VERSION := 2
+const VERSION := 4
 
 
 static func new_doc(p_name: String = "Untitled kit") -> Dictionary:
+	var room := RoomRules.defaults("floor")
+	room.merge({"enabled": false, "audience": "empty", "playing": "medium", "hidden_pieces": [], "saved": {}})
 	return {
 		"format": FORMAT,
 		"version": VERSION,
@@ -16,6 +18,7 @@ static func new_doc(p_name: String = "Untitled kit") -> Dictionary:
 			"mode": "floor",
 			"stage": {"width": 8.0, "depth": 6.0, "height": 0.6},
 			"riser": {"enabled": false, "width": 2.4, "depth": 2.4, "height": 0.4, "x": 0.0, "z": 0.0},
+			"room": room,
 		},
 		"drummer": {"visible": false, "height_cm": 175.0, "show_reach": false},
 		"items": [],
@@ -28,6 +31,17 @@ static func floor_placement(x: float, z: float, rot_y: float = 0.0) -> Dictionar
 
 static func mount_placement(parent: String, socket: String, along: float = 0.5, spin: float = 0.0) -> Dictionary:
 	return {"kind": "mount", "parent": parent, "socket": socket, "along": float(along), "spin": float(spin)}
+
+
+## A room piece on a surface (RoomGeometry.SURFACES): its centre `u` across
+## and `v` up the surface, in metres from the surface's (0, 0) corner.
+static func surface_placement(surface: String, u: float, v: float) -> Dictionary:
+	return {"kind": "surface", "surface": surface, "u": float(u), "v": float(v)}
+
+
+## A room piece standing in a corner of the room (RoomGeometry.CORNERS).
+static func corner_placement(corner: String) -> Dictionary:
+	return {"kind": "corner", "corner": corner}
 
 
 static func new_id() -> String:

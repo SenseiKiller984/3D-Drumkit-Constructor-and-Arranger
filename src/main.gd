@@ -1,10 +1,12 @@
 extends Control
 ## App shell. Toolbar on top, catalog left, the 3D view (a SubViewport with
-## its own World3D holding StageView, KitView and CameraRig) in the centre,
-## properties right, status bar below, all driven by one KitStore.
+## its own World3D holding StageView, RoomView, KitView and CameraRig) in the
+## centre, properties, the Room tab and the Tips page right, status bar below,
+## all driven by one KitStore.
 ## Command line (after `--`): --screenshot=<png> --kit=<starter> --view=<preset>
-## --stage --select=<part type> --drummer --reach --parts
-## --measure=x1,y1,z1,x2,y2,z2 (metres) --smoke
+## --stage --walls (the room's walls on; --walls=tips also adds the pieces of
+## the first two tips) --tips (opens the Tips page) --select=<part type>
+## --drummer --reach --parts --measure=x1,y1,z1,x2,y2,z2 (metres) --smoke
 ## Quality for this run only (never saved): --quality=low (no effects)
 ## --detail=normal|high --effects=all|none|<comma list of AppSettings.EFFECTS>
 ## Touch (always on Android): --touch, --layout=phone|tablet|desktop,
@@ -28,6 +30,8 @@ var app_settings: AppSettings
 var view_container: SubViewportContainer
 var viewport: SubViewport
 var stage_view: StageView
+## The room's walls, ceiling and floor while the walls are on.
+var room_view: RoomView
 ## High detail reflections around the kit.
 var reflection_rig: ReflectionRig
 var kit_view: KitView
@@ -35,6 +39,39 @@ var camera_rig: CameraRig
 var toolbar: Toolbar
 var catalog: CatalogPanel
 var properties: PropertiesPanel
+var room_panel: RoomPanel
+var tips_panel: TipsPanel
+## The desktop layout's right column: properties, the Room tab or the Tips page.
+var right_panel: RightPanel
+## What the Room tab shows; {} while it isn't shown or the walls are off.
+var room_result: Dictionary
+## Tip index -> the number of its outline in the 3D view.
+var _tip_outlines := {}
+## How many times the Room tab has worked the room out (the smoke run checks
+## it is at most once a frame).
+var room_refreshes := 0
+## Set when the kit changed since the room was last worked out: a drag edits
+## many times a frame, and the room is worked out once, at the frame's end.
+var _room_due := false
+## What the Tips page shows (TipsPanel.show_tips' input); {} while it isn't
+## shown.
+var tips_result: Dictionary
+## How many times the Tips page has worked the tips out (the smoke run checks
+## it is at most once a frame), and how many rounds of fixes it has finished.
+var tips_refreshes := 0
+var fix_rounds := 0
+## As _room_due, for the tips.
+var _tips_due := false
+## The kit's world and measure the shown tips come from.
+var _tips_world := {}
+var _tips_measured := {}
+## What the Tips page was last given, as it shows it (_tips_view).
+var _tips_view := []
+## Moves on with every kit change and every refresh: a round of fixes for an
+## older kit stops.
+var _fix_round := 0
+## Waits WARNING_DELAY after the tips change before their fixes are worked out.
+var _fix_timer: Timer
 var status_bar: StatusBar
 var file_actions: FileActions
 var autosave: Autosave
@@ -90,26 +127,30 @@ func _ready() -> void:
 		OS.low_processor_usage_mode = true
 	_build_layout()
 	store = KitStore.new(_initial_doc())
-	if args.has("stage"):
-		store.doc["environment"]["mode"] = "stage"
+	apply_start_args(store, args)
 	if args.has("drummer") or args.has("reach"):
 		store.doc["drummer"]["visible"] = true
 		store.doc["drummer"]["show_reach"] = args.has("reach")
+	apply_effects()
+	# Bound first, so the handlers below see the kit's pieces already updated.
+	kit_view.bind(store)
 	store.changed.connect(_on_store_changed)
 	store.notice.connect(show_toast)
 	# A kit change mid-drag: the next pointer move shows a fresh preview.
 	store.changed.connect(func(_r: String) -> void: _drag_key = "")
 	# A refused edit leaves the kit as it was: put the fields back too.
 	store.notice.connect(func(_t: String) -> void: properties.refresh.call_deferred())
-	apply_effects()
-	kit_view.bind(store)
+	store.notice.connect(func(_t: String) -> void: room_panel.refresh.call_deferred())
 	interaction = Interaction.new()
 	interaction.name = "Interaction"
 	add_child(interaction)
 	interaction.setup(store, kit_view, camera_rig, view_container, viewport, view_container.get_parent())
 	interaction.measure = measure_tool
+	interaction.faded_surfaces = room_view.faded_surfaces
 	toolbar.bind(store)
 	properties.bind(store)
+	room_panel.build(store)
+	tips_panel.build(store)
 	file_actions.bind(store)
 	_wire()
 	_setup_touch()
@@ -139,6 +180,11 @@ func _ready() -> void:
 		open_parts_list()
 	if args.has("tab") and touch_shell != null:
 		touch_shell.open_tab(str(args["tab"]))
+	if args.has("tips"):
+		if touch_shell != null:
+			touch_shell.open_tab("tips")
+		else:
+			right_panel.show_page("tips")
 	if args.has("screenshot"):
 		await _screenshot(args["screenshot"])
 	elif args.has("smoke"):
@@ -168,6 +214,9 @@ func _setup_touch() -> void:
 	touch_shell.forced = forced
 	add_child(touch_shell)
 	touch_shell.setup(self)
+	touch_shell.tab_changed.connect(func(_id: String) -> void:
+		refresh_room()
+		refresh_tips())
 	get_node("Layout").visible = false
 	touch_shell.on_cancel_drag = func() -> void:
 		if get_viewport().gui_is_dragging():
@@ -228,10 +277,15 @@ func _sync_reflections() -> void:
 	reflection_rig.set_live(Detail.high() and stage_view.live_reflections)
 
 
-## Shows the kit's surroundings: floor or stage, and what metal reflects there.
+## Shows the kit's surroundings: floor or stage, the room's walls when they
+## are on, and what metal reflects there.
 func _apply_environment() -> void:
-	stage_view.apply(store.doc["environment"])
-	reflection_rig.set_surroundings(stage_view.mode(), stage_view.spot_positions())
+	var env: Dictionary = store.doc["environment"]
+	stage_view.apply(env)
+	stage_view.set_walls(RoomGeometry.enabled(env), env["mode"])
+	room_view.apply(env)
+	_fade_room(camera_rig.camera().global_position)
+	reflection_rig.set_surroundings(stage_view.mode(), stage_view.spot_positions(), env)
 
 
 var _detail_requests := 0
@@ -277,6 +331,27 @@ func show_activity(text: String) -> void:
 	status_bar.show_activity(text)
 	if TouchMode.on and text != "":
 		show_toast(text)
+
+
+## --stage and --walls set the kit up through its rules (so a stage comes
+## with its hall), before the run starts: the run can't undo them.
+## --walls=tips then adds the pieces of the first two tips that have one, so
+## a picture can show panels.
+static func apply_start_args(kit: KitStore, run_args: Dictionary) -> void:
+	if not (run_args.has("stage") or run_args.has("walls")):
+		return
+	if run_args.has("stage"):
+		kit.set_setting("environment.mode", "stage")
+	if run_args.has("walls"):
+		kit.set_setting("environment.room.enabled", true)
+		if str(run_args["walls"]) == "tips":
+			var specs := []
+			for tip in RoomAnalysis.compute(kit.doc, KitWorld.compute(kit.doc)).get("tips", []):
+				if not tip["add"].is_empty() and specs.size() < 2:
+					specs.append(tip["add"])
+			if not specs.is_empty():
+				kit.add_items(specs, {}, false)
+	kit.load_doc(kit.doc)
 
 
 static func parse_args(user_args: PackedStringArray) -> Dictionary:
@@ -330,7 +405,11 @@ func _build_layout() -> void:
 	_build_view(area)
 	_build_toast(area)
 	properties = PropertiesPanel.new()
-	middle.add_child(properties)
+	room_panel = RoomPanel.new()
+	tips_panel = TipsPanel.new()
+	right_panel = RightPanel.new()
+	middle.add_child(right_panel)
+	right_panel.setup({"edit": properties, "room": room_panel, "tips": tips_panel})
 	status_bar = StatusBar.new()
 	layout.add_child(status_bar)
 	file_actions = FileActions.new()
@@ -356,6 +435,8 @@ func _build_view(area: Control) -> void:
 	view_container.add_child(viewport)
 	stage_view = StageView.new()
 	viewport.add_child(stage_view)
+	room_view = RoomView.new()
+	viewport.add_child(room_view)
 	reflection_rig = ReflectionRig.new()
 	viewport.add_child(reflection_rig)
 	kit_view = KitView.new()
@@ -400,6 +481,13 @@ func _wire() -> void:
 	properties.select_requested.connect(select)
 	properties.toast_requested.connect(show_toast)
 	properties.add_rug_requested.connect(func() -> void: add_part("drum_rug", Vector2(0, -0.2)))
+	right_panel.page_changed.connect(func(_id: String) -> void:
+		refresh_room()
+		refresh_tips())
+	room_panel.show_spot_requested.connect(show_tip_spot)
+	room_panel.add_requested.connect(add_room_piece)
+	tips_panel.show_requested.connect(show_tip_piece)
+	tips_panel.fix_requested.connect(apply_tip_fix)
 	file_actions.toast_requested.connect(show_toast)
 	file_actions.path_changed.connect(func(p: String) -> void: status_bar.show_file(p))
 	interaction.selection_changed.connect(_on_selection_changed)
@@ -425,6 +513,12 @@ func _wire() -> void:
 	_warn_timer.wait_time = WARNING_DELAY
 	_warn_timer.timeout.connect(refresh_warnings)
 	add_child(_warn_timer)
+	_fix_timer = Timer.new()
+	_fix_timer.name = "FixTimer"
+	_fix_timer.one_shot = true
+	_fix_timer.wait_time = WARNING_DELAY
+	_fix_timer.timeout.connect(_work_out_fixes)
+	add_child(_fix_timer)
 
 
 func _on_file_action(action: String) -> void:
@@ -458,10 +552,261 @@ func _on_store_changed(reason: String) -> void:
 		select(kept)
 	toolbar.refresh()
 	properties.refresh()
+	room_panel.refresh()
+	_queue_room()
+	_drop_fixes()
+	_queue_tips()
+	catalog.set_room_shown(RoomGeometry.enabled(store.doc["environment"]))
 	status_bar.show_doc(store.doc)
 	if _warn_timer != null:
 		_warn_timer.start()
 	get_window().title = "%s — %s" % [store.doc["name"], APP_NAME]
+
+
+## Whether the Room tab is the page or tab on show.
+func room_shown() -> bool:
+	if touch_shell != null:
+		return touch_shell.current_tab() == "room"
+	return right_panel.current() == "room"
+
+
+## Works the room out at the end of this frame, once however many edits
+## come before it (deferred calls run before the frame is drawn).
+func _queue_room() -> void:
+	if not _room_due:
+		_room_due = true
+		_refresh_room_if_due.call_deferred()
+
+
+func _refresh_room_if_due() -> void:
+	if _room_due:
+		refresh_room()
+
+
+## While the walls are on and the Room tab is shown, works out the room's
+## acoustics, shows them there and outlines the tips' spots in the 3D view.
+## Otherwise the outlines go. A page or tab change calls it at once.
+func refresh_room() -> void:
+	_room_due = false
+	_tip_outlines = {}
+	if not RoomGeometry.enabled(store.doc["environment"]) or not room_shown():
+		room_result = {}
+		room_view.show_spots([])
+		return
+	room_result = RoomAnalysis.compute(store.doc, kit_view.latest_world())
+	room_refreshes += 1
+	room_panel.show_results(room_result)
+	var outlines := RoomPanel.outline_spots(room_result["tips"])
+	_tip_outlines = outlines["outline_of"]
+	room_view.show_spots(outlines["spots"])
+
+
+## Turns the camera to tip `index`'s spot and highlights its outline.
+func show_tip_spot(index: int) -> void:
+	if not _tip_outlines.has(index):
+		return
+	var view := RoomPanel.spot_view(store.doc["environment"], room_result["tips"][index]["spot"])
+	camera_rig.look_at_spot(view["point"], view["normal"], view["distance"])
+	room_view.highlight_spot(_tip_outlines[index])
+
+
+# --- arrangement tips ----------------------------------------------------
+
+## Whether the Tips page or tab is the one on show.
+func tips_shown() -> bool:
+	if touch_shell != null:
+		return touch_shell.current_tab() == "tips"
+	return right_panel.current() == "tips"
+
+
+## Works the tips out at the end of this frame, once however many edits come
+## before it (as _queue_room).
+func _queue_tips() -> void:
+	if not _tips_due:
+		_tips_due = true
+		_refresh_tips_if_due.call_deferred()
+
+
+func _refresh_tips_if_due() -> void:
+	if _tips_due:
+		refresh_tips()
+
+
+## While the Tips page is shown, measures the kit and shows its tips, the
+## room tip last, and how often each piece is played; the fixes come after
+## the warnings' pause (_work_out_fixes). The tip highlight goes when no tip
+## names its pieces any more (a Fix took the tip away), or when the page is
+## not shown. A page or tab change calls it at once.
+func refresh_tips() -> void:
+	_tips_due = false
+	_drop_fixes()
+	if not tips_shown():
+		tips_result = {}
+		_tips_world = {}
+		_tips_measured = {}
+		if not kit_view.highlighted("tip").is_empty():
+			kit_view.set_highlight(PackedStringArray(), "tip")
+		return
+	tips_refreshes += 1
+	var world := kit_view.latest_world()
+	var measured := Arrangement.measure(store.doc, world)
+	var tips: Array[Dictionary] = []
+	var pieces: Array
+	if measured.is_empty():
+		pieces = _pieces_in_kit_order(world)
+	else:
+		tips = Arrangement.tips(store.doc, world, measured)
+		var room := ArrangementRoom.tip(store.doc, world, measured)
+		if not room.is_empty():
+			tips.append(room)
+		pieces = Arrangement.pieces_in_order(measured)
+	_tips_world = world
+	_tips_measured = measured
+	var lit := kit_view.highlighted("tip")
+	if not lit.is_empty() and not tips.any(func(t: Dictionary) -> bool: return t["ids"] == lit):
+		kit_view.set_highlight(PackedStringArray(), "tip")
+	# Every Fix, the room tip's too, waits for the round, so they all come in
+	# together.
+	for tip in tips:
+		tip["fix"] = []
+	var effort := Arrangement.effort(measured)
+	tips_result = {"has_body": not measured.is_empty(), "effort": effort, "after": -1.0, "tips": tips, "pieces": pieces}
+	if tips.is_empty():
+		# Nothing to work out.
+		tips_result["after"] = effort
+		fix_rounds += 1
+	else:
+		_fix_timer.start()
+	_show_tips()
+
+
+## Stops the round of fixes in progress: the kit it was for has changed.
+func _drop_fixes() -> void:
+	_fix_round += 1
+	if _fix_timer != null:
+		_fix_timer.stop()
+
+
+## The playable pieces in kit order, for the list on the Tips page of a kit
+## with no throne (no zones to sort them by).
+func _pieces_in_kit_order(world: Dictionary) -> Array:
+	var out := []
+	var units: String = store.doc.get("units", "in")
+	for it in store.doc["items"]:
+		var t := PartRegistry.get_type(it["type"])
+		if t != null and Importance.playable(it["type"]) and not (world["orphans"] as PackedStringArray).has(it["id"]):
+			out.append({"id": it["id"], "label": t.parts_label(it["params"], units), "importance": Importance.of(store.doc, it)})
+	return out
+
+
+## Works out each shown tip's fix, one tip a frame so that no frame stalls
+## (deferred calls made from a deferred call run in the same frame, so it
+## waits for the next frame instead), then the effort after all of them on
+## its own frame, and shows them all. Locked tips get none; the room tip's
+## is its changes, if the store passes them. A kit change or another refresh
+## stops it.
+func _work_out_fixes() -> void:
+	var round_ := _fix_round
+	var tips: Array = tips_result["tips"]
+	var fixes := []
+	fixes.resize(tips.size())
+	fixes.fill([])
+	for i in tips.size():
+		var tip: Dictionary = tips[i]
+		if tip.get("locked", false):
+			continue
+		await get_tree().process_frame
+		if round_ != _fix_round:
+			return
+		# Only pieces still in the kit: find() can't work on a deleted one.
+		if Array(tip["ids"]).all(func(id: String) -> bool: return KitDoc.index_of(store.doc, id) >= 0):
+			fixes[i] = ArrangementFix.find(store, _tips_world, _tips_measured, tip)
+	await get_tree().process_frame
+	if round_ != _fix_round:
+		return
+	for i in tips.size():
+		tips[i]["fix"] = fixes[i]
+	tips_result["after"] = ArrangementFix.effort_after(store, tips)
+	fix_rounds += 1
+	_show_tips()
+
+
+## Shows tips_result on the Tips page, unless that is what it already shows:
+## the page rebuilds its tip buttons each time, and a press held across a
+## rebuild would be lost.
+func _show_tips() -> void:
+	var view := _tips_view_of(tips_result)
+	if view == _tips_view:
+		return
+	_tips_view = view
+	tips_panel.show_tips(tips_result)
+
+
+## What the Tips page shows of `r`.
+static func _tips_view_of(r: Dictionary) -> Array:
+	var rows := []
+	for tip in r["tips"]:
+		rows.append([tip["text"], tip.get("locked", false), tip["ids"].is_empty(), tip["fix"].is_empty()])
+	return [r["has_body"], TipsPanel.effort_line(r["effort"], r["after"]), rows, r["pieces"]]
+
+
+## Turns the camera to tip `index`'s piece, from the drummer's side, and
+## highlights it. A swap highlights both pieces and turns to the more played
+## one, its second.
+func show_tip_piece(index: int) -> void:
+	var tips: Array = tips_result.get("tips", [])
+	if index < 0 or index >= tips.size() or tips[index]["ids"].is_empty():
+		return
+	var ids: PackedStringArray = tips[index]["ids"]
+	var e := Arrangement.entry(_tips_measured, ids[ids.size() - 1])
+	if e.is_empty():
+		return
+	var centre: Vector3 = e["centre"]
+	var eye: Vector3 = _tips_measured["body"]["eye"]
+	var toward := Vector3(eye.x - centre.x, 0.0, eye.z - centre.z).normalized()
+	toward.y = 0.6
+	camera_rig.look_at_spot(centre, toward.normalized(), 1.6)
+	kit_view.set_highlight(ids, "tip")
+
+
+## Makes tip `index`'s fix as one undo step. When the kit no longer allows it
+## nothing changes: a toast says so and the tips are worked out again.
+func apply_tip_fix(index: int) -> void:
+	var tips: Array = tips_result.get("tips", [])
+	if index < 0 or index >= tips.size() or tips[index]["fix"].is_empty():
+		return
+	if store.apply_changes(tips[index]["fix"]) != "":
+		show_toast(Arrangement.STALE_FIX)
+		refresh_tips()
+
+
+## Adds a tip's piece where the tip says, and selects it. A refusal shows as
+## a toast (the store's notice).
+func add_room_piece(spec: Dictionary) -> void:
+	var ids := store.add_items([spec.duplicate(true)], {}, false)
+	if ids.size() > 0:
+		select(PackedStringArray([ids[0]]))
+		show_if_faded(ids[0])
+
+
+## Turns the camera to room piece `id` when it went where the camera can't
+## see it: on a wall or the ceiling faded out of the camera's way, or in a
+## corner whose two walls both are. Other pieces stay as they are.
+func show_if_faded(id: String) -> void:
+	var it := KitDoc.find_item(store.doc, id)
+	if not RoomPieces.is_room_piece(it):
+		return
+	var faded := room_view.faded_surfaces()
+	var p: Dictionary = it["placement"]
+	var spot := {}
+	if p["kind"] == "surface" and faded.has(p["surface"]):
+		spot = {"surface": p["surface"], "u": p["u"], "v": p["v"]}
+	elif p["kind"] == "corner" and Array(RoomGeometry.corner_walls(p["corner"])).all(func(w: String) -> bool: return faded.has(w)):
+		spot = {"corner": p["corner"]}
+	if spot.is_empty():
+		return
+	var view := RoomPanel.spot_view(store.doc["environment"], spot)
+	camera_rig.look_at_spot(view["point"], view["normal"], view["distance"])
 
 
 ## Recomputes the warnings and the footprint now and shows them: warnings in
@@ -484,8 +829,16 @@ func refresh_warnings() -> void:
 func _process(_delta: float) -> void:
 	if dimension_lines != null:
 		dimension_lines.visible = camera_rig.ortho
+	if room_view != null and RoomGeometry.enabled(store.doc["environment"]):
+		_fade_room(camera_rig.camera().global_position)
 	if drag_preview != null and drag_preview.visible and (not get_viewport().gui_is_dragging() or not view_container.get_global_rect().has_point(get_global_mouse_position())):
 		end_drag_preview()
+
+
+## Fades the walls and ceiling out of the camera's way, and the panels on them.
+func _fade_room(camera_pos: Vector3) -> void:
+	room_view.update_fade(camera_pos)
+	kit_view.set_faded_surfaces(room_view.faded_surfaces())
 
 
 func _notification(what: int) -> void:
@@ -580,13 +933,14 @@ func add_part(type_id: String, at: Vector2, route: String = "") -> void:
 		if choices.size() > 1:
 			_ask_route(type_id, at, choices)
 			return
-	var plan := PlanAdd.plan(store.doc, type_id, sel, at, "multi_clamp", route)
+	var plan := PlanAdd.plan(store.doc, type_id, sel, at, "multi_clamp", route, {}, room_view.faded_surfaces())
 	if plan.has("error"):
 		show_toast(plan["error"])
 		return
 	var ids := store.add_items(plan["specs"], plan.get("updates", {}), true)
 	if ids.size() > 0:
 		select(PackedStringArray([ids[ids.size() - 1]]))
+		show_if_faded(ids[ids.size() - 1])
 
 
 ## `target` is set for a drop: the piece it was dropped on ("" for the floor).
@@ -636,13 +990,15 @@ func load_starter(kit_name: String) -> void:
 
 
 ## Swaps in a starter's pieces and name; units, environment and drummer
-## settings stay as they are. One undo step. The starter is a new kit, so the
-## open file is forgotten and Save asks where to save it.
+## settings stay as they are, and so do the room's panels and traps. One undo
+## step. The starter is a new kit, so the open file is forgotten and Save asks
+## where to save it.
 func apply_starter(kit_name: String) -> void:
 	var doc := StarterKits.build(kit_name)
 	for key in ["units", "free_mode", "environment", "drummer"]:
 		var v: Variant = store.doc[key]
 		doc[key] = v.duplicate(true) if v is Dictionary else v
+	RoomPieces.carry_over(store.doc, doc)
 	store.replace_doc(doc)
 	file_actions.forget_path()
 	select(PackedStringArray())
@@ -744,31 +1100,36 @@ func preview_drop(type_id: String, at: Vector2) -> Dictionary:
 	var spot := drop_spot(at)
 	var target: String = spot["target"]
 	var p: Vector2 = spot["point"]
-	var key := "%s|%s|%.4f|%.4f" % [type_id, target, p.x, p.y]
+	var room: Dictionary = spot["room"]
+	var key := "%s|%s|%.4f|%.4f|%s|%.4f|%.4f" % [type_id, target, p.x, p.y, room.get("surface", ""), room.get("u", 0.0), room.get("v", 0.0)]
 	if key != _drag_key:
 		_drag_key = key
-		_drag_result = DropPlan.compute(store, type_id, target, p)
+		_drag_result = DropPlan.compute(store, type_id, target, p, "", room)
 		drag_preview.show_result(_drag_result)
 		var on: String = _drag_result.get("target", "")
 		kit_view.set_highlight(PackedStringArray([on]) if on != "" else PackedStringArray(), "hover")
 	return _drag_result
 
 
-## The piece under view point `at` ("" for none) and the floor point (x, z)
-## a part dropped there stands at. Over a piece that fills the area around
-## the pointer (a drum, a cymbal) that is straight below where the pointer
-## meets it, not out on the floor far behind it. Through a thin tube or leg,
-## or over nothing, it is where the pointer meets the floor, deck or riser.
+## The piece under view point `at` ("" for none), the floor point (x, z)
+## a part dropped there stands at, and ("room") where the pointer meets the
+## room, looking through faded surfaces (Interaction.room_hit_at; {} with the
+## walls off), which a room piece goes on. Over a piece that fills the area
+## around the pointer (a drum, a cymbal) the floor point is straight below
+## where the pointer meets it, not out on the floor far behind it. Through a
+## thin tube or leg, or over nothing, it is where the pointer meets the
+## floor, deck or riser.
 func drop_spot(at: Vector2) -> Dictionary:
+	var room := interaction.room_hit_at(at)
 	var hit := interaction.pick(at, Interaction.ITEM_MASK)
 	if hit.is_empty():
-		return {"target": "", "point": floor_point(at)}
+		return {"target": "", "point": floor_point(at), "room": room}
 	var id := kit_view.item_id_from(hit.get("collider"))
 	for d in [Vector2(DROP_SOLID_PX, 0), Vector2(-DROP_SOLID_PX, 0), Vector2(0, DROP_SOLID_PX), Vector2(0, -DROP_SOLID_PX)]:
 		if interaction.item_at(at + d) != id:
-			return {"target": id, "point": floor_point(at)}
+			return {"target": id, "point": floor_point(at), "room": room}
 	var p: Vector3 = hit["position"]
-	return {"target": id, "point": Vector2(p.x, p.z)}
+	return {"target": id, "point": Vector2(p.x, p.z), "room": room}
 
 
 func end_drag_preview() -> void:
@@ -788,25 +1149,28 @@ func drop_part(type_id: String, at: Vector2, route: String = "") -> void:
 	var spot := drop_spot(at)
 	var target: String = spot["target"]
 	var p: Vector2 = spot["point"]
+	var room: Dictionary = spot["room"]
 	if route == "":
 		# Only the ways that are clear: the preview showed one of them.
-		var choices := DropPlan.clear_routes(store, type_id, target, p)
+		var choices := DropPlan.clear_routes(store, type_id, target, p, room)
 		if choices.size() > 1:
 			_ask_route(type_id, p, choices, target)
 			return
 		if choices.size() == 1:
 			route = choices[0]["id"]
-	_drop_planned(type_id, target, p, route)
+	_drop_planned(type_id, target, p, route, room)
 
 
-func _drop_planned(type_id: String, target: String, p: Vector2, route: String) -> void:
-	var r := DropPlan.compute(store, type_id, target, p, route)
+## `room`: where the pointer met the room (drop_spot), for a room piece.
+func _drop_planned(type_id: String, target: String, p: Vector2, route: String, room: Dictionary = {}) -> void:
+	var r := DropPlan.compute(store, type_id, target, p, route, room)
 	if r["error"] != "":
 		show_toast(r["error"])
 		return
 	var ids := store.add_items(r["specs"], r["updates"], false)
 	if ids.size() > 0:
 		select(PackedStringArray([ids[ids.size() - 1]]))
+		show_if_faded(ids[ids.size() - 1])
 
 
 func _screenshot(path: String) -> void:
@@ -814,6 +1178,10 @@ func _screenshot(path: String) -> void:
 		# The phone's panel and the camera slide into place first.
 		await get_tree().create_timer(0.4).timeout
 	for i in 2:
+		await get_tree().process_frame
+	# The Tips page's fixes come after the warnings' pause.
+	var until := Time.get_ticks_msec() + 3000
+	while tips_shown() and tips_result.get("after", 0.0) < 0.0 and Time.get_ticks_msec() < until:
 		await get_tree().process_frame
 	# High detail reflections take a few frames to capture.
 	while Detail.high() and Engine.get_process_frames() < SETTLE_FRAMES:

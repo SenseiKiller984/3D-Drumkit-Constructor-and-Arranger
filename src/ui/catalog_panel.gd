@@ -2,6 +2,7 @@ class_name CatalogPanel
 extends PanelContainer
 ## The parts catalog: collapsible categories and subcategories, a search box
 ## and the starter kits. Click an entry to add it, or drag it into the 3D view.
+## The Room section shows only while the walls are on (set_room_shown).
 
 signal add_requested(type_id: String)
 signal starter_requested(kit_name: String)
@@ -9,7 +10,7 @@ signal starter_requested(kit_name: String)
 const WIDTH := 260
 const CATEGORY_NAMES := {
 	"drums": "Drums", "cymbals": "Cymbals", "hardware": "Hardware",
-	"percussion": "Percussion", "electronic": "Electronics",
+	"percussion": "Percussion", "electronic": "Electronics", "room": "Room",
 }
 const DRAG_KIND := "catalog_part"
 
@@ -20,6 +21,8 @@ var _list: VBoxContainer
 ## "parent": section or null, "open": bool, "entries": [{"button", "type"}]}
 var _sections: Array[Dictionary] = []
 var _empty: Label
+## Whether the Room section is shown and searched: the walls are on.
+var _room_shown := false
 
 
 ## True when the part's words hold the query, in any case: its name,
@@ -152,6 +155,15 @@ func entry_for(type_id: String) -> Button:
 	return null
 
 
+## Shows the Room section and lets search find its pieces (walls on), or
+## hides it and keeps them out of search (walls off).
+func set_room_shown(on: bool) -> void:
+	if on == _room_shown:
+		return
+	_room_shown = on
+	_apply_filter()
+
+
 func set_query(q: String) -> void:
 	_search.text = q
 	_apply_filter()
@@ -213,6 +225,8 @@ func _apply_filter() -> void:
 		for e in s["entries"]:
 			var t := PartRegistry.get_type(e["type"]) if e["type"] != "" else null
 			var hit: bool = (matches(t, q) if t != null else (q == "" or String(e["text"]).to_lower().contains(q.to_lower())))
+			if t != null and t.category == "room" and not _room_shown:
+				hit = false
 			e["button"].visible = hit
 			if hit:
 				count += 1

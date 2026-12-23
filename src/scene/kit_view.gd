@@ -11,18 +11,21 @@ extends Node3D
 const PICK_LAYER := 2
 ## Seconds after the last edit before a High piece's picking shapes are built.
 const PICK_DELAY := 0.15
-const KINDS := ["selected", "warning", "hover"]
+const KINDS := ["selected", "warning", "hover", "tip"]
 
 var rebuild_count := 0
 var _store: KitStore
 var _nodes := {}  # id -> Node3D
 var _hashes := {}  # id -> int
 var _world := {"xforms": {}, "orphans": PackedStringArray()}
-var _highlight := {"selected": PackedStringArray(), "warning": PackedStringArray(), "hover": PackedStringArray()}
+var _highlight := {"selected": PackedStringArray(), "warning": PackedStringArray(), "hover": PackedStringArray(), "tip": PackedStringArray()}
 var _overlay_cache := {}
 var _pick_keys := {}  # id -> hash of the type and params its pick shapes were made from
 var _pick_pending := {}  # id -> true: High pieces whose pick body has no shapes yet
 var _pick_timer: Timer
+## Room surfaces faded out of the camera's way ({surface: true}, RoomView):
+## the panels on them are hidden and can't be picked.
+var _faded := {}
 
 
 func bind(store: KitStore) -> void:
@@ -47,7 +50,8 @@ func item_id_from(collider: Object) -> String:
 	return str(collider.get_meta("item_id"))
 
 
-## Replaces the set of items shown with `kind` ("selected", "warning", "hover").
+## Replaces the set of items shown with `kind` ("selected", "warning", "hover",
+## "tip").
 ## An empty kind clears every highlight.
 func set_highlight(ids: PackedStringArray, kind: String) -> void:
 	if kind == "":
@@ -72,13 +76,18 @@ var _cables: Node3D
 var drummer: DrummerView
 
 
-## Bounds of the pieces (not the drummer figure), in this node's space.
+## Bounds of the kit's pieces (not the drummer figure, nor the room's panels
+## and traps), in this node's space.
 func items_box() -> AABB:
+	var room := {}
+	for it in _store.doc["items"]:
+		if RoomPieces.is_room_piece(it):
+			room[it["id"]] = true
 	var box := AABB()
 	var has := false
 	for id in _nodes:
 		var n: Node3D = _nodes[id]
-		if not n.visible:
+		if not n.visible or room.has(id):
 			continue
 		var b := MeshKit.aabb_of_node(n)
 		if b.size == Vector3.ZERO:
@@ -103,9 +112,7 @@ func sync() -> void:
 		var n: Node3D = _nodes[id]
 		if xforms.has(id):
 			n.transform = xforms[id]
-			n.visible = true
-		else:
-			n.visible = false
+		_show(it)
 	for id in _nodes.keys():
 		if not seen.has(id):
 			_dispose(_nodes[id])
@@ -118,6 +125,41 @@ func sync() -> void:
 		drummer = DrummerView.new()
 		add_child(drummer)
 	drummer.update_from(doc, _world)
+
+
+## Hides the panels on `surfaces` ({surface: true}), and the traps in a
+## corner whose two walls both are: their walls or ceiling have faded out of
+## the camera's way, so they go with them, and a click there reaches what is
+## behind them. The others show again.
+func set_faded_surfaces(surfaces: Dictionary) -> void:
+	if surfaces == _faded:
+		return
+	_faded = surfaces.duplicate()
+	for it in _store.doc["items"]:
+		if RoomPieces.is_room_piece(it) and _nodes.has(it["id"]):
+			_show(it)
+
+
+## Shows a placed item unless it is a room piece gone with its faded walls
+## (_gone); a hidden piece leaves the physics world, so rays miss it.
+func _show(it: Dictionary) -> void:
+	var n: Node3D = _nodes[it["id"]]
+	var faded := _gone(it["placement"])
+	n.visible = _world["xforms"].has(it["id"]) and not faded
+	var mode := Node.PROCESS_MODE_DISABLED if faded else Node.PROCESS_MODE_INHERIT
+	if n.process_mode != mode:
+		n.process_mode = mode
+
+
+## Whether a piece placed at `p` goes with the faded surfaces: a panel on
+## one, or a trap in a corner whose two walls are both faded.
+func _gone(p: Dictionary) -> bool:
+	match p["kind"]:
+		"surface":
+			return _faded.has(p["surface"])
+		"corner":
+			return Array(RoomGeometry.corner_walls(p["corner"])).all(func(w: String) -> bool: return _faded.has(w))
+	return false
 
 
 ## Rebuilds every piece (after the detail level changes).
@@ -296,6 +338,8 @@ func _overlay(key: String, holed: ShaderMaterial = null) -> Material:
 	var chain: Array[Material] = []
 	if key.contains("warning;"):
 		chain.append(tint.call(Color(1.0, 0.12, 0.08, 0.38)))
+	if key.contains("tip;"):
+		chain.append(tint.call(Color(0.2, 0.85, 0.75, 0.35)))
 	if key.contains("hover;"):
 		chain.append(tint.call(Color(1.0, 0.85, 0.55, 0.16)))
 	if key.contains("selected;"):

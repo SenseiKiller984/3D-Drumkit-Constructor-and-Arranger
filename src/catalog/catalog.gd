@@ -31,6 +31,7 @@ static func _types() -> Array[PartType]:
 		ElectronicPad.new("kick_trigger_pad"),
 		ElectronicPad.new("multi_pad"), ElectronicPad.new("drum_module"),
 		DrumRug.new(),
+		AcousticPanel.new("wall_panel"), AcousticPanel.new("ceiling_panel"), BassTrap.new(),
 	]
 
 

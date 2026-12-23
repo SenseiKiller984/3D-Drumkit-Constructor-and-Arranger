@@ -10,6 +10,9 @@ static func mirrored(doc: Dictionary) -> Dictionary:
 		c = float(throne["placement"]["x"])
 	for it in d["items"]:
 		var p: Dictionary = it["placement"]
+		# Room pieces belong to the room, which isn't mirrored.
+		if RoomPieces.is_room_piece(it):
+			continue
 		if p["kind"] == "floor":
 			p["x"] = 2.0 * c - float(p["x"])
 			p["rot_y"] = -float(p["rot_y"])

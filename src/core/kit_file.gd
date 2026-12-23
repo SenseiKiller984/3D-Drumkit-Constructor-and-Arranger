@@ -16,7 +16,13 @@ const DECIMALS := 9
 
 
 static func serialize(doc: Dictionary) -> String:
-	return JSON.stringify(_rounded(doc), "\t", true, true)
+	var out: Dictionary = _rounded(doc)
+	# Always written, so the kit opens the same everywhere.
+	for it in out["items"]:
+		var value := Importance.of(doc, it)
+		if value != "":
+			it["importance"] = value
+	return JSON.stringify(out, "\t", true, true)
 
 
 ## A copy of `v` with every float rounded to DECIMALS places.
@@ -54,6 +60,11 @@ static func parse(text: String) -> Dictionary:
 		version += 1
 	var notes := PackedStringArray()
 	var doc := KitDoc.new_doc(str(raw["name"]) if typeof(raw.get("name")) == TYPE_STRING else "Untitled kit")
+	# The room starts as the file's own setting has it, so a file without a
+	# room (version 2), or with parts of one, gets that setting's.
+	var mode: Variant = KitStore.coerce_setting("environment.mode", _dig(raw, "environment.mode"))
+	if mode != null:
+		doc["environment"]["room"].merge(RoomRules.defaults(mode), true)
 	for path in KitStore.setting_paths():
 		if path == "name":
 			continue
@@ -62,15 +73,24 @@ static func parse(text: String) -> Dictionary:
 			var clean: Variant = KitStore.coerce_setting(path, v)
 			if clean != null:
 				_put(doc, path, clean)
+	# The room each setting keeps while the other is in use.
+	doc["environment"]["room"]["saved"] = RoomRules.clean_saved(_dig(raw, "environment.room.saved"))
 	var items: Array = []
 	var unknown: Array[String] = []
 	var seen_ids := {}
 	var resized := 0
-	var raw_items: Variant = raw.get("items", [])
-	for r in (raw_items if typeof(raw_items) == TYPE_ARRAY else []):
+	# The room pieces put away while the walls are off are cleaned like the
+	# rest, then go back where the walls say (RoomRules.place_pieces).
+	var raw_items: Array = []
+	for list: Variant in [raw.get("items", []), _dig(raw, "environment.room.hidden_pieces")]:
+		if typeof(list) == TYPE_ARRAY:
+			raw_items.append_array(list)
+	for r in raw_items:
 		if typeof(r) != TYPE_DICTIONARY:
 			continue
-		var type_id: String = str(r.get("type", ""))
+		var placement := _clean_placement(r.get("placement"))
+		# A panel takes the type of the surface it is on.
+		var type_id := RoomPieces.type_for_surface(str(r.get("type", "")), placement.get("surface", ""))
 		var t := PartRegistry.get_type(type_id)
 		if t == null:
 			unknown.append(type_id)
@@ -83,23 +103,44 @@ static func parse(text: String) -> Dictionary:
 		var clean := ParamDef.sanitize(t.params, params, doc["free_mode"])
 		if r.get(_FROM_CYMBAL, false) and params.has("size") and clean["size"] != params["size"]:
 			resized += 1
-		items.append({
+		var item := {
 			"id": id,
 			"type": type_id,
 			"params": clean,
-			"placement": _clean_placement(r.get("placement")),
+			"placement": placement,
 			"locked": r.get("locked", false) if typeof(r.get("locked")) == TYPE_BOOL else false,
-		})
+		}
+		# Missing or unknown, it starts at its type's value (Importance.of).
+		var importance := Importance.clean(r.get("importance"))
+		if importance != "" and Importance.playable(type_id):
+			item["importance"] = importance
+		items.append(item)
 	if resized > 0:
 		notes.append("Adjusted 1 cymbal size to fit its new catalog entry." if resized == 1 else "Adjusted %d cymbal sizes to fit their new catalog entries." % resized)
 	if unknown.size() > 0:
 		var names := ", ".join(unknown.map(func(n): return "'%s'" % n))
 		notes.append("Skipped %d unknown part%s: %s." % [unknown.size(), "" if unknown.size() == 1 else "s", names])
 	var accepted := _accepted_ids(doc, items)
-	var removed := items.size() - accepted.size()
+	# A room piece (by its type or its place) is dropped for having no valid
+	# place; any other piece for the mount it needs not being there.
+	var removed := 0
+	var homeless := 0
+	for it in items:
+		if accepted.has(it["id"]):
+			continue
+		if RoomPieces.is_room_piece(it) or RoomPieces.is_room_type(it["type"]):
+			homeless += 1
+		else:
+			removed += 1
 	doc["items"] = items.filter(func(it): return accepted.has(it["id"]))
 	if removed > 0:
 		notes.append("Removed 1 piece whose mount was missing." if removed == 1 else "Removed %d pieces whose mount was missing." % removed)
+	if homeless > 0:
+		notes.append("Removed 1 room piece that had no valid place." if homeless == 1 else "Removed %d room pieces that had no valid place." % homeless)
+	RoomRules.enforce(doc)
+	RoomRules.place_pieces(doc)
+	RoomRules.keep_pieces_inside(doc)
+	RoomRules.sync_trap_heights(doc)
 	return {"doc": doc, "notes": notes}
 
 
@@ -160,6 +201,8 @@ static func _clean_placement(p: Variant) -> Dictionary:
 		return KitDoc.floor_placement(0, 0)
 	if p.get("kind", "") == "mount":
 		return KitDoc.mount_placement(str(p.get("parent", "")), str(p.get("socket", "")), clampf(_num(p.get("along"), 0.5), 0.0, 1.0), _num(p.get("spin"), 0.0))
+	if RoomPieces.KINDS.has(p.get("kind", "")):
+		return RoomPieces.clean_placement(p)
 	return KitDoc.floor_placement(_num(p.get("x"), 0.0), _num(p.get("z"), 0.0), _num(p.get("rot_y"), 0.0))
 
 
@@ -167,21 +210,23 @@ static func _num(v: Variant, fallback: float) -> float:
 	return float(v) if typeof(v) == TYPE_INT or typeof(v) == TYPE_FLOAT else fallback
 
 
-## Floor items are accepted; mounted items are accepted once their parent is,
-## if the mount rules allow them there. Whatever never gets accepted is dropped.
+## Floor items and room pieces are accepted where their type fits
+## (RoomPieces.fits); mounted items are accepted once their parent is, if the
+## mount rules allow them there. Whatever never gets accepted is dropped.
 static func _accepted_ids(base_doc: Dictionary, items: Array) -> Dictionary:
 	var work: Dictionary = base_doc.duplicate(true)
 	work["items"] = []
 	var accepted := {}
 	for it in items:
-		if it["placement"]["kind"] == "floor":
+		var kind: String = it["placement"]["kind"]
+		if (kind == "floor" or RoomPieces.KINDS.has(kind)) and RoomPieces.fits(it["type"], it["placement"]):
 			work["items"].append(it)
 			accepted[it["id"]] = true
 	var progress := true
 	while progress:
 		progress = false
 		for it in items:
-			if accepted.has(it["id"]) or not accepted.has(it["placement"]["parent"]):
+			if accepted.has(it["id"]) or it["placement"]["kind"] != "mount" or not accepted.has(it["placement"]["parent"]):
 				continue
 			if MountRules.can_mount(work, it["type"], it["id"], it["placement"]["parent"], it["placement"]["socket"]) == "":
 				work["items"].append(it)
