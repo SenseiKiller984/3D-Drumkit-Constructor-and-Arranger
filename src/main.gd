@@ -46,6 +46,12 @@ var right_panel: RightPanel
 var room_result: Dictionary
 ## Tip index -> the number of its outline in the 3D view.
 var _tip_outlines := {}
+## How many times the Room tab has worked the room out (the smoke run checks
+## it is at most once a frame).
+var room_refreshes := 0
+## Set when the kit changed since the room was last worked out: a drag edits
+## many times a frame, and the room is worked out once, at the frame's end.
+var _room_due := false
 var status_bar: StatusBar
 var file_actions: FileActions
 var autosave: Autosave
@@ -508,7 +514,7 @@ func _on_store_changed(reason: String) -> void:
 	toolbar.refresh()
 	properties.refresh()
 	room_panel.refresh()
-	refresh_room()
+	_queue_room()
 	catalog.set_room_shown(RoomGeometry.enabled(store.doc["environment"]))
 	status_bar.show_doc(store.doc)
 	if _warn_timer != null:
@@ -523,16 +529,31 @@ func room_shown() -> bool:
 	return right_panel.current() == "room"
 
 
+## Works the room out at the end of this frame, once however many edits
+## come before it (deferred calls run before the frame is drawn).
+func _queue_room() -> void:
+	if not _room_due:
+		_room_due = true
+		_refresh_room_if_due.call_deferred()
+
+
+func _refresh_room_if_due() -> void:
+	if _room_due:
+		refresh_room()
+
+
 ## While the walls are on and the Room tab is shown, works out the room's
 ## acoustics, shows them there and outlines the tips' spots in the 3D view.
-## Otherwise the outlines go.
+## Otherwise the outlines go. A page or tab change calls it at once.
 func refresh_room() -> void:
+	_room_due = false
 	_tip_outlines = {}
 	if not RoomGeometry.enabled(store.doc["environment"]) or not room_shown():
 		room_result = {}
 		room_view.show_spots([])
 		return
 	room_result = RoomAnalysis.compute(store.doc, kit_view.latest_world())
+	room_refreshes += 1
 	room_panel.show_results(room_result)
 	var outlines := RoomPanel.outline_spots(room_result["tips"])
 	_tip_outlines = outlines["outline_of"]

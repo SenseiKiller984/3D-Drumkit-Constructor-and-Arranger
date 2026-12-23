@@ -942,6 +942,8 @@ static func _room(main: Node) -> void:
 	if r.is_empty() or r["tips"].is_empty():
 		check(false, "the Rock kit's practice room has tips")
 		return
+	await _room_once_a_frame(main)
+	await _starter_keeps_the_room(main)
 	# Show: every tip's spot is outlined and the camera goes to the first.
 	var with_spot: int = r["tips"].filter(func(t: Dictionary) -> bool: return not t["spot"].is_empty()).size()
 	check(not r["tips"][0]["spot"].is_empty(), "tip 0 has a spot")
@@ -995,6 +997,53 @@ static func _room(main: Node) -> void:
 	main.set_view("front", true)
 	await frames(main, 2)
 	check(KitFile.serialize(store.doc) == doc0, "three undos put the kit back")
+
+
+## A starter kit chosen with the walls on replaces the kit, not the room: a
+## panel keeps its id and place (RoomPieces.carry_over) and the walls stay
+## on. Undone at the end.
+static func _starter_keeps_the_room(main: Node) -> void:
+	var store: KitStore = main.store
+	var name0: String = store.doc["name"]
+	var id := store.add_item("wall_panel", KitDoc.surface_placement("left", 1.0, 1.5))
+	check(id != "", "a wall panel is hung for the starter kit")
+	if id == "":
+		return
+	var at: Dictionary = KitDoc.find_item(store.doc, id)["placement"].duplicate(true)
+	main.apply_starter("Jazz 4-piece")
+	await frames(main, 2)
+	check(store.doc["name"] != name0, "the starter kit is in (%s)" % store.doc["name"])
+	var it := KitDoc.find_item(store.doc, id)
+	check(not it.is_empty(), "the panel keeps its id")
+	check(it.get("placement", {}) == at, "and its place (%s)" % it.get("placement", {}))
+	check(RoomGeometry.enabled(store.doc["environment"]), "the walls stay on")
+	var n: Node3D = main.kit_view.node_for(id)
+	check(n != null and n.visible, "the panel is drawn")
+	store.undo()
+	store.undo()
+	main.select(PackedStringArray())
+	await frames(main, 2)
+	check(store.doc["name"] == name0 and KitDoc.find_item(store.doc, id).is_empty(), "two undos: the kit back, no panel")
+
+
+## Edits that come faster than frames, as in a drag: the Room tab works the
+## room out at most once a frame, for the latest kit. Undone at the end.
+static func _room_once_a_frame(main: Node) -> void:
+	var store: KitStore = main.store
+	var before: int = main.room_refreshes
+	var mid: float = main.room_result["ringing"]["mid_raw"]
+	for h in [2.55, 2.5, 2.45, 2.4, 2.35]:
+		store.set_setting("environment.room.height", h)
+	check(main.room_refreshes == before, "five edits in a frame wait for the frame's end (%d refreshes)" % (main.room_refreshes - before))
+	await frames(main, 2)
+	check(main.room_refreshes == before + 1, "and are worked out once (%d)" % (main.room_refreshes - before))
+	var now := RoomAnalysis.compute(store.doc, KitWorld.compute(store.doc))
+	check(is_equal_approx(main.room_result["ringing"]["mid_raw"], now["ringing"]["mid_raw"]), "for the last of them")
+	for i in 5:
+		store.undo()
+	await frames(main, 2)
+	check(main.room_refreshes == before + 2, "five undos: once more (%d)" % (main.room_refreshes - before))
+	check(is_equal_approx(main.room_result["ringing"]["mid_raw"], mid), "and the room is back")
 
 
 ## Wall panels clicked in from the catalog, from the front view (its front
