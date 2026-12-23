@@ -67,6 +67,10 @@ and Android version.
 - [ ] **Drag a panel.** Add a wall panel and drag it with a finger along the
   wall and up onto the ceiling. Right: it follows the finger, becomes a ceiling
   panel there, and one Undo puts it back.
+- [ ] **No lag.** With the Room tab open, drag a panel or a size slider.
+  Right: no lag.
+- [ ] **Ceiling lights.** Walls on in a practice room. Right: the frame rate
+  stays smooth with the two ceiling lights.
 
 ## Back
 

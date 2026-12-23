@@ -200,7 +200,7 @@ added from a tip:
 
 Drag a panel to slide it along the walls and ceiling, or a trap from corner to
 corner. While the walls are off they are put away, and come back where they
-were when you turn the walls on again.
+were, or as near as the room allows, when you turn the walls on again.
 
 A wall or ceiling fades away when the camera is behind it, so it never hides
 the kit.
