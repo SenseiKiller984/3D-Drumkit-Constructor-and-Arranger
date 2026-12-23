@@ -142,3 +142,32 @@ func test_copies_and_mirror_keep_importance() -> void:
 		assert_eq(Importance.of(store.doc, KitDoc.find_item(store.doc, copies[0])), "rarely")
 	store.mirror_kit()
 	assert_eq(Importance.of(store.doc, KitDoc.find_item(store.doc, ride)), "rarely")
+
+
+## A copy plays like its source, though it isn't the first of its type.
+func test_copy_of_the_first_snare_keeps_every_bar() -> void:
+	for type_id in ["snare_drum", "hihat_cymbals"]:
+		var store := KitStore.new(StarterKits.build("Rock 5-piece"))
+		var source := _first(store.doc, type_id)
+		var copies := store.duplicate_items(PackedStringArray([source]))
+		assert_eq(copies.size(), 1, type_id)
+		if copies.size() == 1:
+			var copy := KitDoc.find_item(store.doc, copies[0])
+			assert_eq(Importance.of(store.doc, copy), "every_bar", type_id)
+			assert_eq(copy.get("importance"), "every_bar", type_id)
+		assert_false(KitDoc.find_item(store.doc, source).has("importance"), "the source is left alone")
+
+
+## What a copied stand carries keeps its value too; stands get no key.
+func test_copying_a_stand_keeps_what_it_carries() -> void:
+	var store := KitStore.new(StarterKits.build("Rock 5-piece"))
+	var snare_stand: String = KitDoc.find_item(store.doc, _first(store.doc, "snare_drum"))["placement"]["parent"]
+	var copies := store.duplicate_items(PackedStringArray([snare_stand]))
+	assert_eq(copies.size(), 1)
+	if copies.size() != 1:
+		return
+	assert_false(KitDoc.find_item(store.doc, copies[0]).has("importance"))
+	var carried := KitDoc.children_of(store.doc, copies[0])
+	assert_eq(carried.size(), 1)
+	for id in carried:
+		assert_eq(KitDoc.find_item(store.doc, id).get("importance"), "every_bar")

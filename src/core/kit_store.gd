@@ -473,6 +473,10 @@ func duplicate_items(ids: PackedStringArray) -> PackedStringArray:
 			var copy: Dictionary = KitDoc.find_item(doc, old).duplicate(true)
 			copy["id"] = map[old]
 			copy["locked"] = false
+			# Written out: a copy of the first snare is not the first itself.
+			var importance := Importance.of(doc, KitDoc.find_item(doc, old))
+			if importance != "":
+				copy["importance"] = importance
 			if old == root:
 				copy["placement"] = root_placement
 			else:
