@@ -810,3 +810,24 @@ func test_in_front_on_the_hihat_stand_is_advice_only() -> void:
 	var got := _fix_for(store, stand["id"])
 	assert_eq(got.get("tip", {}).get("kind"), "in_front", "setup: %s" % str(got.get("tip", {}).get("text")))
 	assert_eq(got.get("fix"), [])
+
+
+## A floor tom stands on its own legs: played often and set too low, its own
+## head height is the fix, and nothing else changes.
+func test_floor_tom_height_fix_uses_its_own_legs() -> void:
+	var doc := StarterKits.build("Rock 5-piece")
+	var tom := _first_of_type(doc, "floor_tom")
+	tom["importance"] = "often"
+	tom["params"]["batter_height"] = PartRegistry.get_type("floor_tom").param("batter_height").min_value
+	var store := KitStore.new(doc)
+	var got := _fix_for(store, tom["id"])
+	assert_eq(got.get("tip", {}).get("kind"), "height", "setup: %s" % got.get("tip", {}).get("text"))
+	var fix: Array = got.get("fix", [])
+	assert_eq(fix.size(), 1, str(fix))
+	if fix.size() != 1:
+		return
+	assert_eq(fix[0].get("id"), tom["id"])
+	assert_eq((fix[0].get("params", {}) as Dictionary).keys(), ["batter_height"])
+	assert_false(fix[0].has("placement"))
+	assert_eq(store.apply_changes(fix), "")
+	assert_near(Arrangement.entry(_m(store.doc), tom["id"])["height_off"], 0.0, 1e-9)

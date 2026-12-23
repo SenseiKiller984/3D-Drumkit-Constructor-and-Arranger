@@ -1,8 +1,9 @@
 class_name ArrangementFix
 ## Works out a tip's one-press fix as a list of KitStore changes (the format
 ## of KitStore.with_changes): the smallest change to the piece's holder
-## settings, a slide of the floor item that carries it, or for a swap the two
-## pieces trading places, that brings the piece where its importance asks.
+## settings (or a floor tom's own legs), a slide of the floor item that
+## carries it, or for a swap the two pieces trading places, that brings the
+## piece where its importance asks.
 ## A fix keeps every piece on its side of the line, leaves no piece it moves
 ## worse off (no more effort, no new problem big enough for a tip) and passes
 ## the store's checks, so it never collides or leaves the room. Locked pieces,
@@ -11,6 +12,9 @@ class_name ArrangementFix
 
 ## Holder settings a too_far fix may turn.
 const REACH_KEYS := ["height", "boom_length", "boom_angle", "boom_direction", "length", "angle", "reach", "out_angle"]
+## The piece's own setting a height fix turns when nothing it is mounted on
+## has a height: a floor tom's legs.
+const OWN_HEIGHT := "batter_height"
 const MAX_SLIDE_M := 0.60
 ## Steps a setting may take each way. A step is the setting's own step, or
 ## its range over MAX_STEPS when that is bigger, so the whole range can be
@@ -55,8 +59,12 @@ static func find(store: KitStore, world: Dictionary, measured: Dictionary, tip: 
 			_add(cands, _slide(ctx, pid, _chain(ctx, pid)[-1], _metric("in_front", ctx["body"]), true))
 		"height":
 			var h := _nearest_with(ctx, _chain(ctx, pid).slice(1), "height")
+			var key := "height"
+			if h == "" and _nearest_with(ctx, [pid], OWN_HEIGHT) != "":
+				h = pid
+				key = OWN_HEIGHT
 			if h != "":
-				_add(cands, _step(ctx, pid, h, "height", _metric("height", ctx["body"])))
+				_add(cands, _step(ctx, pid, h, key, _metric("height", ctx["body"])))
 		"angle":
 			var h := _nearest_with(ctx, _chain(ctx, pid), "tilt")
 			if h != "":
