@@ -136,6 +136,39 @@ func test_a_ring_within_reach_counts_even_if_its_centre_is_not() -> void:
 	assert_eq(Reach.check(d, world).size(), 0)
 
 
+## A splash on its own stand, moved sideways until the nearest point of it is
+## `stretch` × hand_reach from the nearer shoulder.
+func _splash_at(stretch: float) -> Dictionary:
+	var b := KitBuilder.new()
+	b.on_floor("throne", 0, 0)
+	var stand := b.on_floor("straight_cymbal_stand", 90, -10, 0, {"height": 100.0, "tilt": 0.0})
+	b.on(stand, "top", "splash_cymbal")
+	var d := b.doc("Splash")
+	var body := BodyDims.compute(175, 0.56)
+	var target: float = stretch * float(body["hand_reach"])
+	var dist := 0.0
+	for i in 20:
+		var world := KitWorld.compute(d)
+		var it: Dictionary = d["items"][2]
+		var xf: Transform3D = world["xforms"][it["id"]]
+		var sp: Dictionary = _t("splash_cymbal").strike_points(it["params"])[0]
+		var p := Reach.nearest_on_disc(xf * (sp["pos"] as Vector3), (xf.basis * (sp["normal"] as Vector3)).normalized(), sp["ring"], body["shoulder_r"])
+		dist = p.distance_to(body["shoulder_r"])
+		d["items"][1]["placement"]["x"] += target - dist
+	assert_near(dist, target, 0.005, "setup")
+	return d
+
+
+func test_rarely_pieces_warn_only_past_a_stretch() -> void:
+	var d := _splash_at(1.10)
+	assert_eq(Importance.of(d, d["items"][2]), "rarely")
+	assert_eq(Reach.check(d, KitWorld.compute(d)).size(), 0)
+	d["items"][2]["importance"] = "sometimes"
+	assert_eq(Reach.check(d, KitWorld.compute(d)).size(), 1)
+	d = _splash_at(1.20)
+	assert_eq(Reach.check(d, KitWorld.compute(d)).size(), 1)
+
+
 # --- overlap ---------------------------------------------------------------
 
 func test_two_toms_in_the_same_place_overlap() -> void:

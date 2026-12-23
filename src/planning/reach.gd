@@ -3,7 +3,10 @@ class_name Reach
 ## nearest part of their playing ring) must be within `hand_reach` of the
 ## nearer shoulder and no lower than `min_hand_y`; foot strike points within
 ## `foot_reach` of the nearer hip and at least 0.15 × height in front of it.
+## A piece played "rarely" may sit a stretch further from the shoulder.
 ## Runs whether or not the figure is shown; no throne, no warnings.
+
+const RARELY_STRETCH := 1.15
 
 
 static func check(doc: Dictionary, world: Dictionary) -> Array[Dictionary]:
@@ -20,6 +23,9 @@ static func check(doc: Dictionary, world: Dictionary) -> Array[Dictionary]:
 		if t == null or not xforms.has(id) or it["type"] == "throne":
 			continue
 		var xf: Transform3D = xforms[id]
+		var reach: float = body["hand_reach"]
+		if Importance.of(doc, it) == "rarely":
+			reach *= RARELY_STRETCH
 		var bad := false
 		for sp in t.strike_points(it["params"]):
 			var pos: Vector3 = xf * (sp["pos"] as Vector3)
@@ -27,7 +33,7 @@ static func check(doc: Dictionary, world: Dictionary) -> Array[Dictionary]:
 			if sp["limb"] == "foot":
 				bad = bad or not _foot_ok(body, pos)
 			else:
-				bad = bad or not _hand_ok(body, pos, normal, float(sp["ring"]))
+				bad = bad or not _hand_ok(body, reach, pos, normal, float(sp["ring"]))
 		if bad:
 			out.append({
 				"kind": "reach",
@@ -37,8 +43,7 @@ static func check(doc: Dictionary, world: Dictionary) -> Array[Dictionary]:
 	return out
 
 
-static func _hand_ok(body: Dictionary, centre: Vector3, normal: Vector3, ring: float) -> bool:
-	var reach: float = body["hand_reach"]
+static func _hand_ok(body: Dictionary, reach: float, centre: Vector3, normal: Vector3, ring: float) -> bool:
 	var best := INF
 	for key in ["shoulder_l", "shoulder_r"]:
 		best = minf(best, nearest_on_disc(centre, normal, ring, body[key]).distance_to(body[key]))
