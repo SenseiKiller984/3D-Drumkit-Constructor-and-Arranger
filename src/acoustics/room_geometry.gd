@@ -104,6 +104,11 @@ static func corner_frame(env: Dictionary, corner: String) -> Transform3D:
 	return Transform3D.IDENTITY
 
 
+## The two walls that meet at `corner` ("back_left": back and left).
+static func corner_walls(corner: String) -> PackedStringArray:
+	return corner.split("_")
+
+
 ## The corner nearest `p` across the floor.
 static func nearest_corner(env: Dictionary, p: Vector3) -> String:
 	var best := ""

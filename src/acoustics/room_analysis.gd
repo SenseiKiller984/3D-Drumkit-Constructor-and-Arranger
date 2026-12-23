@@ -106,30 +106,16 @@ static func compute(doc: Dictionary, world: Dictionary) -> Dictionary:
 	var room: Dictionary = env["room"]
 	var stage: bool = env["mode"] == "stage"
 	var units: String = doc.get("units", "in")
-	var model := RoomModel.build(doc, world)
+	var ctx := _context(doc, world)
+	var model: Dictionary = ctx["model"]
 	var volume: float = model["volume"]
 	var has_kit: bool = model["has_kit"]
-	# Each band's pairs as the formula takes them: {"area", "absorption": m²}.
-	var bands := []
-	var rt := PackedFloat64Array()
-	for band in AcousticMaterials.BANDS.size():
-		var pairs := []
-		for p in model["pairs"]:
-			pairs.append({"area": p["area"], "absorption": p["absorption"][band]})
-		bands.append(pairs)
-		rt.append(RoomAcoustics.arau_puchades(volume, pairs, AcousticMaterials.air_m(band)))
-	var mid_raw := (rt[2] + rt[3]) * 0.5
+	var rt: PackedFloat64Array = ctx["rt"]
+	var mid_raw: float = ctx["mid_raw"]
 	var ringing := {"low": _tenth((rt[0] + rt[1]) * 0.5), "mid": _tenth(mid_raw), "high": _tenth((rt[4] + rt[5]) * 0.5), "mid_raw": mid_raw}
 	var aim := target(env["mode"], volume)
 	var too_long := is_too_long(ringing["mid"], aim)
 	var boomy := is_boomy(ringing["low"], ringing["mid"])
-	var top := float(env["stage"]["height"]) if stage else 0.0
-	if env["riser"]["enabled"]:
-		top = maxf(top, KitWorld.riser_base(env) + float(env["riser"]["height"]))
-	# What the spot helpers share: the room box and the highest stage or riser
-	# top for the RoomFit shortcut, the pieces near each surface, and the cuts.
-	var ctx := {"doc": doc, "env": env, "world": world, "model": model, "bands": bands, "mid_raw": mid_raw,
-		"room_box": RoomGeometry.bounds(env).grow(RoomFit.SLACK), "top": top, "near": {}, "cuts": {}}
 
 	var modes := RoomAcoustics.modes(model["size"], RoomAcoustics.schroeder(mid_raw, volume))
 	var booms := []
@@ -220,6 +206,47 @@ static func compute(doc: Dictionary, world: Dictionary) -> Dictionary:
 		"spots": spots,
 		"tips": tips,
 	}
+
+
+## What the spot helpers share: the room model, each band's pairs as the
+## formula takes them ({"area", "absorption": m²}), the ringing in each band
+## ("rt") and the middle bands' ("mid_raw"), the room box and the highest
+## stage or riser top for the RoomFit shortcut, the pieces near each surface,
+## and the cuts.
+static func _context(doc: Dictionary, world: Dictionary) -> Dictionary:
+	var env: Dictionary = doc["environment"]
+	var model := RoomModel.build(doc, world)
+	var bands := []
+	var rt := PackedFloat64Array()
+	for band in AcousticMaterials.BANDS.size():
+		var pairs := []
+		for p in model["pairs"]:
+			pairs.append({"area": p["area"], "absorption": p["absorption"][band]})
+		bands.append(pairs)
+		rt.append(RoomAcoustics.arau_puchades(model["volume"], pairs, AcousticMaterials.air_m(band)))
+	var top := float(env["stage"]["height"]) if env["mode"] == "stage" else 0.0
+	if env["riser"]["enabled"]:
+		top = maxf(top, KitWorld.riser_base(env) + float(env["riser"]["height"]))
+	return {"doc": doc, "env": env, "world": world, "model": model, "bands": bands, "rt": rt, "mid_raw": (rt[2] + rt[3]) * 0.5,
+		"room_box": RoomGeometry.bounds(env).grow(RoomFit.SLACK), "top": top, "near": {}, "cuts": {}}
+
+
+## Where a new panel of `size` (AcousticPanel.SIZES, upright) goes when no
+## tip says: the free spot nearest the middle of the first of `surfaces` that
+## has one, a wall's at `height` (m) up, searched along rows as _free_spot
+## does; {} when none has room. With the walls off, {}.
+static func free_panel_spot(doc: Dictionary, world: Dictionary, surfaces: Array, size: String, height: float) -> Dictionary:
+	if not RoomGeometry.enabled(doc["environment"]):
+		return {}
+	var ctx := _context(doc, world)
+	var none: Array[AABB] = []
+	for surface: String in surfaces:
+		var extent := RoomGeometry.surface_size(ctx["env"], surface)
+		var at := extent * 0.5 if surface == "ceiling" else Vector2(extent.x * 0.5, height)
+		var spot := _free_spot(ctx, surface, at, size, none, true)
+		if not spot.is_empty():
+			return spot
+	return {}
 
 
 static func _tenth(x: float) -> float:
@@ -386,30 +413,54 @@ static func _meets(taken: Array[AABB], box: AABB) -> bool:
 	return false
 
 
-## The spot nearest `at` along u on `surface` where a panel of `size` goes
-## in and meets none of `taken`, trying steps of its width and a gap either
-## way (as RoomPieces.copy_placement does), or {}.
-static func _free_spot(ctx: Dictionary, surface: String, at: Vector2, size: String, taken: Array[AABB]) -> Dictionary:
+## The spot nearest `at` on `surface` where a panel of `size` goes in and
+## meets none of `taken`, or {}: along u in steps of its width and a gap
+## either way (as RoomPieces.copy_placement does) at `at`'s height, and with
+## `rows`, then in rows its height and a gap above and below, nearest first.
+static func _free_spot(ctx: Dictionary, surface: String, at: Vector2, size: String, taken: Array[AABB], rows: bool = false) -> Dictionary:
 	var first := _spot(ctx, surface, at, size, false)
-	var u0: float = first["u"]
-	var across := AcousticPanel.panel_size(first).x
-	var extent := RoomGeometry.surface_size(ctx["env"], surface).x
-	var step := across + RoomPieces.COPY_GAP
-	var k := 0
+	var extent := RoomGeometry.surface_size(ctx["env"], surface)
+	var dims := AcousticPanel.panel_size(first)
+	# Rows a limit moves onto one already searched (above a stage) are skipped.
+	var searched := {}
+	var j := 0
 	while true:
 		var on_surface := false
-		for u in ([u0] if k == 0 else [u0 + k * step, u0 - k * step]):
-			if k > 0 and (u - across * 0.5 < -1e-9 or u + across * 0.5 > extent + 1e-9):
-				continue
+		for v: float in _steps(first["v"], j, dims.y, extent.y):
 			on_surface = true
-			var spot := first if k == 0 else _spot(ctx, surface, Vector2(u, first["v"]), size, false)
-			var piece := _piece(ctx["env"], spot)
-			if not _meets(taken, piece["box"]) and not _blocked(ctx, piece):
-				return spot
-		if not on_surface:
+			var row := first if j == 0 else _spot(ctx, surface, Vector2(first["u"], v), size, false)
+			if searched.has(row["v"]):
+				continue
+			searched[row["v"]] = true
+			var k := 0
+			while true:
+				var in_row := false
+				for u: float in _steps(row["u"], k, dims.x, extent.x):
+					in_row = true
+					var spot := row if k == 0 else _spot(ctx, surface, Vector2(u, row["v"]), size, false)
+					var piece := _piece(ctx["env"], spot)
+					if not _meets(taken, piece["box"]) and not _blocked(ctx, piece):
+						return spot
+				if not in_row:
+					break
+				k += 1
+		if not rows or not on_surface:
 			return {}
-		k += 1
+		j += 1
 	return {}
+
+
+## The centres `k` steps (a panel's `length` and a gap) either side of `c`
+## that keep the panel inside 0..`extent`: [c] for step 0.
+static func _steps(c: float, k: int, length: float, extent: float) -> Array[float]:
+	if k == 0:
+		return [c]
+	var out: Array[float] = []
+	var step := length + RoomPieces.COPY_GAP
+	for x: float in [c + k * step, c - k * step]:
+		if x - length * 0.5 >= -1e-9 and x + length * 0.5 <= extent + 1e-9:
+			out.append(x)
+	return out
 
 
 ## The groups of first bounce points on `surface`, as boxes in (u, v).

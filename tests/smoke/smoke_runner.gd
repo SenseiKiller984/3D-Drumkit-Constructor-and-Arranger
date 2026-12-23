@@ -972,6 +972,7 @@ static func _room(main: Node) -> void:
 	await frames(main, 3)
 	check(rv.opacity("front") < 1.0, "the front wall fades for the front view (%.2f)" % rv.opacity("front"))
 	check(rv.faded_surfaces().has("front"), "the front wall is faded away")
+	await _room_clicks(main)
 	await _click(main, main.toolbar.stage_btn)
 	check(store.doc["environment"]["mode"] == "stage", "Stage pressed")
 	var title: String = main.room_result.get("verdict", {}).get("title", "")
@@ -994,6 +995,53 @@ static func _room(main: Node) -> void:
 	main.set_view("front", true)
 	await frames(main, 2)
 	check(KitFile.serialize(store.doc) == doc0, "three undos put the kit back")
+
+
+## Wall panels clicked in from the catalog, from the front view (its front
+## wall faded): each lands on a free spot, the tips' first and then the free
+## walls, and is never refused. One that lands on a surface the camera can't
+## see turns the camera to it, so every one ends up in view. Undone at the end.
+const ROOM_CLICKS := 8
+
+
+static func _room_clicks(main: Node) -> void:
+	var store: KitStore = main.store
+	var rv: RoomView = main.room_view
+	var entry: Button = main.catalog.entry_for("wall_panel")
+	check(entry != null, "the catalog lists the wall panel")
+	if entry == null:
+		return
+	var n0: int = store.doc["items"].size()
+	var landed := PackedStringArray()
+	var turned := 0
+	for i in ROOM_CLICKS:
+		main.set_view("front", true)
+		await frames(main, 2)
+		var faded: Dictionary = rv.faded_surfaces()
+		var from: Vector3 = main.camera_rig.camera().global_position
+		main.last_toast = ""
+		entry.pressed.emit()
+		await main.get_tree().create_timer(CameraRig.TWEEN_TIME + 0.2).timeout
+		await frames(main, 2)
+		var it := KitDoc.find_item(store.doc, main.selection[0]) if main.selection.size() == 1 else {}
+		var surface: String = it.get("placement", {}).get("surface", "")
+		var node: Node3D = main.kit_view.node_for(it.get("id", ""))
+		check(store.doc["items"].size() == n0 + i + 1 and it.get("type", "") == "wall_panel",
+			"catalog click %d adds a wall panel ('%s')" % [i + 1, main.last_toast])
+		check(node != null and node.is_visible_in_tree() and not rv.faded_surfaces().has(surface),
+			"click %d's panel on the %s wall is in view" % [i + 1, surface])
+		landed.append(surface)
+		if faded.has(surface):
+			turned += 1
+			check(main.camera_rig.camera().global_position.distance_to(from) > 0.1, "click %d turns the camera to the faded %s wall" % [i + 1, surface])
+	check(turned > 0, "a click onto the faded front wall turns the camera (%s)" % ", ".join(landed))
+	print("room clicks: %s; the camera turned %d times" % [", ".join(landed), turned])
+	for i in ROOM_CLICKS:
+		store.undo()
+	main.select(PackedStringArray())
+	main.set_view("front", true)
+	await frames(main, 2)
+	check(store.doc["items"].size() == n0, "undo takes the clicked panels out")
 
 
 ## A drag with the pointer takes the wall panel `id` up onto the ceiling,

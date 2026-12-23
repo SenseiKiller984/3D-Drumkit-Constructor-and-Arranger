@@ -554,6 +554,27 @@ func add_room_piece(spec: Dictionary) -> void:
 	var ids := store.add_items([spec.duplicate(true)], {}, false)
 	if ids.size() > 0:
 		select(PackedStringArray([ids[0]]))
+		show_if_faded(ids[0])
+
+
+## Turns the camera to room piece `id` when it went where the camera can't
+## see it: on a wall or the ceiling faded out of the camera's way, or in a
+## corner whose two walls both are. Other pieces stay as they are.
+func show_if_faded(id: String) -> void:
+	var it := KitDoc.find_item(store.doc, id)
+	if not RoomPieces.is_room_piece(it):
+		return
+	var faded := room_view.faded_surfaces()
+	var p: Dictionary = it["placement"]
+	var spot := {}
+	if p["kind"] == "surface" and faded.has(p["surface"]):
+		spot = {"surface": p["surface"], "u": p["u"], "v": p["v"]}
+	elif p["kind"] == "corner" and Array(RoomGeometry.corner_walls(p["corner"])).all(func(w: String) -> bool: return faded.has(w)):
+		spot = {"corner": p["corner"]}
+	if spot.is_empty():
+		return
+	var view := RoomPanel.spot_view(store.doc["environment"], spot)
+	camera_rig.look_at_spot(view["point"], view["normal"], view["distance"])
 
 
 ## Recomputes the warnings and the footprint now and shows them: warnings in
@@ -680,13 +701,14 @@ func add_part(type_id: String, at: Vector2, route: String = "") -> void:
 		if choices.size() > 1:
 			_ask_route(type_id, at, choices)
 			return
-	var plan := PlanAdd.plan(store.doc, type_id, sel, at, "multi_clamp", route, {})
+	var plan := PlanAdd.plan(store.doc, type_id, sel, at, "multi_clamp", route, {}, room_view.faded_surfaces())
 	if plan.has("error"):
 		show_toast(plan["error"])
 		return
 	var ids := store.add_items(plan["specs"], plan.get("updates", {}), true)
 	if ids.size() > 0:
 		select(PackedStringArray([ids[ids.size() - 1]]))
+		show_if_faded(ids[ids.size() - 1])
 
 
 ## `target` is set for a drop: the piece it was dropped on ("" for the floor).
@@ -916,6 +938,7 @@ func _drop_planned(type_id: String, target: String, p: Vector2, route: String, r
 	var ids := store.add_items(r["specs"], r["updates"], false)
 	if ids.size() > 0:
 		select(PackedStringArray([ids[ids.size() - 1]]))
+		show_if_faded(ids[ids.size() - 1])
 
 
 func _screenshot(path: String) -> void:

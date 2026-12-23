@@ -62,12 +62,32 @@ func test_catalog_add_puts_a_panel_on_a_suggested_spot() -> void:
 	assert_eq(s.try_add(specs)["reason"], "", "the spot is free")
 
 
-func test_catalog_add_without_tips_uses_the_front_wall() -> void:
-	var s := _store()
+## Walls of curtains, a ceiling of acoustic tiles and a carpet: no panel tips.
+func _damp(s: KitStore) -> void:
 	for wall in RoomGeometry.WALLS:
 		s.set_setting("environment.room.materials.%s" % wall, "curtains")
 	s.set_setting("environment.room.materials.ceiling", "acoustic_tiles")
 	s.set_setting("environment.room.materials.floor", "carpet")
+
+
+## Adds what a catalog click of `type_id` plans, with `faded` surfaces out of
+## the camera's way; the new piece's placement, or the refusal ({"error"}).
+func _click_add(s: KitStore, type_id: String, faded: Dictionary = {}) -> Dictionary:
+	var plan := PlanAdd.plan(s.doc, type_id, "", Vector2.ZERO, "multi_clamp", "", {}, faded)
+	if plan.has("error"):
+		return plan
+	var ids := s.add_items(plan["specs"], plan.get("updates", {}), false)
+	if ids.is_empty():
+		return {"error": "refused: %s" % str(plan["specs"])}
+	return KitDoc.find_item(s.doc, ids[0])["placement"]
+
+
+## With no tip of its kind, a catalog click hangs a panel on the first wall
+## the camera can see that has room (back, left, right, then front), 1.5 m up,
+## or as near the middle of the ceiling as there is room.
+func test_catalog_add_without_tips_uses_the_first_free_wall() -> void:
+	var s := _store()
+	_damp(s)
 	var tips: Array = RoomAnalysis.compute(s.doc, KitWorld.compute(s.doc))["tips"]
 	assert_false(tips.any(func(t: Dictionary) -> bool: return t["add"].get("type", "").ends_with("_panel")), "no panel tips in a well-damped room")
 	var plan := PlanAdd.plan(s.doc, "wall_panel", "", Vector2.ZERO)
@@ -75,7 +95,9 @@ func test_catalog_add_without_tips_uses_the_front_wall() -> void:
 	if plan.has("error"):
 		return
 	assert_eq(plan["specs"][0]["type"], "wall_panel")
-	_assert_placement(plan["specs"][0]["placement"], "front", 3.5 / 2.0, 1.5, "centred on the front wall, 1.5 m up")
+	_assert_placement(plan["specs"][0]["placement"], "back", 3.5 / 2.0, 1.5, "centred on the back wall, 1.5 m up")
+	var seen := PlanAdd.plan(s.doc, "wall_panel", "", Vector2.ZERO, "multi_clamp", "", {}, {"back": true, "front": true})
+	_assert_placement(seen.get("specs", [{}])[0].get("placement", {}), "left", 4.5 / 2.0, 1.5, "the back wall faded: the left wall")
 	var ceiling := PlanAdd.room_placement(s.doc, "ceiling_panel", {})
 	assert_eq(ceiling.get("type"), "ceiling_panel")
 	_assert_placement(ceiling.get("placement", {}), "ceiling", 3.5 / 2.0, 4.5 / 2.0, "the ceiling's centre")
@@ -86,7 +108,46 @@ func test_catalog_add_without_tips_uses_the_front_wall() -> void:
 	# A room too low for a 1.5 m middle keeps the panel inside.
 	var low := _store("")
 	low.set_setting("environment.room.height", 2.0)
-	_assert_placement(PlanAdd.room_placement(low.doc, "wall_panel", {}).get("placement", {}), "front", 1.75, 2.0 - 0.6, "under the ceiling")
+	_assert_placement(PlanAdd.room_placement(low.doc, "wall_panel", {}).get("placement", {}), "back", 1.75, 2.0 - 0.6, "under the ceiling")
+
+
+## Click after click finds a free spot: beside the last panel, then on the
+## next wall, never through one already there.
+func test_catalog_clicks_find_free_spots() -> void:
+	var s := _store()
+	_damp(s)
+	var added := []
+	for i in 3:
+		var p := _click_add(s, "wall_panel")
+		assert_false(p.has("error"), "click %d: %s" % [i + 1, p])
+		added.append(p)
+	if added.any(func(p: Dictionary) -> bool: return p.has("error")):
+		return
+	assert_eq(added.map(func(p: Dictionary) -> String: return p.get("surface", "")), ["back", "back", "back"])
+	assert_true(absf(float(added[1]["u"]) - float(added[0]["u"])) >= 0.6, "beside the first: %s" % [added])
+	assert_true(absf(float(added[2]["u"]) - float(added[0]["u"])) >= 0.6 and absf(float(added[2]["u"]) - float(added[1]["u"])) >= 0.6, "beside both: %s" % [added])
+	for i in 2:
+		assert_false(_click_add(s, "ceiling_panel").has("error"), "ceiling click %d" % (i + 1))
+	var on_ceiling: Array = s.doc["items"].filter(func(it: Dictionary) -> bool: return it["type"] == "ceiling_panel")
+	assert_eq(on_ceiling.size(), 2)
+	assert_eq(Overlap.pairs(s.doc, KitWorld.compute(s.doc)), [], "nothing goes through anything")
+
+
+## A faded wall is used last; when every wall is full the click says so.
+func test_catalog_clicks_skip_faded_walls_until_the_rest_are_full() -> void:
+	# Room for one 60 x 120 panel in the middle of each wall.
+	var s := _store("")
+	s.set_setting("environment.room.length", 1.5)
+	s.set_setting("environment.room.width", 1.5)
+	s.set_setting("environment.room.height", 2.0)
+	var faded := {"front": true}
+	var walls := []
+	for i in 4:
+		walls.append(_click_add(s, "wall_panel", faded).get("surface", "refused"))
+	assert_eq(walls, ["back", "left", "right", "front"], "the front wall last")
+	assert_eq(_click_add(s, "wall_panel", faded), {"error": "There's no free space left for a wall panel."})
+	assert_false(_click_add(s, "ceiling_panel").has("error"), "the ceiling has room")
+	assert_eq(_click_add(s, "ceiling_panel"), {"error": "There's no free space left for a ceiling panel."})
 
 
 func test_drop_on_a_wall_and_on_the_ceiling() -> void:
