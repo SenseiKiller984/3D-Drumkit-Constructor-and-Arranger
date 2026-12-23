@@ -65,9 +65,6 @@ var _tips_due := false
 ## The kit's world and measure the shown tips come from.
 var _tips_world := {}
 var _tips_measured := {}
-## Each shown tip's fix as it was worked out with the tip (the room tip's),
-## or [] until the round of fixes finds it.
-var _tips_known_fixes := []
 ## What the Tips page was last given, as it shows it (_tips_view).
 var _tips_view := []
 ## Moves on with every kit change and every refresh: a round of fixes for an
@@ -646,7 +643,6 @@ func refresh_tips() -> void:
 		tips_result = {}
 		_tips_world = {}
 		_tips_measured = {}
-		_tips_known_fixes = []
 		if not kit_view.highlighted("tip").is_empty():
 			kit_view.set_highlight(PackedStringArray(), "tip")
 		return
@@ -665,10 +661,9 @@ func refresh_tips() -> void:
 		pieces = Arrangement.pieces_in_order(measured)
 	_tips_world = world
 	_tips_measured = measured
-	# Every Fix waits for the round, so they all come in together.
-	_tips_known_fixes = []
+	# Every Fix, the room tip's too, waits for the round, so they all come in
+	# together.
 	for tip in tips:
-		_tips_known_fixes.append(tip["fix"])
 		tip["fix"] = []
 	var effort := Arrangement.effort(measured)
 	tips_result = {"has_body": not measured.is_empty(), "effort": effort, "after": -1.0, "tips": tips, "pieces": pieces}
@@ -704,14 +699,17 @@ func _pieces_in_kit_order(world: Dictionary) -> Array:
 ## (deferred calls made from a deferred call run in the same frame, so it
 ## waits for the next frame instead), then the effort after all of them on
 ## its own frame, and shows them all. Locked tips get none; the room tip's
-## came with it. A kit change or another refresh stops it.
+## is its changes, if the store passes them. A kit change or another refresh
+## stops it.
 func _work_out_fixes() -> void:
 	var round_ := _fix_round
 	var tips: Array = tips_result["tips"]
-	var fixes: Array = _tips_known_fixes.duplicate()
+	var fixes := []
+	fixes.resize(tips.size())
+	fixes.fill([])
 	for i in tips.size():
 		var tip: Dictionary = tips[i]
-		if not fixes[i].is_empty() or tip.get("locked", false):
+		if tip.get("locked", false):
 			continue
 		await get_tree().process_frame
 		if round_ != _fix_round:

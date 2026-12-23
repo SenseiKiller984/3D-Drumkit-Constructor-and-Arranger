@@ -18,9 +18,19 @@ const _MIN_MOVE := 0.03
 const _EPS := 1e-6
 
 
+## Each piece's outline from the last kit_extent, by item id: {"type",
+## "params", "spheres": [[local centre, radius]] round its shapes, "xform",
+## "low", "high"}. An edit frame changes few pieces, so the rest need no
+## shapes worked out again.
+static var _outlines := {}
+
+
 ## {} unless the walls are on round a practice room, there is a body, the kit
 ## breaks a rule and there is a spot that meets both; else {"kind": "room",
-## "ids" (none), "text", "rank", "fix"}. `measured` is Arrangement.measure's.
+## "ids" (none), "text", "rank", "fix": [], "changes"}: the settings changes
+## that move the room, unchecked. The fix round checks them (ArrangementFix):
+## clean, they become the fix; refused, the tip stays as advice. `measured`
+## is Arrangement.measure's.
 static func tip(doc: Dictionary, world: Dictionary, measured: Dictionary) -> Dictionary:
 	var env: Dictionary = doc["environment"]
 	if measured.is_empty() or env["mode"] != "floor" or not RoomGeometry.enabled(env):
@@ -55,41 +65,71 @@ static func tip(doc: Dictionary, world: Dictionary, measured: Dictionary) -> Dic
 
 	var display: String = doc.get("units", "in")
 	var moves := PackedStringArray()
-	var fix: Array = []
+	var changes: Array = []
 	if absf(back - from_back) >= _MIN_MOVE - _EPS:
 		moves.append("%s toward the %s wall" % [Units.format_short(absf(back - from_back), display),
 			"back" if back < from_back else "front"])
-		fix.append({"setting": "environment.room.from_back", "value": back})
+		changes.append({"setting": "environment.room.from_back", "value": back})
 	if absf(left - from_left) >= _MIN_MOVE - _EPS:
 		moves.append("%s to the %s" % [Units.format_short(absf(left - from_left), display),
 			"right" if left > from_left else "left"])
-		fix.append({"setting": "environment.room.from_left", "value": left})
-	if fix.is_empty() or KitStore.new(doc).check_changes(fix) != "":
+		changes.append({"setting": "environment.room.from_left", "value": left})
+	if changes.is_empty():
 		return {}
 	var why := "in the middle of the room the low notes build up." if mid_across or mid_along \
 		else "right against a wall the low notes boom."
 	return {"kind": "room", "ids": PackedStringArray(), "text": "Move the kit %s: %s" % [" and ".join(moves), why],
-		"rank": 0.0, "fix": fix}
+		"rank": 0.0, "fix": [], "changes": changes}
 
 
 ## The floor outline (x, z) of the kit: every piece but the room's and the
 ## background ones (the rug), from the spheres round its shapes.
 static func kit_extent(doc: Dictionary, world: Dictionary) -> Rect2:
-	var out := Rect2()
-	var first := true
+	var low := Vector2(INF, INF)
+	var high := -low
 	var xforms: Dictionary = world["xforms"]
+	var kept := {}
 	for it in doc["items"]:
 		var t := PartRegistry.get_type(it["type"])
 		if t == null or t.background or RoomPieces.is_room_piece(it) or not xforms.has(it["id"]):
 			continue
+		var e := _outline(it, t, xforms[it["id"]])
+		kept[it["id"]] = e
+		if e["spheres"].is_empty():
+			continue
+		low = low.min(e["low"])
+		high = high.max(e["high"])
+	_outlines = kept
+	if low.x > high.x:
+		return Rect2()
+	return Rect2(low, high - low)
+
+
+## Item `it`'s outline on the floor at `xf`: kept from the last kit_extent
+## when its type and settings are the same, moved when only `xf` changed.
+static func _outline(it: Dictionary, t: PartType, xf: Transform3D) -> Dictionary:
+	var e: Dictionary = _outlines.get(it["id"], {})
+	if e.is_empty() or e["type"] != it["type"] or e["params"] != it["params"]:
+		var spheres := []
 		for shape in ModelShapes.of(t, it["params"]):
-			var b := Overlap.bounds(Overlap.to_world(shape, xforms[it["id"]]))
-			var c: Vector3 = b["center"]
-			var r: float = b["radius"]
-			var sphere := Rect2(c.x - r, c.z - r, r * 2.0, r * 2.0)
-			out = sphere if first else out.merge(sphere)
-			first = false
-	return out
+			var b := Overlap.bounds(shape)
+			spheres.append([b["center"], float(b["radius"])])
+		e = {"type": it["type"], "params": (it["params"] as Dictionary).duplicate(true), "spheres": spheres}
+	elif e["xform"] == xf:
+		return e
+	else:
+		e = e.duplicate()
+	var low := Vector2(INF, INF)
+	var high := -low
+	for s in e["spheres"]:
+		var c: Vector3 = xf * (s[0] as Vector3)
+		var r: float = s[1]
+		low = low.min(Vector2(c.x - r, c.z - r))
+		high = high.max(Vector2(c.x + r, c.z + r))
+	e["xform"] = xf
+	e["low"] = low
+	e["high"] = high
+	return e
 
 
 static func _nearer(v: float, a: float, b: float) -> float:

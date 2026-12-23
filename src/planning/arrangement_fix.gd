@@ -41,9 +41,13 @@ const SLIDE_SETTINGS := 2.0
 const EPS := 1e-6
 
 
-## The changes that fix `tip` (from Arrangement.tips on the store's kit,
-## `world` and `measured`), or [] when no clean fix exists.
+## The changes that fix `tip` (from Arrangement.tips or ArrangementRoom.tip
+## on the store's kit, `world` and `measured`), or [] when no clean fix
+## exists. The room tip's changes are its fix when the store passes them.
 static func find(store: KitStore, world: Dictionary, measured: Dictionary, tip: Dictionary) -> Array:
+	if tip.get("kind", "") == "room":
+		var changes: Array = tip.get("changes", [])
+		return changes if not changes.is_empty() and store.check_changes(changes) == "" else []
 	var ids: PackedStringArray = tip.get("ids", PackedStringArray())
 	if tip.get("locked", false) or measured.is_empty() or ids.is_empty():
 		return []
