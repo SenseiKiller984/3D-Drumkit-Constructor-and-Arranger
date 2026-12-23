@@ -67,7 +67,7 @@ func test_bars_fit_a_small_phone() -> void:
 	var strip := TabStrip.new()
 	strip.theme = UiTheme.build_touch()
 	Engine.get_main_loop().root.add_child(strip)
-	var six: Array = LayoutRules.PHONE_TABS + [{"id": "room", "label": "Room"}, {"id": "tips", "label": "Tips"}]
+	var six: Array = LayoutRules.PHONE_TABS + [{"id": "tips", "label": "Tips"}]
 	strip.set_tabs(six)
 	assert_true(strip.get_combined_minimum_size().x <= 360.0, "six tabs fit 360 dp")
 	var bar := TopBar.new()
@@ -171,7 +171,7 @@ func test_six_tab_labels_fit_a_small_phone() -> void:
 	var strip := TabStrip.new()
 	strip.theme = UiTheme.build_touch()
 	Engine.get_main_loop().root.add_child(strip)
-	strip.set_tabs(LayoutRules.PHONE_TABS + [{"id": "room", "label": "Room"}, {"id": "tips", "label": "Tips"}])
+	strip.set_tabs(LayoutRules.PHONE_TABS + [{"id": "tips", "label": "Tips"}])
 	strip.size = Vector2(360, 56)
 	_lay_out(strip)
 	for id in ["parts", "edit", "kit", "tools", "room", "tips"]:

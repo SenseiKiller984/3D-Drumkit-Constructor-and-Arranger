@@ -19,8 +19,7 @@ func _init() -> void:
 	_box.add_theme_constant_override("separation", 2)
 	add_child(_box)
 
-## Replaces the tabs. Each tab is {"id": String, "label": String}; an id named
-## again takes no second button.
+## Replaces the tabs. Each tab is {"id": String, "label": String}.
 func set_tabs(tabs: Array) -> void:
 	for b: Button in _buttons.values():
 		_box.remove_child(b)
@@ -28,8 +27,6 @@ func set_tabs(tabs: Array) -> void:
 	_buttons.clear()
 	for t: Dictionary in tabs:
 		var id: String = t["id"]
-		if _buttons.has(id):
-			continue
 		var b := Button.new()
 		b.text = t["label"]
 		b.name = "Tab_" + id

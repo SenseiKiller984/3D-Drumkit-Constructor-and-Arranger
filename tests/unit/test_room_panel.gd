@@ -270,3 +270,17 @@ func test_the_toolbar_fits_the_smallest_window_with_walls_on() -> void:
 	var width := tb.get_combined_minimum_size().x
 	assert_true(width <= 1280.0, "the toolbar needs %.0f px" % width)
 	_free()
+
+
+func test_the_setting_choice_reads_practice_room_with_walls() -> void:
+	var store := KitStore.new(StarterKits.build("Rock 5-piece"))
+	var tab := KitTab.new()
+	_keep(tab)
+	tab.build(store)
+	var read := func() -> Array: return _values(tab.settings_panel().fields["environment.mode"])
+	assert_eq(read.call(), ["Floor", "Stage"])
+	store.set_setting("environment.room.enabled", true)
+	assert_eq(read.call(), ["Practice room", "Stage"])
+	store.set_setting("environment.room.enabled", false)
+	assert_eq(read.call(), ["Floor", "Stage"])
+	_free()
