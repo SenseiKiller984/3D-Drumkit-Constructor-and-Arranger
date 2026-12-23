@@ -171,12 +171,17 @@ static func keep_pieces_inside(doc: Dictionary) -> void:
 
 ## Keeps every trap's `fit_height` at the ceiling's height above its base.
 static func sync_trap_heights(doc: Dictionary) -> void:
-	var trap := PartRegistry.get_type("bass_trap")
-	if trap == null:
+	if PartRegistry.get_type("bass_trap") == null:
 		return
-	var fit := trap.param("fit_height")
 	var env: Dictionary = doc["environment"]
 	for it in doc["items"]:
-		if it["type"] == trap.id and it["placement"]["kind"] == "corner":
-			var h := float(env["room"]["height"]) - RoomPieces.base_height(env, it["placement"]["corner"])
-			it["params"]["fit_height"] = clampf(h, fit.min_value, fit.max_value)
+		if it["type"] == "bass_trap" and it["placement"]["kind"] == "corner":
+			it["params"]["fit_height"] = trap_fit_height(env, it["placement"]["corner"])
+
+
+## The `fit_height` a trap in `corner` takes: the ceiling's height above
+## what it stands on, within the param's limits.
+static func trap_fit_height(env: Dictionary, corner: String) -> float:
+	var fit := PartRegistry.get_type("bass_trap").param("fit_height")
+	var h := float(env["room"]["height"]) - RoomPieces.base_height(env, corner)
+	return clampf(h, fit.min_value, fit.max_value)

@@ -153,7 +153,7 @@ static func compute(doc: Dictionary, world: Dictionary) -> Dictionary:
 			var back: Dictionary = levels[-1]
 			verdict = {
 				"title": stage_verdict(back["db"], back["distance"], RoomAcoustics.critical_distance(rc), ringing["mid"]),
-				"lines": ["Back row: %d dB at %s, playing %s." % [back["db"], Units.format_length(back["distance"], units), playing.to_lower()]],
+				"lines": ["Back row: %d dB at %s, playing %s." % [back["db"], Units.format_distance(back["distance"], units), playing.to_lower()]],
 			}
 		else:
 			var loudest: int = levels[0]["db"]
@@ -185,7 +185,7 @@ static func compute(doc: Dictionary, world: Dictionary) -> Dictionary:
 			if not tip.is_empty():
 				tips.append(tip)
 	if boomy or marked_in_cluster:
-		tips.append_array(_trap_tips(doc, booms))
+		tips.append_array(_trap_tips(ctx, booms))
 	if damped:
 		tips.append({"kind": "damped", "text": DAMPED, "spot": {}, "add": {}})
 
@@ -339,23 +339,34 @@ static func _piece(env: Dictionary, spot: Dictionary) -> Dictionary:
 	return {"item": it, "xform": xf, "box": xf * local}
 
 
-## Whether the panel `piece` would go into a piece of the kit or the room
-## (Overlap, given only the pieces whose bounding spheres reach its box), or
-## RoomFit would stop it.
+## A trap as a tip adds it (the catalog's, its height kept to the ceiling)
+## in `corner`, as a piece: {"item", "xform", "box" (its world box)}.
+static func _trap_piece(env: Dictionary, corner: String) -> Dictionary:
+	var params := PartRegistry.get_type("bass_trap").defaults()
+	params["fit_height"] = RoomRules.trap_fit_height(env, corner)
+	var it := {"id": SPOT_ID, "type": "bass_trap", "params": params, "placement": KitDoc.corner_placement(corner)}
+	var xf := RoomPieces.xform(env, it)
+	return {"item": it, "xform": xf, "box": xf * AABB(Vector3.ZERO, Vector3(BassTrap.LEG, BassTrap.height_m(params), BassTrap.LEG))}
+
+
+## Whether the room piece `piece` (a panel or a trap) would go into a piece
+## of the kit or the room (Overlap, given only the pieces whose bounding
+## spheres reach its box), or RoomFit would stop it.
 static func _blocked(ctx: Dictionary, piece: Dictionary) -> bool:
 	var env: Dictionary = ctx["env"]
 	var it: Dictionary = piece["item"]
 	var box: AABB = piece["box"]
 	var items := [it]
 	var world := {"xforms": {SPOT_ID: piece["xform"]}}
-	for near in _near(ctx, it["placement"]["surface"]):
+	var p: Dictionary = it["placement"]
+	for near in (_near(ctx, p["surface"]) if p["kind"] == "surface" else _spheres(ctx)):
 		if (near["center"] as Vector3).clamp(box.position, box.end).distance_to(near["center"]) <= float(near["radius"]):
 			items.append(near["item"])
 			world["xforms"][near["item"]["id"]] = near["xform"]
 	if items.size() > 1 and not Overlap.pairs({"environment": env, "items": items}, world, {SPOT_ID: true}).is_empty():
 		return true
 	# RoomFit stops a room piece going out of the room or into the stage or
-	# the riser; a panel inside the room and above both can do neither.
+	# the riser; a piece inside the room and above both can do neither.
 	# This shortcut must change if RoomFit gains obstacles.
 	if (ctx["room_box"] as AABB).encloses(box) and box.position.y >= float(ctx["top"]):
 		return false
@@ -368,6 +379,19 @@ static func _near(ctx: Dictionary, surface: String) -> Array:
 	var near: Dictionary = ctx["near"]
 	if near.has(surface):
 		return near[surface]
+	var frame := RoomGeometry.surface_frame(ctx["env"], surface)
+	var depth := AcousticPanel.CEILING_GAP + AcousticPanel.thickness_m({"thickness": PANEL_THICKNESS})
+	var out := []
+	for sphere in _spheres(ctx):
+		if ((sphere["center"] as Vector3) - frame.origin).dot(frame.basis.z) - float(sphere["radius"]) <= depth:
+			out.append(sphere)
+	near[surface] = out
+	return out
+
+
+## Every piece with its world bounding sphere: {"item", "xform", "center",
+## "radius"}, worked out once per context.
+static func _spheres(ctx: Dictionary) -> Array:
 	if not ctx.has("spheres"):
 		var spheres := []
 		var xforms: Dictionary = ctx["world"]["xforms"]
@@ -380,14 +404,7 @@ static func _near(ctx: Dictionary, surface: String) -> Array:
 				var xf: Transform3D = xforms[it["id"]]
 				spheres.append({"item": it, "xform": xf, "center": xf * (sphere["center"] as Vector3), "radius": sphere["radius"]})
 		ctx["spheres"] = spheres
-	var frame := RoomGeometry.surface_frame(ctx["env"], surface)
-	var depth := AcousticPanel.CEILING_GAP + AcousticPanel.thickness_m({"thickness": PANEL_THICKNESS})
-	var out := []
-	for sphere in ctx["spheres"]:
-		if ((sphere["center"] as Vector3) - frame.origin).dot(frame.basis.z) - float(sphere["radius"]) <= depth:
-			out.append(sphere)
-	near[surface] = out
-	return out
+	return ctx["spheres"]
 
 
 ## ModelShapes.bounds_of for the item, kept by its id while its type and
@@ -573,11 +590,11 @@ static func _panel_text(env: Dictionary, spot: Dictionary, units: String, stage:
 		var from_back := extent.y - float(spot["v"])
 		var back := from_back <= float(spot["v"])
 		return "Ceiling panel %s from the %s wall: stops the first bounce to %s" % [
-			Units.format_length(from_back if back else float(spot["v"]), units), "back" if back else "front", to]
+			Units.format_distance(from_back if back else float(spot["v"]), units), "back" if back else "front", to]
 	var u := float(spot["u"])
 	var first := u <= extent.x - u
 	return "Panel on the %s wall, %s from the %s corner: stops the first bounce to %s" % [
-		surface, Units.format_length(u if first else extent.x - u, units), WALL_ENDS[surface][0 if first else 1], to]
+		surface, Units.format_distance(u if first else extent.x - u, units), WALL_ENDS[surface][0 if first else 1], to]
 
 
 ## A panel at the drummer's ear height that stops `echo`: on the first wall
@@ -606,9 +623,10 @@ static func _echo_tip(ctx: Dictionary, echo: Dictionary, drummer: Vector3, taken
 	return {"kind": "echo", "text": text, "spot": spot, "add": _panel_spec(spot)}
 
 
-## A trap for each corner with no room piece in it, back corners first,
-## naming the lowest marked booms.
-static func _trap_tips(doc: Dictionary, booms: Array) -> Array:
+## A trap for each corner with no room piece in it where a trap fits, back
+## corners first, naming the lowest marked booms.
+static func _trap_tips(ctx: Dictionary, booms: Array) -> Array:
+	var doc: Dictionary = ctx["doc"]
 	var named := PackedStringArray()
 	for b in booms:
 		if b["marked"] and named.size() < TRAP_BOOMS and not named.has(str(b["freq"])):
@@ -620,7 +638,7 @@ static func _trap_tips(doc: Dictionary, booms: Array) -> Array:
 			taken[it["placement"]["corner"]] = true
 	var out := []
 	for corner in RoomGeometry.CORNERS:
-		if not taken.has(corner):
+		if not taken.has(corner) and not _blocked(ctx, _trap_piece(ctx["env"], corner)):
 			out.append({"kind": "trap", "text": "Bass trap in the %s corner: tames %s" % [corner.replace("_", " "), tames],
 				"spot": {"corner": corner}, "add": {"type": "bass_trap", "params": {}, "placement": KitDoc.corner_placement(corner)}})
 	return out

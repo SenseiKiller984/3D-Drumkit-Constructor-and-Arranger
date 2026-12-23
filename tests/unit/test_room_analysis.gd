@@ -195,6 +195,27 @@ func test_ringing_that_reads_in_range_is_not_too_long() -> void:
 	assert_eq(_tips(r, "damped"), [])
 
 
+## The tips and the back row give distances only as precisely as an
+## estimate is: 0.1 m, or whole inches in feet and inches.
+func test_distances_are_as_precise_as_estimates() -> void:
+	var want := {"cm": RegEx.create_from_string("^\\d+(\\.\\d)? m$"), "in": RegEx.create_from_string("^(\\d+ ft )?\\d+ in$")}
+	var distance := RegEx.create_from_string("(?:wall, |Ceiling panel |dB at )(.+?)(?: from the |, playing)")
+	for units in want:
+		for mode in ["floor", "stage"]:
+			var s := _store("Rock 5-piece", mode)
+			s.set_setting("units", units)
+			var r := _result(s)
+			var lines := PackedStringArray()
+			for tip in _tips(r, "panel"):
+				lines.append(tip["text"])
+			if mode == "stage":
+				lines.append_array(r["verdict"]["lines"])
+			assert_true(lines.size() >= 2, "%s %s: %s" % [units, mode, lines])
+			for line in lines:
+				var m := distance.search(line)
+				assert_true(m != null and want[units].search(m.get_string(1)) != null, "%s: '%s'" % [units, line])
+
+
 func test_empty_kit_shows_ringing_and_booms_only() -> void:
 	var s := KitStore.new()
 	s.set_setting("environment.room.enabled", true)
@@ -281,6 +302,18 @@ func test_boomy_room_gets_trap_tips_back_corners_first() -> void:
 	assert_true(traps.size() >= 2, "trap tips")
 	assert_eq(traps[0]["add"]["placement"]["corner"], "back_left")
 	assert_eq(traps[1]["add"]["placement"]["corner"], "back_right")
+
+
+## A trap tip is offered only for a corner a trap fits in: in a 2 x 2 m room
+## the Metal kit fills the front corners.
+func test_trap_tips_only_where_a_trap_fits() -> void:
+	var s := _store("Metal double-kick")
+	s.set_setting("environment.room.length", 2.0)
+	s.set_setting("environment.room.width", 2.0)
+	var traps := _tips(_result(s), "trap")
+	assert_eq(traps.map(func(t: Dictionary) -> String: return t["add"]["placement"]["corner"]), ["back_left", "back_right"])
+	for tip in traps:
+		assert_eq(s.try_add([tip["add"]])["reason"], "", tip["text"])
 
 
 ## Spots that are all taken (each with a panel in the way) don't make the

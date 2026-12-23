@@ -35,6 +35,18 @@ static func format_length(metres: float, display: String) -> String:
 	return "%s in" % trim(inches)
 
 
+## A room distance, as precisely as an estimate is: to 0.1 m in a
+## centimetre kit ("16.5 m"), to the whole inch in an inch kit ("54 ft 1 in",
+## "20 in").
+static func format_distance(metres: float, display: String) -> String:
+	if display == CM:
+		return "%s m" % trim(metres)
+	var inches := roundi(from_m(metres, IN))
+	if absi(inches) >= 24:
+		return "%s%d ft %d in" % ["-" if inches < 0 else "", floori(absi(inches) / 12.0), absi(inches) % 12]
+	return "%d in" % inches
+
+
 ## A parameter value for display in the chosen units ("14 in", "35.6 cm", "20°", "4").
 static func format_param(value: float, unit: String, display: String) -> String:
 	match unit:
