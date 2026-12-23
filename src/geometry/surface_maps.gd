@@ -5,8 +5,13 @@ class_name SurfaceMaps
 ## Patterns that only change one way (lathe grooves, brushing, threads) are
 ## narrow images that repeat along the other way.
 
-const NAMES := ["lathe_normal", "hammer_normal", "brushed_normal", "orange_peel_normal", "coating_normal", "felt_normal", "carpet_normal", "wood_albedo", "wood_normal", "pearl_albedo", "flake_metal", "patina_roughness", "grip_normal", "weave_normal", "thread_normal", "plank_normal", "cloth_normal"]
+const NAMES := ["lathe_normal", "hammer_normal", "brushed_normal", "orange_peel_normal", "coating_normal", "felt_normal", "carpet_normal", "wood_albedo", "wood_normal", "pearl_albedo", "flake_metal", "patina_roughness", "grip_normal", "weave_normal", "thread_normal", "plank_normal", "cloth_normal", "brick_albedo", "brick_normal", "tiles_albedo", "tiles_normal"]
 const MAX_SIZE := 512
+## Metres (across, up) one brick map covers: four 225 × 75 mm bricks with
+## their mortar across, eight courses up, in running bond.
+const BRICK_REPEAT := Vector2(0.9, 0.6)
+## Metres one tile map covers each way: two 30 cm tiles.
+const TILES_REPEAT := 0.6
 
 static var _maps: Dictionary = {}
 
@@ -100,6 +105,30 @@ static func _make(map_name: String) -> Image:
 		"cloth_normal":
 			return _to_normal(_pattern(64, 64, func(x: int, y: int) -> float:
 				return 0.5 + 0.25 * sin(x * PI * 0.5) + 0.25 * sin(y * PI * 0.5)), 1.0)
+		"brick_albedo":
+			# Each brick its own tone of the brick colour, in pale mortar, with
+			# a faint speckle across both.
+			var rng := RandomNumberGenerator.new()
+			rng.seed = 41
+			var tones := []
+			for i in 32:
+				var k := rng.randf_range(0.8, 1.12)
+				tones.append(Color(0.55 * k * rng.randf_range(0.95, 1.05), 0.3 * k, 0.22 * k * rng.randf_range(0.9, 1.1)))
+			return _speckle(_faces(_bricks(), Color(0.62, 0.6, 0.56), tones), _noise(FastNoiseLite.TYPE_SIMPLEX, 256, 256, 0.12, 3, 43), 0.25)
+		"brick_normal":
+			# Brick faces stand out of the mortar, a little rough.
+			return _to_normal(_mix(_faces(_bricks(), Color.BLACK, [Color.WHITE], Image.FORMAT_L8), _noise(FastNoiseLite.TYPE_SIMPLEX, 256, 256, 0.12, 3, 43), 0.15), 2.0)
+		"tiles_albedo":
+			var rng := RandomNumberGenerator.new()
+			rng.seed = 47
+			var tones := []
+			for i in 4:
+				var k := rng.randf_range(0.97, 1.03)
+				tones.append(Color(0.8 * k, 0.8 * k, 0.78 * k))
+			return _speckle(_faces(_tiles(), Color(0.55, 0.55, 0.53), tones), _noise(FastNoiseLite.TYPE_SIMPLEX, 256, 256, 0.05, 2, 53), 0.06)
+		"tiles_normal":
+			# Glazed tiles flat, the grout lines sunk between them.
+			return _to_normal(_faces(_tiles(), Color.BLACK, [Color.WHITE], Image.FORMAT_L8), 1.5)
 	return null
 
 
@@ -181,6 +210,55 @@ static func _planks() -> Image:
 		img.fill_rect(Rect2i(col * 32, 0, 2, 256), Color(0, 0, 0))
 		img.fill_rect(Rect2i(col * 32, (col * 97) % 256, 32, 2), Color(0, 0, 0))
 	return img
+
+
+## The brick faces of a 256 px brick map (BRICK_REPEAT), each [rect, brick].
+## A brick split by the map's edge has the same number on both sides, so the
+## map repeats seamlessly. Mortar: 3 px between bricks, 4 px between courses.
+static func _bricks() -> Array:
+	var out := []
+	for row in 8:
+		var shift := 32 if row % 2 == 1 else 0
+		for col in 5:
+			var x0 := col * 64 - shift
+			out.append([Rect2i(x0 + 2, row * 32 + 2, 61, 28), row * 4 + col % 4])
+	return out
+
+
+## The tile faces of a 256 px tile map (TILES_REPEAT), each [rect, tile],
+## with 2 px of grout between them.
+static func _tiles() -> Array:
+	var out := []
+	for row in 2:
+		for col in 2:
+			out.append([Rect2i(col * 128 + 1, row * 128 + 1, 126, 126), row * 2 + col])
+	return out
+
+
+## A 256 px map of `faces` ([rect, n]) in colour n of `colours` (taken
+## round), on `ground`: RGB, or heights in L8.
+static func _faces(faces: Array, ground: Color, colours: Array, format := Image.FORMAT_RGB8) -> Image:
+	var img := Image.create(256, 256, false, format)
+	img.fill(ground)
+	for f in faces:
+		img.fill_rect(f[0], colours[f[1] % colours.size()])
+	return img
+
+
+## `img` (RGB8) darkened where `noise` (L8, the same size) is low, by up to
+## `depth`.
+static func _speckle(img: Image, noise: Image, depth: float) -> Image:
+	var d := img.get_data()
+	var n := noise.get_data()
+	var lo := int((1.0 - depth) * 256.0)
+	var span := 256 - lo
+	for i in n.size():
+		var k := lo + ((n[i] * span) >> 8)
+		var j := i * 3
+		d[j] = (d[j] * k) >> 8
+		d[j + 1] = (d[j + 1] * k) >> 8
+		d[j + 2] = (d[j + 2] * k) >> 8
+	return Image.create_from_data(img.get_width(), img.get_height(), false, Image.FORMAT_RGB8, d)
 
 
 ## Values remapped from 0…1 to lo…hi (lo < 0.5 or hi > 0.5), in place.

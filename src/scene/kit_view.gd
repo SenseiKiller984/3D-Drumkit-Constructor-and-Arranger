@@ -23,6 +23,9 @@ var _overlay_cache := {}
 var _pick_keys := {}  # id -> hash of the type and params its pick shapes were made from
 var _pick_pending := {}  # id -> true: High pieces whose pick body has no shapes yet
 var _pick_timer: Timer
+## Room surfaces faded out of the camera's way ({surface: true}, RoomView):
+## the panels on them are hidden and can't be picked.
+var _faded := {}
 
 
 func bind(store: KitStore) -> void:
@@ -108,9 +111,7 @@ func sync() -> void:
 		var n: Node3D = _nodes[id]
 		if xforms.has(id):
 			n.transform = xforms[id]
-			n.visible = true
-		else:
-			n.visible = false
+		_show(it)
 	for id in _nodes.keys():
 		if not seen.has(id):
 			_dispose(_nodes[id])
@@ -123,6 +124,30 @@ func sync() -> void:
 		drummer = DrummerView.new()
 		add_child(drummer)
 	drummer.update_from(doc, _world)
+
+
+## Hides the panels on `surfaces` ({surface: true}): their wall or ceiling
+## has faded out of the camera's way, so they go with it, and a click there
+## reaches what is behind them. The others show again.
+func set_faded_surfaces(surfaces: Dictionary) -> void:
+	if surfaces == _faded:
+		return
+	_faded = surfaces.duplicate()
+	for it in _store.doc["items"]:
+		if it["placement"]["kind"] == "surface" and _nodes.has(it["id"]):
+			_show(it)
+
+
+## Shows a placed item unless it is a panel on a faded surface; a hidden
+## panel leaves the physics world, so rays miss it.
+func _show(it: Dictionary) -> void:
+	var n: Node3D = _nodes[it["id"]]
+	var p: Dictionary = it["placement"]
+	var faded: bool = p["kind"] == "surface" and _faded.has(p["surface"])
+	n.visible = _world["xforms"].has(it["id"]) and not faded
+	var mode := Node.PROCESS_MODE_DISABLED if faded else Node.PROCESS_MODE_INHERIT
+	if n.process_mode != mode:
+		n.process_mode = mode
 
 
 ## Rebuilds every piece (after the detail level changes).

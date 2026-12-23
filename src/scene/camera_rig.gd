@@ -156,6 +156,22 @@ func apply_preset(name_: String, kit_box: AABB, eye: Vector3, instant: bool = fa
 			to["pitch"] = -16.0
 			to["target"] = centre
 			to["distance"] = _fit_distance(box.size.x, box.size.y, box.size.z)
+	_move_to(to, instant)
+
+
+## Turns the camera to a spot: it sits `distance_` along `normal` from
+## `point`, looking at it.
+func look_at_spot(point: Vector3, normal: Vector3, distance_: float, instant: bool = false) -> void:
+	var n := normal.normalized()
+	# The camera sits at target + basis.z × distance (see _apply).
+	var to := {"ortho": false, "fov": 40.0, "ortho_size": ortho_size, "target": point, "distance": distance_,
+		"pitch": rad_to_deg(-asin(clampf(n.y, -1.0, 1.0))), "yaw": rad_to_deg(atan2(n.x, n.z))}
+	_move_to(to, instant)
+
+
+## Goes to state `to` (target, yaw, pitch, distance, fov, ortho, ortho_size):
+## at once, or in a TWEEN_TIME tween the short way round.
+func _move_to(to: Dictionary, instant: bool) -> void:
 	_stop_tween()
 	if instant or not is_inside_tree():
 		_set_state(to)

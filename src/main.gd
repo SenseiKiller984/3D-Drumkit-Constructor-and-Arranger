@@ -1,9 +1,10 @@
 extends Control
 ## App shell. Toolbar on top, catalog left, the 3D view (a SubViewport with
-## its own World3D holding StageView, KitView and CameraRig) in the centre,
-## properties right, status bar below, all driven by one KitStore.
+## its own World3D holding StageView, RoomView, KitView and CameraRig) in the
+## centre, properties right, status bar below, all driven by one KitStore.
 ## Command line (after `--`): --screenshot=<png> --kit=<starter> --view=<preset>
-## --stage --select=<part type> --drummer --reach --parts
+## --stage --walls (the room's walls on; --walls=tips also adds the pieces of
+## the first two tips) --select=<part type> --drummer --reach --parts
 ## --measure=x1,y1,z1,x2,y2,z2 (metres) --smoke
 ## Quality for this run only (never saved): --quality=low (no effects)
 ## --detail=normal|high --effects=all|none|<comma list of AppSettings.EFFECTS>
@@ -28,6 +29,8 @@ var app_settings: AppSettings
 var view_container: SubViewportContainer
 var viewport: SubViewport
 var stage_view: StageView
+## The room's walls, ceiling and floor while the walls are on.
+var room_view: RoomView
 ## High detail reflections around the kit.
 var reflection_rig: ReflectionRig
 var kit_view: KitView
@@ -90,8 +93,7 @@ func _ready() -> void:
 		OS.low_processor_usage_mode = true
 	_build_layout()
 	store = KitStore.new(_initial_doc())
-	if args.has("stage"):
-		store.doc["environment"]["mode"] = "stage"
+	apply_start_args(store, args)
 	if args.has("drummer") or args.has("reach"):
 		store.doc["drummer"]["visible"] = true
 		store.doc["drummer"]["show_reach"] = args.has("reach")
@@ -228,10 +230,15 @@ func _sync_reflections() -> void:
 	reflection_rig.set_live(Detail.high() and stage_view.live_reflections)
 
 
-## Shows the kit's surroundings: floor or stage, and what metal reflects there.
+## Shows the kit's surroundings: floor or stage, the room's walls when they
+## are on, and what metal reflects there.
 func _apply_environment() -> void:
-	stage_view.apply(store.doc["environment"])
-	reflection_rig.set_surroundings(stage_view.mode(), stage_view.spot_positions())
+	var env: Dictionary = store.doc["environment"]
+	stage_view.apply(env)
+	stage_view.set_walls(RoomGeometry.enabled(env), env["mode"])
+	room_view.apply(env)
+	_fade_room(camera_rig.camera().global_position)
+	reflection_rig.set_surroundings(stage_view.mode(), stage_view.spot_positions(), env)
 
 
 var _detail_requests := 0
@@ -277,6 +284,27 @@ func show_activity(text: String) -> void:
 	status_bar.show_activity(text)
 	if TouchMode.on and text != "":
 		show_toast(text)
+
+
+## --stage and --walls set the kit up through its rules (so a stage comes
+## with its hall), before the run starts: the run can't undo them.
+## --walls=tips then adds the pieces of the first two tips that have one, so
+## a picture can show panels.
+static func apply_start_args(kit: KitStore, run_args: Dictionary) -> void:
+	if not (run_args.has("stage") or run_args.has("walls")):
+		return
+	if run_args.has("stage"):
+		kit.set_setting("environment.mode", "stage")
+	if run_args.has("walls"):
+		kit.set_setting("environment.room.enabled", true)
+		if str(run_args["walls"]) == "tips":
+			var specs := []
+			for tip in RoomAnalysis.compute(kit.doc, KitWorld.compute(kit.doc)).get("tips", []):
+				if not tip["add"].is_empty() and specs.size() < 2:
+					specs.append(tip["add"])
+			if not specs.is_empty():
+				kit.add_items(specs, {}, false)
+	kit.load_doc(kit.doc)
 
 
 static func parse_args(user_args: PackedStringArray) -> Dictionary:
@@ -356,6 +384,8 @@ func _build_view(area: Control) -> void:
 	view_container.add_child(viewport)
 	stage_view = StageView.new()
 	viewport.add_child(stage_view)
+	room_view = RoomView.new()
+	viewport.add_child(room_view)
 	reflection_rig = ReflectionRig.new()
 	viewport.add_child(reflection_rig)
 	kit_view = KitView.new()
@@ -485,8 +515,16 @@ func refresh_warnings() -> void:
 func _process(_delta: float) -> void:
 	if dimension_lines != null:
 		dimension_lines.visible = camera_rig.ortho
+	if room_view != null and RoomGeometry.enabled(store.doc["environment"]):
+		_fade_room(camera_rig.camera().global_position)
 	if drag_preview != null and drag_preview.visible and (not get_viewport().gui_is_dragging() or not view_container.get_global_rect().has_point(get_global_mouse_position())):
 		end_drag_preview()
+
+
+## Fades the walls and ceiling out of the camera's way, and the panels on them.
+func _fade_room(camera_pos: Vector3) -> void:
+	room_view.update_fade(camera_pos)
+	kit_view.set_faded_surfaces(room_view.faded_surfaces())
 
 
 func _notification(what: int) -> void:
