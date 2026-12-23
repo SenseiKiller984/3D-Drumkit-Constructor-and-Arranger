@@ -43,20 +43,35 @@ static func measure(doc: Dictionary, world: Dictionary) -> Dictionary:
 	var body := BodyDims.for_kit(doc, world)
 	if body.is_empty():
 		return {}
-	var xforms: Dictionary = world["xforms"]
-	var orphans: PackedStringArray = world["orphans"]
 	var display: String = doc.get("units", "in")
 	var pieces: Array[Dictionary] = []
 	for it in doc["items"]:
-		var id: String = it["id"]
-		if not xforms.has(id) or orphans.has(id) or not Importance.playable(it["type"]):
-			continue
-		pieces.append(_measure_piece(doc, it, xforms[id], body, display))
-	var line_x := _line_x(pieces)
+		var e := _entry_of(doc, world, it, body, display)
+		if not e.is_empty():
+			pieces.append(e)
+	var line_x := side_line(pieces)
 	for e in pieces:
-		e["dx"] = e["local"].x - line_x
-		e["side"] = "middle" if absf(e["dx"]) <= MIDDLE_M else ("left" if e["dx"] < 0.0 else "right")
+		_set_side(e, line_x)
 	return {"body": body, "line_x": line_x, "pieces": pieces}
+
+
+## Piece `id`'s entry as measure() gives it, for `doc` and `world` with the
+## body and side line of `measured`: for a change that moves a few pieces
+## and not the throne. {} when the piece has no place or isn't playable.
+static func measure_piece(doc: Dictionary, world: Dictionary, measured: Dictionary, id: String) -> Dictionary:
+	var e := _entry_of(doc, world, KitDoc.find_item(doc, id), measured["body"], doc.get("units", "in"))
+	if not e.is_empty():
+		_set_side(e, measured["line_x"])
+	return e
+
+
+## How far a piece of `type_id` with its centre at height `y` is above (+) or
+## below (-) where it should sit for `body`; 0 inside its band or for a type
+## no height rule names. The rule is the one an Every bar or Often entry's
+## "height_off" uses.
+static func height_off(type_id: String, y: float, body: Dictionary) -> float:
+	var t := PartRegistry.get_type(type_id)
+	return _height_off(t, y, body) if t != null else 0.0
 
 
 static func effort(measured: Dictionary) -> float:
@@ -219,6 +234,23 @@ static func _locked(doc: Dictionary, id: String) -> bool:
 	return false
 
 
+## Item `it`'s entry without its side, {} when it has no place in `world` or
+## isn't playable.
+static func _entry_of(doc: Dictionary, world: Dictionary, it: Dictionary, body: Dictionary, display: String) -> Dictionary:
+	if it.is_empty():
+		return {}
+	var id: String = it["id"]
+	var xforms: Dictionary = world["xforms"]
+	if not xforms.has(id) or (world["orphans"] as PackedStringArray).has(id) or not Importance.playable(it["type"]):
+		return {}
+	return _measure_piece(doc, it, xforms[id], body, display)
+
+
+static func _set_side(e: Dictionary, line_x: float) -> void:
+	e["dx"] = e["local"].x - line_x
+	e["side"] = "middle" if absf(e["dx"]) <= MIDDLE_M else ("left" if e["dx"] < 0.0 else "right")
+
+
 static func _measure_piece(doc: Dictionary, it: Dictionary, xf: Transform3D, body: Dictionary, display: String) -> Dictionary:
 	var type_id: String = it["type"]
 	var t := PartRegistry.get_type(type_id)
@@ -287,9 +319,10 @@ static func _height_off(t: PartType, y: float, body: Dictionary) -> float:
 	return 0.0
 
 
-## The local x of the side line: the Every bar hand drum (or mesh pad) nearest
-## the throne's centre line, else the centre line itself.
-static func _line_x(pieces: Array[Dictionary]) -> float:
+## The local x of the side line among measured entries `pieces`: the Every
+## bar hand drum (or mesh pad) nearest the throne's centre line, else the
+## centre line itself.
+static func side_line(pieces: Array) -> float:
 	var best := INF
 	for e in pieces:
 		if e["importance"] != "every_bar" or e["limb"] != "hand":

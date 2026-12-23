@@ -606,6 +606,134 @@ func set_setting(path: String, value: Variant) -> void:
 	changed.emit("settings")
 
 
+# --- changes (a tip's fix) -----------------------------------------------
+
+## A copy of `base` with `changes` made in order, unchecked. A change is one of
+## {"id", "params": patch}, sanitized as update_params does; {"id",
+## "placement"}, a floor or mount placement cleaned as set_placement does; or
+## {"setting", "value"}, coerced as set_setting does, then
+## RoomRules.after_setting. A change naming a piece that isn't there or a
+## setting that can't take the value is skipped.
+static func with_changes(base: Dictionary, changes: Array) -> Dictionary:
+	return _changed(base, changes)["work"]
+
+
+## "" when `changes` are clean against `base` (default: the kit), else why
+## not: a piece or setting that isn't there, a locked piece (or one with a
+## locked piece on it), a mount the piece can't go on, a new pair of pieces
+## through each other or a piece newly through a wall (as a hand edit is
+## checked), or a setting that leaves a piece outside the walls that wasn't.
+func check_changes(changes: Array, base: Dictionary = {}) -> String:
+	return _checked(changes, base)["reason"]
+
+
+## Makes `changes` as one undo step if check_changes passes them, and returns
+## ""; else returns the refusal and changes nothing.
+func apply_changes(changes: Array) -> String:
+	var r := _checked(changes, {})
+	if r["reason"] != "":
+		return r["reason"]
+	if r["work"] == doc:
+		return ""
+	_snapshot()
+	doc = r["work"]
+	changed.emit("settings" if r["settings"] else "items")
+	return ""
+
+
+func _checked(changes: Array, base: Dictionary) -> Dictionary:
+	var from: Dictionary = base if not base.is_empty() else doc
+	var r := _changed(from, changes)
+	if r["reason"] != "":
+		return r
+	var work: Dictionary = r["work"]
+	for id in r["moved"]:
+		var ids := KitDoc.descendants_of(from, id)
+		ids.append(id)
+		for d in ids:
+			if KitDoc.find_item(from, d).get("locked", false):
+				r["reason"] = "That piece is locked. Unlock it to move it."
+				return r
+	for id in r["mounts"]:
+		var it := KitDoc.find_item(work, id)
+		var p: Dictionary = it["placement"]
+		r["reason"] = MountRules.can_mount(work, it["type"], id, p["parent"], p["socket"])
+		if r["reason"] != "":
+			return r
+	r["reason"] = _new_overlap(work, r["moved"], {"base": from})
+	if r["reason"] == "" and r["settings"]:
+		r["reason"] = _new_outside(from, work)
+	return r
+
+
+## {"work": the changed copy, "moved": {id: true} of the pieces changed,
+## "mounts": {id: true} of those given a mount, "settings": whether a setting
+## changed, "reason": "" or why a change couldn't be made}.
+static func _changed(base: Dictionary, changes: Array) -> Dictionary:
+	var work: Dictionary = base.duplicate(true)
+	var r := {"work": work, "moved": {}, "mounts": {}, "settings": false, "reason": ""}
+	var refuse := func(reason: String) -> void:
+		if r["reason"] == "":
+			r["reason"] = reason
+	for ch in changes:
+		if ch.has("setting"):
+			var path: String = ch["setting"]
+			var v: Variant = coerce_setting(path, ch.get("value"))
+			if v == null:
+				refuse.call("That setting can't be changed.")
+				continue
+			var keys := path.split(".")
+			var target: Dictionary = work
+			for i in keys.size() - 1:
+				target = target[keys[i]]
+			target[keys[-1]] = v
+			RoomRules.after_setting(work, path)
+			r["settings"] = true
+			continue
+		var id: String = ch.get("id", "")
+		var idx := KitDoc.index_of(work, id)
+		var t := PartRegistry.get_type(work["items"][idx]["type"]) if idx >= 0 else null
+		if t == null:
+			refuse.call("That piece is no longer in the kit.")
+			continue
+		var it: Dictionary = work["items"][idx]
+		if ch.has("params"):
+			var merged: Dictionary = it["params"].duplicate()
+			merged.merge(ch["params"], true)
+			it["params"] = ParamDef.sanitize(t.params, merged, work["free_mode"])
+		if ch.has("placement"):
+			var p: Dictionary = ch["placement"]
+			match p.get("kind", ""):
+				"mount":
+					it["placement"] = KitDoc.mount_placement(p.get("parent", ""), p.get("socket", ""), clampf(p.get("along", 0.5), 0.0, 1.0), p.get("spin", 0.0))
+					r["mounts"][id] = true
+				"floor":
+					if t.is_floor():
+						it["placement"] = KitDoc.floor_placement(p.get("x", 0.0), p.get("z", 0.0), p.get("rot_y", 0.0))
+						r["mounts"].erase(id)
+					else:
+						refuse.call("A %s can't stand on the floor by itself." % t.name.to_lower())
+				_:
+					refuse.call("A %s can't go there." % t.name.to_lower())
+		r["moved"][id] = true
+	return r
+
+
+## "" when `after` has no piece outside the walls that `before` didn't,
+## else a message naming the first.
+static func _new_outside(before: Dictionary, after: Dictionary) -> String:
+	var world := KitWorld.compute(after)
+	var outside := RoomFit.outside_ids(after, world)
+	if outside.is_empty():
+		return ""
+	var was := RoomFit.outside_ids(before, KitWorld.compute(before))
+	for id in outside:
+		if not was.has(id):
+			var it := KitDoc.find_item(after, id)
+			return "%s would go through %s." % [PartRegistry.get_type(it["type"]).parts_label(it["params"], after.get("units", "in")), RoomFit.blocked_by(after, world, id)]
+	return ""
+
+
 # --- helpers -------------------------------------------------------------
 
 ## Removes from `d` the pieces on sockets `parent_id` no longer has (and
@@ -629,7 +757,8 @@ func _drop_children_without_socket(d: Dictionary, parent_id: String) -> int:
 ## of pieces through each other, among `moved` ({id: true}) and anything
 ## mounted on them, that the current kit does not already have; otherwise a
 ## message naming the first new one, moved piece first. `check` ({}) carries
-## what one edit's repeated checks can share.
+## what one edit's repeated checks can share; a "base" in it is the kit to
+## compare with in place of the current one.
 func _new_overlap(after: Dictionary, moved: Dictionary, check: Dictionary) -> String:
 	if not check.has("only"):
 		var only := {}
@@ -650,7 +779,8 @@ func _new_overlap(after: Dictionary, moved: Dictionary, check: Dictionary) -> St
 	if pairs.is_empty():
 		return ""
 	if not check.has("before"):
-		check["before"] = Overlap.pair_keys(doc, KitWorld.compute(doc), only)
+		var base: Dictionary = check.get("base", doc)
+		check["before"] = Overlap.pair_keys(base, KitWorld.compute(base), only)
 	var before: Dictionary = check["before"]
 	var units: String = after.get("units", "in")
 	for pair in pairs:
@@ -667,17 +797,19 @@ func _new_overlap(after: Dictionary, moved: Dictionary, check: Dictionary) -> St
 
 
 ## `_new_overlap` for the walls: the first of `only` that is through a wall
-## (or the stage or riser) in `after` and wasn't in the current kit.
+## (or the stage or riser) in `after` and wasn't in the current kit (or
+## check's "base").
 func _new_through_wall(after: Dictionary, world: Dictionary, only: Dictionary, check: Dictionary) -> String:
 	if not RoomGeometry.enabled(after["environment"]):
 		return ""
+	var base: Dictionary = check.get("base", doc)
 	for id in only:
 		var through := RoomFit.blocked_by(after, world, id)
 		if through == "":
 			continue
 		if not check.has("world"):
-			check["world"] = KitWorld.compute(doc)
-		if RoomFit.blocked_by(doc, check["world"], id) != "":
+			check["world"] = KitWorld.compute(base)
+		if RoomFit.blocked_by(base, check["world"], id) != "":
 			continue
 		var it := KitDoc.find_item(after, id)
 		return "%s would go through %s." % [PartRegistry.get_type(it["type"]).parts_label(it["params"], after.get("units", "in")), through]

@@ -93,6 +93,37 @@ func test_doc_tree_helpers() -> void:
 	assert_eq(KitDoc.first_throne(doc), {})
 
 
+## Changing a cymbal stand's height moves the stand and its cymbal; working
+## out only that stand's subtree gives what working out the whole kit does,
+## and leaves the old world alone.
+func test_compute_subtree_matches_compute() -> void:
+	var doc := StarterKits.build("Rock 5-piece")
+	var old := KitWorld.compute(doc)
+	var stand: Dictionary = doc["items"].filter(func(it: Dictionary) -> bool: return it["type"] == "boom_cymbal_stand")[0]
+	var cymbal: String = KitDoc.children_of(doc, stand["id"])[0]
+	var was: Transform3D = old["xforms"][cymbal]
+	stand["params"]["height"] = float(stand["params"]["height"]) + 20.0
+	var whole := KitWorld.compute(doc)
+	var part := KitWorld.compute_subtree(doc, old, stand["id"])
+	assert_false((whole["xforms"][cymbal] as Transform3D).is_equal_approx(was), "setup: the cymbal moved")
+	assert_eq((part["xforms"] as Dictionary).size(), (whole["xforms"] as Dictionary).size())
+	for id in whole["xforms"]:
+		assert_true(part["xforms"].has(id) and (part["xforms"][id] as Transform3D).is_equal_approx(whole["xforms"][id]), id)
+	assert_eq(part["orphans"], whole["orphans"])
+	assert_true((old["xforms"][cymbal] as Transform3D).is_equal_approx(was), "the old world is left alone")
+
+
+func test_compute_subtree_finds_new_orphans() -> void:
+	var doc := FixtureTypes.chain_doc()
+	var old := KitWorld.compute(doc)
+	KitDoc.find_item(doc, "clamp")["placement"]["socket"] = "nope"
+	var part := KitWorld.compute_subtree(doc, old, "clamp")
+	assert_eq(part["orphans"], PackedStringArray(["clamp"]))
+	assert_eq(part["orphans"], KitWorld.compute(doc)["orphans"])
+	for id in ["clamp", "arm", "disc"]:
+		assert_true((part["xforms"][id] as Transform3D).is_equal_approx(KitWorld.compute(doc)["xforms"][id]), id)
+
+
 func _env(mode: String, riser: bool) -> Dictionary:
 	var env: Dictionary = KitDoc.new_doc()["environment"]
 	env["mode"] = mode
