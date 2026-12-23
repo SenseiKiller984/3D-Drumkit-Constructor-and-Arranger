@@ -47,6 +47,17 @@ static func format_distance(metres: float, display: String) -> String:
 	return "%d in" % inches
 
 
+## A tip's distance: whole centimetres ("18 cm"), or whole inches, as feet
+## and inches from 12 in up ("7 in", "1 ft 2 in").
+static func format_short(metres: float, display: String) -> String:
+	if display == CM:
+		return "%d cm" % roundi(from_m(metres, CM))
+	var inches := roundi(from_m(metres, IN))
+	if absi(inches) >= 12:
+		return "%s%d ft %d in" % ["-" if inches < 0 else "", floori(absi(inches) / 12.0), absi(inches) % 12]
+	return "%d in" % inches
+
+
 ## A parameter value for display in the chosen units ("14 in", "35.6 cm", "20°", "4").
 static func format_param(value: float, unit: String, display: String) -> String:
 	match unit:

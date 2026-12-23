@@ -3,7 +3,8 @@ class_name Arrangement
 ## around the drummer on the first throne. Distances, sides and angles are
 ## taken in the throne's frame (facing -Z, left is -X), so turning or moving
 ## the whole kit changes nothing. Orphans, pieces that aren't playable and a
-## kit with no throne are left out.
+## kit with no throne are left out. tips() says what is worth changing, from
+## those entries.
 
 ## Zones, weights (Importance.WEIGHTS) and limits are the spec's starting
 ## values: my call, tuned against the starter kits.
@@ -23,6 +24,16 @@ const ANGLED := ["snare_drum", "side_snare", "rack_tom", "floor_tom", "mesh_pad"
 ## Capped above the shoulder, like every type in the "cymbals" category.
 const _CAPPED_PADS := ["cymbal_pad", "ride_pad", "hihat_pad"]
 const _SIDE_ORDER := {"left": 0, "middle": 1, "right": 2}
+## Smaller changes than these get no tip.
+const MIN_CHANGE_M := 0.03
+const MIN_CHANGE_DEG := 3.0
+## A swap must lower the effort by at least this much.
+const MIN_SWAP_GAIN := 3.0
+const MAX_TIPS := 8
+const NO_TIPS := "Your kit suits how you play it."
+const NO_THRONE := "Add a throne so the tips know where you sit."
+const STALE_FIX := "That no longer fits; the tips have been updated."
+const LOCKED := "It's locked."
 
 
 ## {} with no throne, else {"body", "line_x", "pieces"}: one entry per playable
@@ -74,6 +85,138 @@ static func pieces_in_order(measured: Dictionary) -> Array[Dictionary]:
 	for e in sorted:
 		out.append({"id": e["id"], "label": e["label"], "importance": e["importance"]})
 	return out
+
+
+## The tips, biggest first, at most MAX_TIPS and at most one per piece: swaps,
+## then too_far, height and angle. Each is {"kind", "ids", "text", "rank",
+## "locked", "fix"}: ids[0] is the piece it is about (a swap's ids are [less
+## played, more played]), rank is the effort it accounts for, and fix starts
+## empty. [] with no throne. Pass `measured` when measure() has already run.
+static func tips(doc: Dictionary, world: Dictionary, measured: Dictionary = {}) -> Array[Dictionary]:
+	if measured.is_empty():
+		measured = measure(doc, world)
+	var out: Array[Dictionary] = []
+	if measured.is_empty():
+		return out
+	var display: String = doc.get("units", "in")
+	var swapped := {}
+	for s in _swaps(measured["pieces"]):
+		var less: Dictionary = s["less"]
+		var more: Dictionary = s["more"]
+		swapped[less["id"]] = true
+		swapped[more["id"]] = true
+		out.append(_tip(doc, "swap", [less["id"], more["id"]],
+			"%s: you %s play it, but it has a better spot than the %s. Swap them." % [less["label"], _how_often(less), more["label"]],
+			s["gain"]))
+	for e in measured["pieces"]:
+		if not swapped.has(e["id"]):
+			var tip := _piece_tip(doc, e, display)
+			if not tip.is_empty():
+				out.append(tip)
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["rank"] > b["rank"])
+	if out.size() > MAX_TIPS:
+		out.resize(MAX_TIPS)
+	return out
+
+
+## Pieces of one group can trade places; "" never swaps.
+static func swap_group(type_id: String) -> String:
+	var t := PartRegistry.get_type(type_id)
+	if t == null:
+		return ""
+	match t.category:
+		"drums":
+			return type_id
+		"cymbals":
+			return "" if type_id == "hihat_cymbals" or type_id == "clash_cymbals" else "cymbal"
+		"percussion":
+			return "percussion"
+	match type_id:
+		"mesh_pad":
+			return "mesh_pad"
+		"cymbal_pad", "ride_pad":
+			return "cymbal_pad"
+	return ""
+
+
+## [{"less", "more", "gain"}]: pairs on the same side where the less played
+## piece is nearer and the more played one is past its zone, biggest gain
+## first, each piece in one pair at most. The gain counts reach only, as if the
+## two traded centres.
+static func _swaps(pieces: Array) -> Array[Dictionary]:
+	var found: Array[Dictionary] = []
+	for more in pieces:
+		var group := swap_group(more["type"])
+		if group == "" or more["side"] == "middle" or more["limb"] == "foot" or more["over"] <= 0.0:
+			continue
+		var w_more: float = Importance.WEIGHTS[more["importance"]]
+		for less in pieces:
+			var w_less: float = Importance.WEIGHTS[less["importance"]]
+			if w_less >= w_more or less["side"] != more["side"] or less["limb"] == "foot" \
+					or less["dist"] >= more["dist"] or swap_group(less["type"]) != group:
+				continue
+			var before: float = w_more * more["over"] + w_less * less["over"]
+			var after: float = w_more * maxf(0.0, less["dist"] - more["zone"]) \
+				+ w_less * maxf(0.0, more["dist"] - less["zone"])
+			var gain := (before - after) * 100.0
+			if gain >= MIN_SWAP_GAIN:
+				found.append({"less": less, "more": more, "gain": gain})
+	found.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["gain"] > b["gain"])
+	var taken := {}
+	var out: Array[Dictionary] = []
+	for s in found:
+		var a: String = s["less"]["id"]
+		var b: String = s["more"]["id"]
+		if not taken.has(a) and not taken.has(b):
+			taken[a] = true
+			taken[b] = true
+			out.append(s)
+	return out
+
+
+## The one tip about a piece on its own, {} when nothing is worth changing.
+static func _piece_tip(doc: Dictionary, e: Dictionary, display: String) -> Dictionary:
+	var weight: float = Importance.WEIGHTS[e["importance"]]
+	var over: float = e["over"]
+	if over >= MIN_CHANGE_M:
+		return _tip(doc, "too_far", [e["id"]], "%s: you play it %s, and it's %s past easy reach."
+			% [e["label"], _how_often(e), Units.format_short(over, display)], weight * over * 100.0)
+	var off: float = e["height_off"]
+	if absf(off) >= MIN_CHANGE_M:
+		# Only stick drums have a floor to their band; the rest are only capped.
+		var text := "%s: %s %s would put it at elbow height." if STICK_DRUMS.has(e["type"]) \
+			else "%s: %s %s would save lifting your arm."
+		return _tip(doc, "height", [e["id"]], text
+			% [e["label"], Units.format_short(absf(off), display), "lower" if off > 0.0 else "higher"],
+			weight * absf(off) * 100.0)
+	var angle: float = e["angle_off"]
+	if angle >= MIN_CHANGE_DEG:
+		return _tip(doc, "angle", [e["id"]], "%s: tilt it %d° toward you so the stick meets it flat."
+			% [e["label"], roundi(angle)], weight * angle * CM_PER_DEG)
+	return {}
+
+
+static func _how_often(e: Dictionary) -> String:
+	return String(Importance.LABELS[e["importance"]]).to_lower()
+
+
+static func _tip(doc: Dictionary, kind: String, ids: Array, text: String, rank: float) -> Dictionary:
+	var locked := false
+	for id in ids:
+		locked = locked or _locked(doc, id)
+	return {"kind": kind, "ids": PackedStringArray(ids), "text": text, "rank": rank, "locked": locked, "fix": []}
+
+
+## Whether item `id`, or anything it is mounted on, is locked.
+static func _locked(doc: Dictionary, id: String) -> bool:
+	var it := KitDoc.find_item(doc, id)
+	while not it.is_empty():
+		if it.get("locked", false):
+			return true
+		if it["placement"]["kind"] != "mount":
+			return false
+		it = KitDoc.find_item(doc, it["placement"]["parent"])
+	return false
 
 
 static func _measure_piece(doc: Dictionary, it: Dictionary, xf: Transform3D, body: Dictionary, display: String) -> Dictionary:
