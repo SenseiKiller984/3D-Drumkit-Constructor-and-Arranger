@@ -491,10 +491,39 @@ func test_every_reach_warning_has_a_tip() -> void:
 			continue
 		with_warnings += 1
 		assert_false(list.is_empty(), "%s: not '%s'" % [doc["name"], Arrangement.NO_TIPS])
-		if list.size() < Arrangement.MAX_TIPS:
-			for id in warned:
-				assert_false(_tip_for(list, id).is_empty(), "%s: %s" % [doc["name"], Arrangement.entry(_m(doc), id).get("label", id)])
+		# Only when more pieces are warned than tips may show does one go
+		# without, and then every tip shown is about a warned piece.
+		var about_warned := list.filter(func(t: Dictionary) -> bool:
+			return Array(t["ids"]).any(func(id: String) -> bool: return warned.has(id)))
+		if about_warned.size() == Arrangement.MAX_TIPS:
+			continue
+		for id in warned:
+			assert_false(_tip_for(list, id).is_empty(), "%s: %s" % [doc["name"], Arrangement.entry(_m(doc), id).get("label", id)])
 	assert_true(with_warnings >= 10, "setup: %d kits with warnings" % with_warnings)
+
+
+## Metal for a 210 cm drummer, every piece played every bar: of more than
+## eight tips, only the double pedal is warned about, and its tip is kept.
+func test_a_warned_piece_keeps_its_tip_past_eight() -> void:
+	var doc := StarterKits.build("Metal double-kick")
+	doc["drummer"]["height_cm"] = 210.0
+	for it in doc["items"]:
+		if Importance.playable(it["type"]):
+			it["importance"] = "every_bar"
+	var warned := _warned(doc)
+	var pedal: String = _first_of_type(doc, "kick_pedal")["id"]
+	assert_eq(warned.keys(), [pedal], "setup")
+	var m := _m(doc)
+	var open := 0
+	for e in m["pieces"]:
+		if not Arrangement._piece_tip(doc, e, doc.get("units", "in")).is_empty():
+			open += 1
+	assert_true(open > Arrangement.MAX_TIPS, "setup: %d pieces with something worth a tip" % open)
+	var list := _tips(doc)
+	assert_eq(list.size(), Arrangement.MAX_TIPS)
+	assert_false(_tip_for(list, pedal).is_empty(), str(list.map(func(t: Dictionary) -> String: return t["text"])))
+	for i in range(1, list.size()):
+		assert_true(float(list[i - 1]["rank"]) >= float(list[i]["rank"]), "still biggest first")
 
 
 ## The starter kits for drummers short and tall, each at its starting values
@@ -503,13 +532,13 @@ func _reach_kits() -> Array:
 	var out := []
 	for name in StarterKits.names():
 		for height_cm in [110.0, 140.0, 175.0, 210.0]:
-			for value in ["", "rarely"]:
+			for value in ["", "rarely", "every_bar"]:
 				var doc := StarterKits.build(name)
 				doc["drummer"]["height_cm"] = height_cm
 				for it in doc["items"]:
 					if value != "" and Importance.playable(it["type"]):
 						it["importance"] = value
-				doc["name"] = "%s, %d cm%s" % [name, height_cm, ", rarely" if value != "" else ""]
+				doc["name"] = "%s, %d cm%s" % [name, height_cm, (", " + value) if value != "" else ""]
 				out.append(doc)
 	for s in [1.005, 1.02, 1.04]:
 		var d := _splash_at(s, "sometimes")
