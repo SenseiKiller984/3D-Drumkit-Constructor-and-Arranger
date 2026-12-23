@@ -296,6 +296,24 @@ func test_bad_saved_rooms_are_repaired() -> void:
 		assert_eq(KitFile.parse(JSON.stringify(raw))["doc"]["environment"]["room"]["saved"], {}, str(bad))
 
 
+## Room pieces dropped for having no valid place get their own note, apart
+## from pieces whose mount was missing.
+func test_room_pieces_without_a_place_have_their_own_note() -> void:
+	var raw := KitDoc.new_doc()
+	raw["environment"]["room"]["enabled"] = true
+	raw["items"] = [
+		{"id": "trap", "type": "bass_trap", "params": {}, "placement": {"kind": "surface", "surface": "left", "u": 1.0, "v": 1.0}},
+		{"id": "panel", "type": "wall_panel", "params": {}, "placement": {"kind": "corner", "corner": "back_left"}},
+		{"id": "floor", "type": "wall_panel", "params": {}, "placement": KitDoc.floor_placement(0, 0)},
+		{"id": "lost", "type": "fx_disc", "params": {}, "placement": KitDoc.mount_placement("ghost", "top")},
+	]
+	var r := KitFile.parse(JSON.stringify(raw))
+	assert_eq(Array(r["notes"]), ["Removed 1 piece whose mount was missing.", "Removed 3 room pieces that had no valid place."])
+	assert_eq(r["doc"]["items"], [])
+	raw["items"] = raw["items"].slice(0, 1)
+	assert_eq(Array(KitFile.parse(JSON.stringify(raw))["notes"]), ["Removed 1 room piece that had no valid place."])
+
+
 func _v2(mode: String) -> Dictionary:
 	return KitFile.parse(JSON.stringify({"format": "drumkit", "version": 2, "environment": {"mode": mode}}))
 

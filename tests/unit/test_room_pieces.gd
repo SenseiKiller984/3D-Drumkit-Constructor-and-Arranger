@@ -192,7 +192,7 @@ func test_file_keeps_room_pieces_and_cleans_bad_ones() -> void:
 	var d := KitDoc.find_item(doc, "d")
 	assert_eq(d.get("placement"), KitDoc.corner_placement("back_left"))
 	assert_near(float(d.get("params", {}).get("fit_height", 0.0)), 2.6, 1e-9, "the trap's height follows the room")
-	assert_has(r["notes"], "Removed 1 piece whose mount was missing.")
+	assert_eq(Array(r["notes"]), ["Removed 1 room piece that had no valid place."], "a room piece says so, not that a mount was missing")
 
 
 ## A starter kit replaces the kit, not the room: main.apply_starter keeps the

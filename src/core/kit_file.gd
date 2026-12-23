@@ -110,10 +110,22 @@ static func parse(text: String) -> Dictionary:
 		var names := ", ".join(unknown.map(func(n): return "'%s'" % n))
 		notes.append("Skipped %d unknown part%s: %s." % [unknown.size(), "" if unknown.size() == 1 else "s", names])
 	var accepted := _accepted_ids(doc, items)
-	var removed := items.size() - accepted.size()
+	# A room piece (by its type or its place) is dropped for having no valid
+	# place; any other piece for the mount it needs not being there.
+	var removed := 0
+	var homeless := 0
+	for it in items:
+		if accepted.has(it["id"]):
+			continue
+		if RoomPieces.is_room_piece(it) or RoomPieces.is_room_type(it["type"]):
+			homeless += 1
+		else:
+			removed += 1
 	doc["items"] = items.filter(func(it): return accepted.has(it["id"]))
 	if removed > 0:
 		notes.append("Removed 1 piece whose mount was missing." if removed == 1 else "Removed %d pieces whose mount was missing." % removed)
+	if homeless > 0:
+		notes.append("Removed 1 room piece that had no valid place." if homeless == 1 else "Removed %d room pieces that had no valid place." % homeless)
 	RoomRules.enforce(doc)
 	RoomRules.place_pieces(doc)
 	RoomRules.keep_pieces_inside(doc)
