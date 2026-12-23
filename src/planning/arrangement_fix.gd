@@ -47,6 +47,7 @@ static func find(store: KitStore, world: Dictionary, measured: Dictionary, tip: 
 			return []
 	var pid: String = ids[0]
 	var cands: Array[Dictionary] = []
+	var checks := 0
 	match tip["kind"]:
 		"too_far":
 			cands = _too_far(ctx, pid)
@@ -61,12 +62,21 @@ static func find(store: KitStore, world: Dictionary, measured: Dictionary, tip: 
 					_add(cands, _step(ctx, pid, h, key, _metric("angle", ctx["body"])))
 		"swap":
 			if ids.size() == 2:
-				cands = _swaps(ctx, pid, ids[1])
+				var swap := _swap(ctx, pid, ids[1])
+				if swap.is_empty():
+					return []
+				# The holders' heights are only tried when the plain swap fails.
+				var plain: Dictionary = swap["plain"]
+				if not plain.is_empty():
+					if store.check_changes(plain["changes"]) == "":
+						return plain["changes"]
+					checks += 1
+				cands = _refits(ctx, swap)
 	for i in cands.size():
 		cands[i]["order"] = i
 	cands.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return a["cost"] < b["cost"] or (a["cost"] == b["cost"] and a["order"] < b["order"]))
-	for i in mini(cands.size(), MAX_CHECKS):
+	for i in mini(cands.size(), MAX_CHECKS - checks):
 		if store.check_changes(cands[i]["changes"]) == "":
 			return cands[i]["changes"]
 	return []
@@ -190,7 +200,7 @@ static func _slide(ctx: Dictionary, pid: String, root: String, metric: Callable)
 	var probe_world := _probe_world(ctx, [pid])
 	var try := func(_way: int, k: int, _prev: int, make: bool) -> Dictionary:
 		var v := dir * (k * SLIDE_STEP_M)
-		# Everything on the root moves by v: move the piece, not the world.
+		# A quick guess: the piece moved by v, as if the floor were flat.
 		var e := Arrangement.measure_piece(probe, _shifted(probe_world, [pid], v), ctx["measured"], pid)
 		if e.is_empty():
 			return {}
@@ -201,8 +211,14 @@ static func _slide(ctx: Dictionary, pid: String, root: String, metric: Callable)
 			var placement := KitDoc.floor_placement(float(p["x"]) + v.x, float(p["z"]) + v.z, p["rot_y"])
 			var changed: Dictionary = r.duplicate()
 			changed["placement"] = placement
-			c = _candidate(ctx, _variant(ctx, {root: changed}), _shifted(ctx["world"], moved, v),
-				[root], [{"id": root, "placement": placement}], pid, e, SLIDE_SETTINGS)
+			# The root stands on whatever is under its new spot (a riser or
+			# the stage can lift or drop it), so the candidate is the kit
+			# worked out for real, and must get there too.
+			var variant := _variant(ctx, {root: changed})
+			var w := KitWorld.compute_subtree(variant, ctx["world"], root)
+			var real := Arrangement.measure_piece(variant, w, ctx["measured"], pid)
+			if not real.is_empty() and float(metric.call(real)) <= 0.0:
+				c = _candidate(ctx, variant, w, [root], [{"id": root, "placement": placement}], pid, real, SLIDE_SETTINGS)
 		return {"m": m, "c": c}
 	return _search(roundi(MAX_SLIDE_M / SLIDE_STEP_M), 1, metric.call(p0), try)
 
@@ -243,16 +259,16 @@ static func _search(n: int, ways: int, start: float, try: Callable) -> Dictionar
 
 ## Pieces `pid` (less played) and `qid` trading places: their mounts
 ## (parent, socket, along and spin), or for floor pieces their x and z, each
-## keeping its own turn. Then the same with one of the two holders' "height"
-## set back to where that piece sat before, for when they differ in size.
-static func _swaps(ctx: Dictionary, pid: String, qid: String) -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
+## keeping its own turn. {} when they can't (one on the floor and one on a
+## mount, or a locked piece); else {"plain": the candidate, {} when the local
+## rules refuse it, and what _refits needs}.
+static func _swap(ctx: Dictionary, pid: String, qid: String) -> Dictionary:
 	var pi: Dictionary = ctx["by_id"][pid]
 	var qi: Dictionary = ctx["by_id"][qid]
 	var pp: Dictionary = pi["placement"]
 	var qp: Dictionary = qi["placement"]
 	if pp["kind"] != qp["kind"] or _any_locked(ctx, _subtree(ctx, pid) + _subtree(ctx, qid)):
-		return out
+		return {}
 	var p_to: Dictionary
 	var q_to: Dictionary
 	match pp["kind"]:
@@ -263,7 +279,7 @@ static func _swaps(ctx: Dictionary, pid: String, qid: String) -> Array[Dictionar
 			p_to = KitDoc.floor_placement(qp["x"], qp["z"], pp["rot_y"])
 			q_to = KitDoc.floor_placement(pp["x"], pp["z"], qp["rot_y"])
 		_:
-			return out
+			return {}
 	var p2: Dictionary = pi.duplicate()
 	p2["placement"] = p_to
 	var q2: Dictionary = qi.duplicate()
@@ -272,10 +288,21 @@ static func _swaps(ctx: Dictionary, pid: String, qid: String) -> Array[Dictionar
 	var changes := [{"id": pid, "placement": p_to}, {"id": qid, "placement": q_to}]
 	var variant := _variant(ctx, swapped)
 	var w := KitWorld.compute_subtree(variant, KitWorld.compute_subtree(variant, ctx["world"], pid), qid)
-	_add(out, _swap_candidate(ctx, variant, w, [pid, qid], changes, pid, qid, 2.0))
+	return {"pid": pid, "qid": qid, "swapped": swapped, "changes": changes, "variant": variant, "w": w,
+		"plain": _swap_candidate(ctx, variant, w, [pid, qid], changes, pid, qid, 2.0)}
+
+
+## For a swap that failed: the same with one of the two pieces' nearest
+## "height" holder set, to its step, so that piece sits where it did before,
+## for when the two differ in size. One candidate per piece at most.
+static func _refits(ctx: Dictionary, swap: Dictionary) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var pid: String = swap["pid"]
+	var qid: String = swap["qid"]
+	var w: Dictionary = swap["w"]
 	for x in [pid, qid]:
-		var h := _nearest_with(ctx, _chain(ctx, x, variant).slice(1), "height")
-		var e := Arrangement.measure_piece(variant, w, ctx["measured"], x)
+		var h := _nearest_with(ctx, _chain(ctx, x, swap["variant"]).slice(1), "height")
+		var e := Arrangement.measure_piece(swap["variant"], w, ctx["measured"], x)
 		if h == "" or e.is_empty() or _any_locked(ctx, _subtree(ctx, h)):
 			continue
 		var hi: Dictionary = ctx["by_id"][h]
@@ -284,17 +311,17 @@ static func _swaps(ctx: Dictionary, pid: String, qid: String) -> Array[Dictionar
 			continue
 		var was := float(hi["params"]["height"])
 		var dy: float = (ctx["entries"][x]["centre"] as Vector3).y - (e["centre"] as Vector3).y
-		var v := clampf(was + dy * 100.0, d.min_value, d.max_value)
+		var v := clampf(snappedf(was + dy * 100.0, d.step), d.min_value, d.max_value)
 		if absf(v - was) < d.step * 0.5:
 			continue
 		var h2: Dictionary = hi.duplicate()
 		h2["params"] = (hi["params"] as Dictionary).duplicate()
 		h2["params"]["height"] = v
-		var refit := swapped.duplicate()
+		var refit: Dictionary = (swap["swapped"] as Dictionary).duplicate()
 		refit[h] = h2
-		var variant2 := _variant(ctx, refit)
-		_add(out, _swap_candidate(ctx, variant2, KitWorld.compute_subtree(variant2, w, h), [pid, qid, h],
-			changes + [{"id": h, "params": {"height": v}}], pid, qid, 3.0))
+		var variant := _variant(ctx, refit)
+		_add(out, _swap_candidate(ctx, variant, KitWorld.compute_subtree(variant, w, h), [pid, qid, h],
+			swap["changes"] + [{"id": h, "params": {"height": v}}], pid, qid, 3.0))
 	return out
 
 

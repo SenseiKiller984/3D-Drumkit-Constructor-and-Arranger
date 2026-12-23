@@ -60,14 +60,15 @@ func _pull_into_zone(doc: Dictionary, stand: Dictionary, id: String) -> void:
 
 ## Rock plus a splash (rarely) on its own stand at (x, z) cm, with the left
 ## crash played every bar and its stand 30 cm further out (Task 3's swap kit).
-func _swap_doc(x_cm: float, z_cm: float) -> Dictionary:
+## The added stand's height and cymbal `kind` can be changed.
+func _swap_doc(x_cm: float, z_cm: float, height_cm: float = 80.0, kind: String = "splash") -> Dictionary:
 	var doc := StarterKits.build("Rock 5-piece")
 	var crash := _first_of_type(doc, "crash_cymbal")
 	crash["importance"] = "every_bar"
 	_push(doc, _root(doc, crash), crash["id"], 0.3)
 	var b := KitBuilder.new()
-	var stand := b.on_floor("boom_cymbal_stand", x_cm, z_cm, 0, {"height": 80.0})
-	var c := Cymbal.from_kind("splash", {})
+	var stand := b.on_floor("boom_cymbal_stand", x_cm, z_cm, 0, {"height": height_cm})
+	var c := Cymbal.from_kind(kind, {})
 	b.on(stand, "top", c[0], c[1])
 	doc["items"].append_array(b.doc("")["items"])
 	return doc
@@ -91,6 +92,60 @@ func _tom_on_kick_pushed_out() -> Dictionary:
 	arm["params"]["height"] = 25.0
 	arm["params"]["reach"] = 25.0
 	return doc
+
+
+## Rock on a riser `width` m wide, the left crash played every bar and its
+## stand pushed out until it stands just off the riser's edge, then raised
+## `lift_cm` to make up some of the drop. A slide back toward the drummer
+## puts it on the riser again, higher by the riser's height.
+func _riser_doc(width: float, lift_cm: float) -> Dictionary:
+	var doc := StarterKits.build("Rock 5-piece")
+	var riser: Dictionary = doc["environment"]["riser"]
+	riser["enabled"] = true
+	riser["width"] = width
+	var crash := _first_of_type(doc, "crash_cymbal")
+	crash["importance"] = "every_bar"
+	var stand := _root(doc, crash)
+	for i in 200:
+		if absf(stand["placement"]["x"]) > width * 0.5 + 0.02:
+			break
+		_push(doc, stand, crash["id"], 0.01)
+	stand["params"]["height"] = float(stand["params"]["height"]) + lift_cm
+	return doc
+
+
+## A throne, the snare (so the side line too) on its stand out at (sx, sz)
+## cm, and a floor tom `gap_cm` right of the line (left when negative).
+## Sliding the snare back moves the line by several cm.
+func _line_doc(sx: float, sz: float, gap_cm: float) -> Dictionary:
+	var b := KitBuilder.new()
+	b.on_floor("throne", 0, 35)
+	var stand := b.on_floor("snare_stand", sx, sz, 0, {"height": 60.0})
+	b.on(stand, "basket", "snare_drum")
+	b.on_floor("floor_tom", 0, -40)
+	var doc := b.doc("line")
+	var tom: Dictionary = doc["items"][-1]
+	for i in 3:
+		var e := Arrangement.entry(_m(doc), tom["id"])
+		tom["placement"]["x"] = float(tom["placement"]["x"]) + gap_cm / 100.0 - float(e["dx"])
+	return doc
+
+
+## Every piece of `before` (a measure) no worse in `after`: no more effort,
+## but for the ids in `exempt`, and no new problem big enough for a tip. The
+## problems found, as text.
+func _worse(before: Dictionary, after: Dictionary, exempt: Array) -> Array:
+	var out := []
+	for b in before["pieces"]:
+		var a := Arrangement.entry(after, b["id"])
+		if not exempt.has(b["id"]) and float(a["effort"]) > float(b["effort"]) + 1e-6:
+			out.append("%s: effort %.2f -> %.2f" % [b["label"], b["effort"], a["effort"]])
+		for part in [["over", Arrangement.MIN_CHANGE_M], ["height_off", Arrangement.MIN_CHANGE_M], ["angle_off", Arrangement.MIN_CHANGE_DEG]]:
+			var was := absf(float(b[part[0]]))
+			var now := absf(float(a[part[0]]))
+			if now > was + 1e-6 and now >= float(part[1]):
+				out.append("%s: %s %.3f -> %.3f" % [b["label"], part[0], was, now])
+	return out
 
 
 ## {"tip", "fix"} for the first tip about piece `id` in the store's kit, {}
@@ -164,6 +219,90 @@ func test_fix_keeps_sides() -> void:
 		assert_true(moved > 0, "setup: %s moves something" % tip["text"])
 
 
+## Kits where the cheapest change would take a piece across the line: the
+## splash's boom swung round, or the snare slid so the line itself moves
+## past the floor tom. No fix may do that. With the floor tom on the far
+## side of the line the snare's slide is fine, and is the fix.
+func test_no_fix_takes_a_piece_across_the_line() -> void:
+	var kits := {"splash at 0, -90": _swap_doc(0, -90), "splash at 20, -75": _swap_doc(20, -75),
+		"splash at -20, -90": _swap_doc(-20, -90), "line past the tom": _line_doc(-70, -20, 15),
+		"line away from the tom": _line_doc(-70, -20, -15)}
+	for name in kits:
+		var store := KitStore.new(kits[name])
+		var world := KitWorld.compute(store.doc)
+		var m := Arrangement.measure(store.doc, world)
+		for tip in Arrangement.tips(store.doc, world, m):
+			var fix := ArrangementFix.find(store, world, m, tip)
+			if fix.is_empty():
+				continue
+			var after := _m(KitStore.with_changes(store.doc, fix))
+			for e in m["pieces"]:
+				assert_eq(Arrangement.entry(after, e["id"])["side"], e["side"], "%s: %s: %s" % [name, tip["text"], e["label"]])
+	var store := KitStore.new(kits["line away from the tom"])
+	var got := _fix_for(store, _first_of_type(store.doc, "snare_drum")["id"])
+	assert_false(got.get("fix", []).is_empty(), "setup: the snare slides back")
+	if not got.get("fix", []).is_empty():
+		var after := _m(KitStore.with_changes(store.doc, got["fix"]))
+		assert_true(absf(float(after["line_x"]) - float(_m(store.doc)["line_x"])) > 0.05, "setup: the line moves")
+
+
+## Kits where the cheapest change would leave a piece worse: Rock's 10" tom
+## played every bar (lowering its holder brings it in but far below the
+## band), Rock's right crash played every bar (the ride swapped out past its
+## own zone), and a crash on a riser (a slide puts it back up on the riser,
+## above its height cap). Unraised, that slide is fine and is the fix.
+func test_fix_leaves_no_piece_worse() -> void:
+	var kits := {}
+	var rock := StarterKits.build("Rock 5-piece")
+	_first_of_type(rock, "rack_tom")["importance"] = "every_bar"
+	kits["10 in tom every bar"] = rock
+	var crashes := StarterKits.build("Rock 5-piece")
+	crashes["items"].filter(func(it: Dictionary) -> bool: return it["type"] == "crash_cymbal")[1]["importance"] = "every_bar"
+	kits["right crash every bar"] = crashes
+	for lift in [0.0, 20.0, 40.0]:
+		kits["riser, raised %d" % lift] = _riser_doc(1.8, lift)
+	var fixes := 0
+	for name in kits:
+		var store := KitStore.new(kits[name])
+		var world := KitWorld.compute(store.doc)
+		var m := Arrangement.measure(store.doc, world)
+		for tip in Arrangement.tips(store.doc, world, m):
+			var fix := ArrangementFix.find(store, world, m, tip)
+			if fix.is_empty():
+				continue
+			fixes += 1
+			var exempt: Array = Array(tip["ids"]) if tip["kind"] == "swap" else []
+			assert_eq(_worse(m, _m(KitStore.with_changes(store.doc, fix)), exempt), [], "%s: %s" % [name, tip["text"]])
+	assert_true(fixes > 0, "setup: some fix is found")
+
+
+## The plan measured a slide by moving the piece sideways, but a floor item
+## stands on what is under it: slid back onto a riser it is the riser's
+## height higher. A slide fix must get there as the kit really is, or not be
+## offered.
+func test_slide_onto_a_riser_is_measured_there() -> void:
+	var fixes := 0
+	for width in [1.6, 1.8, 2.0]:
+		for lift in [0.0, 20.0, 40.0]:
+			var store := KitStore.new(_riser_doc(width, lift))
+			var crash := _first_of_type(store.doc, "crash_cymbal")
+			var got := _fix_for(store, crash["id"])
+			var label := "%.1f m riser, raised %d cm" % [width, lift]
+			assert_eq(got.get("tip", {}).get("kind"), "too_far", "setup: %s" % label)
+			var fix: Array = got.get("fix", [])
+			if fix.is_empty():
+				continue
+			fixes += 1
+			assert_eq(store.apply_changes(fix), "", label)
+			var m := _m(store.doc)
+			var e := Arrangement.entry(m, crash["id"])
+			assert_true(float(e["over"]) < 1e-6, "%s: %.3f past its zone" % [label, e["over"]])
+			assert_true(absf(float(e["height_off"])) < Arrangement.MIN_CHANGE_M, "%s: %.3f off its height" % [label, e["height_off"]])
+			for tip in Arrangement.tips(store.doc, KitWorld.compute(store.doc), m):
+				assert_false((tip["ids"] as PackedStringArray).has(crash["id"]), "%s: %s" % [label, tip["text"]])
+	assert_true(fixes > 0, "setup: unraised, the slide onto the riser is a fix")
+
+
 func test_fix_never_slides_the_kick_or_the_throne() -> void:
 	var store := KitStore.new(_tom_on_kick_pushed_out())
 	var tom := _first_of_type(store.doc, "rack_tom")
@@ -234,6 +373,58 @@ func test_swap_fix_exchanges_places() -> void:
 	assert_eq([now_splash["parent"], now_splash["socket"]], [was_crash["parent"], was_crash["socket"]])
 	assert_eq([now_crash["parent"], now_crash["socket"]], [was_splash["parent"], was_splash["socket"]])
 	assert_true(Arrangement.effort(_m(store.doc)) <= gain_before - Arrangement.MIN_SWAP_GAIN)
+
+
+## A swap that passes as it is gets no extra height change.
+func test_clean_swap_is_just_the_swap() -> void:
+	var store := KitStore.new(_swap_doc(-60, 0))
+	var got := _fix_for(store, _first_of_type(store.doc, "splash_cymbal")["id"])
+	assert_eq(got.get("tip", {}).get("kind"), "swap", "setup")
+	var fix: Array = got.get("fix", [])
+	assert_eq(fix.size(), 2, str(fix))
+	for ch in fix:
+		assert_true(ch.has("placement") and not ch.has("params"), str(ch))
+
+
+## With the splash on a tall stand the plain swap leaves the crash too high,
+## so one holder's height is set too, to a step of that setting.
+func test_swap_refit_is_on_a_step() -> void:
+	var store := KitStore.new(_swap_doc(-50, 0, 140.0))
+	var got := _fix_for(store, _first_of_type(store.doc, "splash_cymbal")["id"])
+	assert_eq(got.get("tip", {}).get("kind"), "swap", "setup")
+	var fix: Array = got.get("fix", [])
+	assert_eq(fix.size(), 3, str(fix))
+	if fix.size() != 3:
+		return
+	var ch: Dictionary = fix[2]
+	var d := PartRegistry.get_type(KitDoc.find_item(store.doc, ch["id"])["type"]).param("height")
+	var v: float = ch["params"]["height"]
+	assert_near(v / d.step, roundf(v / d.step), 1e-6, "height %f" % v)
+	assert_eq(store.apply_changes(fix), "")
+
+
+## A swap tip's gain is reckoned as if the two traded centres; the real swap
+## can gain less. The 18" crash on a 120 cm stand would leave the pair worse
+## off, so it gets no swap fix, while Task 3's swap kit still does.
+func test_swap_fix_gains_enough() -> void:
+	var fixes := 0
+	for doc in [_swap_doc(-55, -5), _swap_doc(-60, -15, 120.0, "crash")]:
+		var store := KitStore.new(doc)
+		var world := KitWorld.compute(store.doc)
+		var m := Arrangement.measure(store.doc, world)
+		for tip in Arrangement.tips(store.doc, world, m):
+			if tip["kind"] != "swap":
+				continue
+			var fix := ArrangementFix.find(store, world, m, tip)
+			if fix.is_empty():
+				continue
+			fixes += 1
+			var after := _m(KitStore.with_changes(store.doc, fix))
+			var gain := 0.0
+			for id in tip["ids"]:
+				gain += float(Arrangement.entry(m, id)["effort"]) - float(Arrangement.entry(after, id)["effort"])
+			assert_true(gain >= Arrangement.MIN_SWAP_GAIN, "%s: gains %.2f" % [tip["text"], gain])
+	assert_true(fixes > 0, "setup: some swap is fixed")
 
 
 func test_height_and_angle_fixes_use_the_holder() -> void:
@@ -348,6 +539,12 @@ func test_no_chasing() -> void:
 	kits["far ride"] = _rock_with_far_ride()
 	kits["tom on the kick"] = _tom_on_kick_pushed_out()
 	kits["swap"] = _swap_doc(-55, -5)
+	# Many tips at once: the ride and both crashes every bar.
+	var many := StarterKits.build("Rock 5-piece")
+	for it in many["items"]:
+		if it["type"] in ["ride_cymbal", "crash_cymbal"]:
+			it["importance"] = "every_bar"
+	kits["many tips"] = many
 	for name in kits:
 		var store := KitStore.new(kits[name])
 		var seen := {KitFile.serialize(store.doc): true}
