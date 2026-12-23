@@ -39,6 +39,18 @@ func _index_in(list: Array, id: String) -> int:
 	return -1
 
 
+## Turns the snare's stand so that its head leans 30° straight away from the
+## drummer.
+func _tilt_snare_away(doc: Dictionary) -> void:
+	var m := _m(doc)
+	var snare := _entry_of(m, "snare_drum")
+	var mid: Vector3 = (m["body"]["shoulder_l"] + m["body"]["shoulder_r"]) * 0.5
+	var stand := _stand_of(doc, "snare_drum")
+	stand["placement"]["rot_y"] = 0.0
+	stand["params"]["tilt"] = 30.0
+	stand["params"]["tilt_direction"] = rad_to_deg(atan2(snare["centre"].x - mid.x, snare["centre"].z - mid.z))
+
+
 func test_zones_follow_importance() -> void:
 	var doc := StarterKits.build("Rock 5-piece")
 	var m := _m(doc)
@@ -135,15 +147,8 @@ func test_angle_away_sign() -> void:
 	var tom := _entry_of(_m(doc), "rack_tom")
 	assert_true(tom["angle_away"] < 0.0, "tilts toward: %.1f" % tom["angle_away"])
 	assert_eq(tom["angle_off"], 0.0)
-	# Tilt the snare straight away from the drummer.
-	var m := _m(doc)
-	var snare := _entry_of(m, "snare_drum")
-	var mid: Vector3 = (m["body"]["shoulder_l"] + m["body"]["shoulder_r"]) * 0.5
-	var stand := _stand_of(doc, "snare_drum")
-	stand["placement"]["rot_y"] = 0.0
-	stand["params"]["tilt"] = 30.0
-	stand["params"]["tilt_direction"] = rad_to_deg(atan2(snare["centre"].x - mid.x, snare["centre"].z - mid.z))
-	snare = _entry_of(_m(doc), "snare_drum")
+	_tilt_snare_away(doc)
+	var snare = _entry_of(_m(doc), "snare_drum")
 	assert_near(snare["angle_away"], 30.0, 0.5)
 	assert_near(snare["angle_off"], snare["angle_away"] - 25.0, 1e-6)
 	assert_near(snare["effort"], 4.0 * (snare["over"] * 100.0 + absf(snare["height_off"]) * 100.0 + snare["angle_off"] * 0.5), 1e-4)
@@ -201,7 +206,9 @@ func test_turning_the_whole_kit_changes_nothing() -> void:
 	var doc := StarterKits.build("Rock 5-piece")
 	_stand_of(doc, "snare_drum")["params"]["height"] = 45.0
 	_stand_of(doc, "ride_cymbal")["placement"]["x"] += 0.3
+	_tilt_snare_away(doc)
 	var before := _m(doc)
+	assert_true(_entry_of(before, "snare_drum")["angle_off"] > 0.0, "setup: an angle to compare")
 	var throne: Dictionary = _first_of_type(doc, "throne")["placement"]
 	var pivot := Vector3(throne["x"], 0.0, throne["z"])
 	var turn := Basis(Vector3.UP, PI * 0.5)
@@ -217,7 +224,7 @@ func test_turning_the_whole_kit_changes_nothing() -> void:
 	assert_eq(after["pieces"].size(), before["pieces"].size())
 	for e in before["pieces"]:
 		var now := Arrangement.entry(after, e["id"])
-		for key in ["over", "height_off", "angle_off"]:
+		for key in ["dist", "over", "height_off", "angle_away", "angle_off"]:
 			assert_near(now[key], e[key], 1e-4, "%s %s" % [e["label"], key])
 		assert_eq(now["side"], e["side"], e["label"])
 
