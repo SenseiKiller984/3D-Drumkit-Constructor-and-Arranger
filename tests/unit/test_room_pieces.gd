@@ -323,7 +323,7 @@ func test_set_placement_swaps_panel_type_and_refuses_wrong_kinds() -> void:
 	assert_eq(s.set_placement(throne, KitDoc.corner_placement("front_left")), "A throne can't go there.")
 
 
-func test_properties_show_params_but_no_position() -> void:
+func test_properties_show_params_but_no_floor_or_mount_fields() -> void:
 	var s := _walled()
 	var t := s.add_item("bass_trap", KitDoc.corner_placement("back_left"))
 	var panel := PropertiesPanel.new()
@@ -335,11 +335,11 @@ func test_properties_show_params_but_no_position() -> void:
 	for k in ["x", "z", "rot_y", "along", "spin"]:
 		assert_false(panel.fields.has(k), k)
 	var labels := panel.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text)
-	assert_false(labels.has("POSITION") or labels.has("MOUNT"), str(labels))
+	assert_false(labels.has("MOUNT"), str(labels))
 	panel.free()
 
 
-func test_room_pieces_are_not_dragged_yet() -> void:
+func test_room_pieces_drag_without_socket_markers() -> void:
 	var s := _walled()
 	var p := s.add_item("wall_panel", KitDoc.surface_placement("left", 1.0, 1.5))
 	var inter := Interaction.new()
@@ -347,8 +347,9 @@ func test_room_pieces_are_not_dragged_yet() -> void:
 	inter.markers = SocketMarkers.new()
 	inter._press_item = p
 	inter._start_item_drag()
-	assert_eq(inter._mode, Interaction.Mode.HOLD)
+	assert_eq(inter._mode, Interaction.Mode.ROOM)
 	assert_eq(inter.markers.count(), 0, "no socket markers")
+	assert_true(inter.cancel_drag())
 	inter.markers.free()
 	inter.free()
 

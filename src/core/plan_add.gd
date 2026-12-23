@@ -39,6 +39,10 @@ const HOOP_ALONG := [0.45, 0.25, 0.65]
 const HOOP_SOCKETS := ["hoop_left", "hoop_right"]
 ## How far (cm) a tom arm on a hoop clamp rises per try to clear the drum.
 const HOOP_LIFT_STEP := 5.0
+## Metres up a catalog click hangs a wall panel's middle on the front wall
+## when no tip suggests a spot.
+const FRONT_PANEL_V := 1.5
+const EVERY_CORNER := "Every corner already has a bass trap."
 const ROUTE_LABELS := {
 	"shell": "On the bass drum's shell mount",
 	"hoop": "On a clamp on the bass drum hoop",
@@ -67,10 +71,17 @@ static func _needs_kick_route(t: PartType, sel: Dictionary) -> bool:
 
 ## Returns {"specs": [new item spec, ...], "updates": {id: param patch}} or
 ## {"error": reason}. `route` picks one of routes(); "" takes the first.
-static func plan(doc: Dictionary, type_id: String, selected_id: String, at: Vector2, clamp_type: String = "multi_clamp", route: String = "") -> Dictionary:
+## A room piece ignores the selection and goes where room_placement() says,
+## from `room_hit` (RoomGeometry.ray_hit) or, without one, a catalog click.
+static func plan(doc: Dictionary, type_id: String, selected_id: String, at: Vector2, clamp_type: String = "multi_clamp", route: String = "", room_hit: Dictionary = {}) -> Dictionary:
 	var t := PartRegistry.get_type(type_id)
 	if t == null:
 		return {"error": "Unknown part."}
+	if RoomPieces.is_room_type(type_id):
+		var r := room_placement(doc, type_id, room_hit)
+		if r.has("error"):
+			return r
+		return {"specs": [{"ref": "r0", "type": r["type"], "params": r.get("params", {}), "placement": r["placement"]}], "updates": {}}
 	if t.is_floor():
 		return {"specs": [_floor_spec("r0", type_id, at)]}
 	var sel := KitDoc.find_item(doc, selected_id) if selected_id != "" else {}
@@ -105,6 +116,45 @@ static func plan(doc: Dictionary, type_id: String, selected_id: String, at: Vect
 					holder_spec["params"] = t.holder_params.duplicate()
 					return {"specs": [holder_spec, {"ref": "r1", "type": type_id, "params": {}, "placement": _mount_ref("r0", s.id)}]}
 	return {"error": "Select a stand or mount for the %s first." % t.name.to_lower()}
+
+
+## Where a new room piece goes: {"type", "placement"} (and "params" when a
+## tip says which panel) or {"error"}.
+## - On a ray hit: a panel on the hit surface, centred at the hit but inside
+##   the surface (RoomRules.clamp_panel), its type following the surface; a
+##   trap in the corner nearest the hit.
+## - Without one (a catalog click): the first suggested spot of its kind
+##   (RoomAnalysis tips), else a wall panel centred on the front wall with
+##   its middle FRONT_PANEL_V up, a ceiling panel at the ceiling's centre and
+##   a trap in the first free corner, back corners first.
+static func room_placement(doc: Dictionary, type_id: String, room_hit: Dictionary) -> Dictionary:
+	var env: Dictionary = doc["environment"]
+	if not RoomGeometry.enabled(env):
+		return {"error": RoomPieces.WALLS_OFF}
+	var t := PartRegistry.get_type(type_id)
+	if t == null:
+		return {"error": "Unknown part."}
+	if t.mounts_on.has("corner"):
+		if RoomPieces.free_corner(doc) == "":
+			return {"error": EVERY_CORNER}
+		var corner := RoomGeometry.nearest_corner(env, room_hit["point"]) if not room_hit.is_empty() else RoomPieces.free_corner(doc)
+		return {"type": type_id, "placement": KitDoc.corner_placement(corner)}
+	var size := AcousticPanel.panel_size(t.defaults())
+	if not room_hit.is_empty():
+		var surface: String = room_hit["surface"]
+		if not RoomGeometry.WALLS.has(surface) and surface != "ceiling":
+			return {"error": "A %s can't go there." % t.name.to_lower()}
+		var uv := RoomRules.clamp_panel(env, surface, size, Vector2(room_hit["u"], room_hit["v"]))
+		return {"type": RoomPieces.type_for_surface(type_id, surface), "placement": KitDoc.surface_placement(surface, uv.x, uv.y)}
+	for tip in RoomAnalysis.compute(doc, KitWorld.compute(doc))["tips"]:
+		var add: Dictionary = tip["add"]
+		if add.get("type", "") == type_id:
+			return {"type": type_id, "params": add.get("params", {}).duplicate(), "placement": add["placement"].duplicate()}
+	var surface := "ceiling" if type_id == "ceiling_panel" else "front"
+	var extent := RoomGeometry.surface_size(env, surface)
+	var want := extent * 0.5 if surface == "ceiling" else Vector2(extent.x * 0.5, FRONT_PANEL_V)
+	var uv := RoomRules.clamp_panel(env, surface, size, want)
+	return {"type": type_id, "placement": KitDoc.surface_placement(surface, uv.x, uv.y)}
 
 
 ## The spin (degrees) that turns a piece mounted on a socket with world pose

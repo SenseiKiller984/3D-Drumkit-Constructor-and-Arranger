@@ -231,6 +231,9 @@ func update_params(id: String, patch: Dictionary) -> void:
 		return
 	var check := {}
 	var work := _with_params(idx, id, clean)
+	if it["placement"]["kind"] == "surface":
+		# A panel grown at an edge slides inside its surface, in the same step.
+		RoomRules.keep_panel_inside(work["environment"], work["items"][idx])
 	var reason := _new_overlap(work, {id: true}, check)
 	if reason != "":
 		var key: String = patch.keys()[0] if patch.size() == 1 else ""

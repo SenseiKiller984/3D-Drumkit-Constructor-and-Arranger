@@ -120,6 +120,7 @@ func _ready() -> void:
 	add_child(interaction)
 	interaction.setup(store, kit_view, camera_rig, view_container, viewport, view_container.get_parent())
 	interaction.measure = measure_tool
+	interaction.faded_surfaces = room_view.faded_surfaces
 	toolbar.bind(store)
 	properties.bind(store)
 	room_panel.build(store)
@@ -679,7 +680,7 @@ func add_part(type_id: String, at: Vector2, route: String = "") -> void:
 		if choices.size() > 1:
 			_ask_route(type_id, at, choices)
 			return
-	var plan := PlanAdd.plan(store.doc, type_id, sel, at, "multi_clamp", route)
+	var plan := PlanAdd.plan(store.doc, type_id, sel, at, "multi_clamp", route, {})
 	if plan.has("error"):
 		show_toast(plan["error"])
 		return
@@ -845,31 +846,36 @@ func preview_drop(type_id: String, at: Vector2) -> Dictionary:
 	var spot := drop_spot(at)
 	var target: String = spot["target"]
 	var p: Vector2 = spot["point"]
-	var key := "%s|%s|%.4f|%.4f" % [type_id, target, p.x, p.y]
+	var room: Dictionary = spot["room"]
+	var key := "%s|%s|%.4f|%.4f|%s|%.4f|%.4f" % [type_id, target, p.x, p.y, room.get("surface", ""), room.get("u", 0.0), room.get("v", 0.0)]
 	if key != _drag_key:
 		_drag_key = key
-		_drag_result = DropPlan.compute(store, type_id, target, p)
+		_drag_result = DropPlan.compute(store, type_id, target, p, "", room)
 		drag_preview.show_result(_drag_result)
 		var on: String = _drag_result.get("target", "")
 		kit_view.set_highlight(PackedStringArray([on]) if on != "" else PackedStringArray(), "hover")
 	return _drag_result
 
 
-## The piece under view point `at` ("" for none) and the floor point (x, z)
-## a part dropped there stands at. Over a piece that fills the area around
-## the pointer (a drum, a cymbal) that is straight below where the pointer
-## meets it, not out on the floor far behind it. Through a thin tube or leg,
-## or over nothing, it is where the pointer meets the floor, deck or riser.
+## The piece under view point `at` ("" for none), the floor point (x, z)
+## a part dropped there stands at, and ("room") where the pointer meets the
+## room, looking through faded surfaces (Interaction.room_hit_at; {} with the
+## walls off), which a room piece goes on. Over a piece that fills the area
+## around the pointer (a drum, a cymbal) the floor point is straight below
+## where the pointer meets it, not out on the floor far behind it. Through a
+## thin tube or leg, or over nothing, it is where the pointer meets the
+## floor, deck or riser.
 func drop_spot(at: Vector2) -> Dictionary:
+	var room := interaction.room_hit_at(at)
 	var hit := interaction.pick(at, Interaction.ITEM_MASK)
 	if hit.is_empty():
-		return {"target": "", "point": floor_point(at)}
+		return {"target": "", "point": floor_point(at), "room": room}
 	var id := kit_view.item_id_from(hit.get("collider"))
 	for d in [Vector2(DROP_SOLID_PX, 0), Vector2(-DROP_SOLID_PX, 0), Vector2(0, DROP_SOLID_PX), Vector2(0, -DROP_SOLID_PX)]:
 		if interaction.item_at(at + d) != id:
-			return {"target": id, "point": floor_point(at)}
+			return {"target": id, "point": floor_point(at), "room": room}
 	var p: Vector3 = hit["position"]
-	return {"target": id, "point": Vector2(p.x, p.z)}
+	return {"target": id, "point": Vector2(p.x, p.z), "room": room}
 
 
 func end_drag_preview() -> void:
@@ -889,19 +895,21 @@ func drop_part(type_id: String, at: Vector2, route: String = "") -> void:
 	var spot := drop_spot(at)
 	var target: String = spot["target"]
 	var p: Vector2 = spot["point"]
+	var room: Dictionary = spot["room"]
 	if route == "":
 		# Only the ways that are clear: the preview showed one of them.
-		var choices := DropPlan.clear_routes(store, type_id, target, p)
+		var choices := DropPlan.clear_routes(store, type_id, target, p, room)
 		if choices.size() > 1:
 			_ask_route(type_id, p, choices, target)
 			return
 		if choices.size() == 1:
 			route = choices[0]["id"]
-	_drop_planned(type_id, target, p, route)
+	_drop_planned(type_id, target, p, route, room)
 
 
-func _drop_planned(type_id: String, target: String, p: Vector2, route: String) -> void:
-	var r := DropPlan.compute(store, type_id, target, p, route)
+## `room`: where the pointer met the room (drop_spot), for a room piece.
+func _drop_planned(type_id: String, target: String, p: Vector2, route: String, room: Dictionary = {}) -> void:
+	var r := DropPlan.compute(store, type_id, target, p, route, room)
 	if r["error"] != "":
 		show_toast(r["error"])
 		return
