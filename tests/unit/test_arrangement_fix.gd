@@ -831,3 +831,92 @@ func test_floor_tom_height_fix_uses_its_own_legs() -> void:
 	assert_false(fix[0].has("placement"))
 	assert_eq(store.apply_changes(fix), "")
 	assert_near(Arrangement.entry(_m(store.doc), tom["id"])["height_off"], 0.0, 1e-9)
+
+
+# --- a lever goes on past a step the store refuses ---------------------------
+
+## Two congas and a cowbell (often) out to the right on a percussion stand:
+## sliding the stand toward the drummer goes through the near conga at first
+## and clears it further on, which is the fix.
+func test_a_slide_goes_on_past_a_refused_step() -> void:
+	var b := KitBuilder.new()
+	b.on_floor("throne", 0, 35)
+	b.on_floor("conga", -40, -10)
+	b.on_floor("conga", 55, -40)
+	var ps := b.on_floor("percussion_stand", 95, -30, 0, {"height": 100.0})
+	b.on(ps, "post", "cowbell")
+	var doc := b.doc("Congas")
+	var bell := _first_of_type(doc, "cowbell")
+	bell["importance"] = "often"
+	var store := KitStore.new(doc)
+	var world := KitWorld.compute(store.doc)
+	var m := Arrangement.measure(store.doc, world)
+	var ctx := ArrangementFix._context(store.doc, world, m)
+	var first: Array = ArrangementFix._too_far(ctx, bell["id"])
+	assert_eq(first.size(), 1, "setup: one lever, the slide")
+	if first.size() == 1:
+		assert_true(store.check_changes(first[0]["changes"]) != "", "setup: its first step goes through the conga")
+	var got := _fix_for(store, bell["id"])
+	assert_eq(got.get("tip", {}).get("kind"), "too_far", "setup")
+	var fix: Array = got.get("fix", [])
+	assert_eq(_changed_ids(fix), [ps], str(fix))
+	if fix.is_empty():
+		return
+	assert_eq(store.apply_changes(fix), "")
+	var after := _m(store.doc)
+	assert_true(float(Arrangement.entry(after, bell["id"])["over"]) < 1e-6, "in its zone")
+	assert_eq(_worse(m, after, []), [])
+	assert_true(Overlap.check(store.doc, KitWorld.compute(store.doc)).is_empty(), "nothing overlaps")
+
+
+## Rock for a 150 cm drummer with every piece played every bar: most first
+## steps go through something, and still some tip gets a Fix.
+func test_crowded_kit_still_gets_a_fix() -> void:
+	var doc := StarterKits.build("Rock 5-piece")
+	doc["drummer"]["height_cm"] = 150.0
+	for it in doc["items"]:
+		if Importance.playable(it["type"]):
+			it["importance"] = "every_bar"
+	var store := KitStore.new(doc)
+	var world := KitWorld.compute(store.doc)
+	var m := Arrangement.measure(store.doc, world)
+	var list := Arrangement.tips(store.doc, world, m)
+	assert_true(list.size() >= 3, "setup: %d tips" % list.size())
+	var fixed := []
+	for tip in list:
+		var fix := ArrangementFix.find(store, world, m, tip)
+		if not fix.is_empty():
+			fixed.append(tip["text"])
+			assert_eq(store.check_changes(fix), "", tip["text"])
+	assert_true(fixed.size() >= 1, "no fix among %s" % str(list.map(func(t: Dictionary) -> String: return t["text"])))
+
+
+## Fusion for a 175 cm drummer with every piece played every bar: the
+## 12 in rack tom's stand slides into the bass drum, then the tom into the
+## 10 in tom, and further on it is clear: the Fix is that further slide.
+func test_a_starter_kit_fix_past_two_refused_steps() -> void:
+	var doc := StarterKits.build("Fusion")
+	doc["drummer"]["height_cm"] = 175.0
+	for it in doc["items"]:
+		if Importance.playable(it["type"]):
+			it["importance"] = "every_bar"
+	var tom := {}
+	for it in doc["items"]:
+		if it["type"] == "rack_tom" and float(it["params"]["diameter"]) == 12.0:
+			tom = it
+	assert_false(tom.is_empty(), "setup: the 12 in tom")
+	if tom.is_empty():
+		return
+	var store := KitStore.new(doc)
+	var m := _m(store.doc)
+	var got := _fix_for(store, tom["id"])
+	assert_eq(got.get("tip", {}).get("kind"), "too_far", "setup")
+	var fix: Array = got.get("fix", [])
+	assert_eq(fix.size(), 1, str(fix))
+	if fix.is_empty():
+		return
+	assert_true(fix[0].has("placement"), "a slide: %s" % str(fix))
+	assert_eq(store.apply_changes(fix), "")
+	var after := _m(store.doc)
+	assert_true(float(Arrangement.entry(after, tom["id"])["over"]) < float(Arrangement.entry(m, tom["id"])["over"]), "nearer")
+	assert_eq(_worse(m, after, []), [])

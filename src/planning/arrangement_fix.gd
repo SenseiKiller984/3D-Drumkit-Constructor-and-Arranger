@@ -8,7 +8,9 @@ class_name ArrangementFix
 ## worse off (no more effort, no new problem big enough for a tip) and passes
 ## the store's checks, so it never collides or leaves the room. Locked pieces,
 ## and pieces on or carrying locked ones, get no fix. The search is the
-## plan's (Task 4), within the spec's rules under Fixes.
+## plan's (Task 4), within the spec's rules under Fixes. Each setting or
+## slide is a lever: when the store refuses its nearest step, it goes on
+## further out, past whatever that step went through.
 
 ## Holder settings a too_far fix may turn.
 const REACH_KEYS := ["height", "boom_length", "boom_angle", "boom_direction", "length", "angle", "reach", "out_angle"]
@@ -20,8 +22,8 @@ const MAX_SLIDE_M := 0.60
 ## its range over MAX_STEPS when that is bigger, so the whole range can be
 ## reached.
 const MAX_STEPS := 40
-## Candidates that may reach the store's check, the slow step.
-const MAX_CHECKS := 3
+## Candidates that may reach the store's check, the slow step, in one find().
+const MAX_CHECKS := 6
 const SLIDE_STEP_M := 0.01
 ## Steps are tried this many at a time, then one at a time back from the
 ## first that gets there, so the first step that does is found with a
@@ -82,13 +84,30 @@ static func find(store: KitStore, world: Dictionary, measured: Dictionary, tip: 
 						return plain["changes"]
 					checks += 1
 				cands = _refits(ctx, swap)
+	# The cheapest candidate goes to the store's check. When the store refuses
+	# one from a lever, that lever skips further out and offers its next.
 	for i in cands.size():
 		cands[i]["order"] = i
-	cands.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		return a["cost"] < b["cost"] or (a["cost"] == b["cost"] and a["order"] < b["order"]))
-	for i in mini(cands.size(), MAX_CHECKS - checks):
-		if store.check_changes(cands[i]["changes"]) == "":
-			return cands[i]["changes"]
+	var order := cands.size()
+	while checks < MAX_CHECKS and not cands.is_empty():
+		var best := 0
+		for i in range(1, cands.size()):
+			var a: Dictionary = cands[i]
+			var b: Dictionary = cands[best]
+			if a["cost"] < b["cost"] or (a["cost"] == b["cost"] and a["order"] < b["order"]):
+				best = i
+		var c: Dictionary = cands[best]
+		cands.remove_at(best)
+		if store.check_changes(c["changes"]) == "":
+			return c["changes"]
+		checks += 1
+		if c.has("lever"):
+			_learn_from(ctx, c)
+			var more := _next(_skipped_past(c))
+			if not more.is_empty():
+				more["order"] = order
+				order += 1
+				cands.append(more)
 	return []
 
 
@@ -151,8 +170,9 @@ static func _too_far(ctx: Dictionary, pid: String) -> Array[Dictionary]:
 
 ## Setting `key` of item `hid` (a holder of piece `pid`, or the piece
 ## itself), stepped out both ways from its value, within its range, until
-## `metric` says the piece is done and the candidate is clean. {} when no
-## value does.
+## `metric` says the piece is done and the candidate is clean: the first such
+## candidate, with its lever to go on from (_search), or {} when no value
+## does.
 static func _step(ctx: Dictionary, pid: String, hid: String, key: String, metric: Callable) -> Dictionary:
 	var it: Dictionary = ctx["by_id"][hid]
 	var t := PartRegistry.get_type(it["type"])
@@ -183,14 +203,14 @@ static func _step(ctx: Dictionary, pid: String, hid: String, key: String, metric
 			c = _candidate(ctx, variant, KitWorld.compute_subtree(variant, ctx["world"], hid),
 				[hid], [{"id": hid, "params": {key: v}}], pid, e, 1.0)
 		return {"m": m, "c": c}
-	return _search(MAX_STEPS, 2, metric.call(ctx["entries"][pid]), try)
+	return _search(ctx, MAX_STEPS, 2, metric.call(ctx["entries"][pid]), try)
 
 
 ## The floor item `root` slid in SLIDE_STEP_M steps, up to MAX_SLIDE_M, from
 ## piece `pid` toward the nearer shoulder (the nearer hip for a foot), or
-## `away` from it. Never the throne, nor an item that carries an Every bar
-## piece other than `pid` (the item itself counts: the kick pedal on the bass
-## drum).
+## `away` from it: the first clean candidate, with its lever (_search). Never
+## the throne, nor an item that carries an Every bar piece other than `pid`
+## (the item itself counts: the kick pedal on the bass drum).
 static func _slide(ctx: Dictionary, pid: String, root: String, metric: Callable, away: bool = false) -> Dictionary:
 	var r: Dictionary = ctx["by_id"][root]
 	if r["placement"]["kind"] != "floor" or r["type"] == "throne":
@@ -236,24 +256,54 @@ static func _slide(ctx: Dictionary, pid: String, root: String, metric: Callable,
 			if not real.is_empty() and float(metric.call(real)) <= 0.0:
 				c = _candidate(ctx, variant, w, [root], [{"id": root, "placement": placement}], pid, real, SLIDE_SETTINGS)
 		return {"m": m, "c": c}
-	return _search(roundi(MAX_SLIDE_M / SLIDE_STEP_M), 1, metric.call(p0), try)
+	return _search(ctx, roundi(MAX_SLIDE_M / SLIDE_STEP_M), 1, metric.call(p0), try)
 
 
-## Steps 1 to `n` out from the start, both ways (one when `ways` is 1), for
-## the first step that gets there with a clean candidate. Steps are tried
-## COARSE at a time; when one gets there, the steps since the last try are
-## tried one at a time. A way is done when its metric rises again (the
-## metric has one low point along a setting) or it runs out of range.
+## Steps 1 to `n` out from the start, both ways (one when `ways` is 1), as a
+## lever: its first candidate (_next), {} when it has none.
 ## try.call(way, k, prev, make) gives {"m": the metric at step k, done when
 ## <= 0, "c": its candidate if `make` and it is clean, else {}}, or {} when
 ## step k is no different from step prev or the piece can't be measured.
-static func _search(n: int, ways: int, start: float, try: Callable) -> Dictionary:
-	var last := [start, start]
-	var at := [0, 0]
-	var done := [false, ways < 2]
-	var k := 0
-	while k < n and not (done[0] and done[1]):
-		k = mini(k + COARSE, n)
+static func _search(ctx: Dictionary, n: int, ways: int, start: float, try: Callable) -> Dictionary:
+	return _next({"ctx": ctx, "n": n, "try": try, "k": 0, "last": [start, start], "at": [0, 0], "done": [false, ways < 2],
+		"queue": [], "from": [1, 1], "gap": [COARSE, COARSE]})
+
+
+## The next clean candidate of `lever`, nearest step first, each way from its
+## "from" step on: {"changes", "cost", "lever", "way", "k"}, or {} when it has
+## no more. Steps are tried COARSE at a time on both ways; where one gets
+## there, the steps since the last try are queued and made one at a time,
+## both ways together, nearest first. A way is done when its metric rises
+## again (the metric has one low point along a setting) or it runs out of
+## range.
+static func _next(lever: Dictionary) -> Dictionary:
+	var try: Callable = lever["try"]
+	var last: Array = lever["last"]
+	var at: Array = lever["at"]
+	var done: Array = lever["done"]
+	var from: Array = lever["from"]
+	var queue: Array = lever["queue"]
+	while true:
+		while not queue.is_empty():
+			var q: Vector2i = queue.pop_front()
+			if q.y < from[q.x]:
+				continue
+			var f: Dictionary = try.call(q.x, q.y, q.y - 1, true)
+			if not f.is_empty() and not f["c"].is_empty():
+				var c: Dictionary = f["c"]
+				c["lever"] = lever
+				c["way"] = q.x
+				c["k"] = q.y
+				if _clear(lever, c):
+					return c
+				# Still through what a refused step went through: the store
+				# would refuse it too, so skip on without asking.
+				_skipped_past(c)
+		var k: int = lever["k"]
+		if k >= lever["n"] or (done[0] and done[1]):
+			return {}
+		k = mini(k + COARSE, lever["n"])
+		lever["k"] = k
 		for way in 2:
 			if done[way]:
 				continue
@@ -262,15 +312,68 @@ static func _search(n: int, ways: int, start: float, try: Callable) -> Dictionar
 				done[way] = true
 				continue
 			if r["m"] <= 0.0:
-				for j in range(at[way] + 1, k + 1):
-					var f: Dictionary = try.call(way, j, j - 1, true)
-					if not f.is_empty() and not f["c"].is_empty():
-						return f["c"]
+				for j in range(maxi(at[way] + 1, from[way]), k + 1):
+					queue.append(Vector2i(way, j))
 			elif r["m"] > last[way] + EPS:
 				done[way] = true
 			last[way] = r["m"]
 			at[way] = k
+		queue.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y or (a.y == b.y and a.x < b.x))
 	return {}
+
+
+## After the store refused candidate `c` from a lever: the pieces it went
+## through, among those it moves and with any other, that weren't through
+## each other already, are kept on the lever. A refusal for anything else,
+## such as a wall, teaches nothing.
+static func _learn_from(ctx: Dictionary, c: Dictionary) -> void:
+	var lever: Dictionary = c["lever"]
+	var moved: Dictionary = c["moved"]
+	var through: Dictionary = lever.get_or_add("through", {})
+	for pair in Overlap.pairs(c["variant"], c["world"], moved):
+		var a: String = pair[0]["id"]
+		var b: String = pair[1]["id"]
+		if not _overlapped(ctx, a, b):
+			through[b if moved.has(a) else a] = true
+
+
+## Whether lever candidate `c` puts none of the pieces it moves through
+## another that an earlier refused step of its lever went through. Checking
+## only those few is quick, and a candidate that fails would fail the
+## store's check as well.
+static func _clear(lever: Dictionary, c: Dictionary) -> bool:
+	var through: Dictionary = lever.get("through", {})
+	if through.is_empty():
+		return true
+	var moved: Dictionary = c["moved"]
+	var items := []
+	for it in c["variant"]["items"]:
+		if moved.has(it["id"]) or through.has(it["id"]):
+			items.append(it)
+	for pair in Overlap.pairs({"items": items}, c["world"], moved):
+		if not _overlapped(lever["ctx"], pair[0]["id"], pair[1]["id"]):
+			return false
+	return true
+
+
+## Whether pieces `a` and `b` are through each other in the kit as it is.
+static func _overlapped(ctx: Dictionary, a: String, b: String) -> bool:
+	var known: Dictionary = ctx.get_or_add("overlapped", {})
+	var key := Overlap.key_of(a, b)
+	if not known.has(key):
+		known[key] = not Overlap.pairs({"items": [ctx["by_id"][a], ctx["by_id"][b]]}, ctx["world"]).is_empty()
+	return known[key]
+
+
+## Candidate `c`'s lever, once `c` is refused: on c's way it goes on from a
+## gap further out, the gap doubling each time, so a few steps reach past
+## whatever was in the way.
+static func _skipped_past(c: Dictionary) -> Dictionary:
+	var lever: Dictionary = c["lever"]
+	var way: int = c["way"]
+	lever["from"][way] = int(c["k"]) + int(lever["gap"][way])
+	lever["gap"][way] = int(lever["gap"][way]) * 2
+	return lever
 
 
 ## Pieces `pid` (less played) and `qid` trading places: their mounts
@@ -353,18 +456,21 @@ static func _swap_candidate(ctx: Dictionary, variant: Dictionary, w: Dictionary,
 	return _candidate(ctx, variant, w, roots, changes, pid, ep, settings, {pid: true, qid: true})
 
 
-## {"changes", "cost"} when, in the kit as `variant` and `w`, every playable
-## piece on `roots` (with them) is no worse: on its side of the line, with no
-## more effort (but for the two in a swap, `exempt`) and no new problem big
-## enough for a tip; and, if the side line moved with them, every other
-## piece is still on its side too. {} otherwise. Cost is the cm piece
-## `pid`'s centre moved, `e` being its entry after, plus SETTING_COST per
-## setting.
+## {"changes", "cost", "variant", "world", "moved"} when, in the kit as
+## `variant` and `w`, every playable piece on `roots` (with them) is no
+## worse: on its side of the line, with no more effort (but for the two in a
+## swap, `exempt`) and no new problem big enough for a tip; and, if the side
+## line moved with them, every other piece is still on its side too. {}
+## otherwise. Cost is the cm piece `pid`'s centre moved, `e` being its entry
+## after, plus SETTING_COST per setting. "moved" holds the ids of `roots` and
+## everything on them, the pieces the store's check looks at.
 static func _candidate(ctx: Dictionary, variant: Dictionary, w: Dictionary, roots: Array, changes: Array, pid: String, e: Dictionary, settings: float, exempt: Dictionary = {}) -> Dictionary:
 	var entries: Dictionary = ctx["entries"]
 	var now := {}
+	var moved := {}
 	for root in roots:
 		for id in _subtree(ctx, root):
+			moved[id] = true
 			if not entries.has(id) or now.has(id):
 				continue
 			var a := Arrangement.measure_piece(variant, w, ctx["measured"], id)
@@ -381,7 +487,8 @@ static func _candidate(ctx: Dictionary, variant: Dictionary, w: Dictionary, root
 			if a.is_empty() or a["side"] != b["side"]:
 				return {}
 	var moved_m: float = (e["centre"] as Vector3).distance_to(entries[pid]["centre"])
-	return {"changes": changes, "cost": moved_m * 100.0 + SETTING_COST * settings}
+	return {"changes": changes, "cost": moved_m * 100.0 + SETTING_COST * settings,
+		"variant": variant, "world": w, "moved": moved}
 
 
 ## Whether entry `a` is no worse than `b` was: no more effort (unless
