@@ -36,6 +36,10 @@ static func frames(main: Node, n: int = 2) -> void:
 static func run(main: Node) -> bool:
 	_failures = PackedStringArray()
 	await frames(main)
+	# The run started with the walls on gets only this.
+	if main.args.has("walls"):
+		await _walls_start(main)
+		return _report()
 	var store: KitStore = main.store
 	var view: KitView = main.kit_view
 	# Every piece of the starter kit is in the 3D view, where KitWorld puts it.
@@ -65,9 +69,14 @@ static func run(main: Node) -> bool:
 	await _new_drums(main)
 	await _marching(main)
 	await _world(main)
+	await _room(main)
 	await _warnings(main)
 	await _measure_and_lists(main)
 	await _quality(main)
+	return _report()
+
+
+static func _report() -> bool:
 	if _failures.is_empty():
 		print("SMOKE OK")
 		return true
@@ -870,6 +879,165 @@ static func _world(main: Node) -> void:
 		await frames(main, 1)
 		for t in counts:
 			check(_count(store, t) == counts[t], "one undo takes the %s's %s back" % [type_id, t])
+
+
+## The catalog's Room section header.
+static func _room_header(main: Node) -> Button:
+	for b in main.catalog.find_children("*", "Button", true, false):
+		if (b as Button).text == "Room" and (b as Button).theme_type_variation == "HeaderRow":
+			return b
+	return null
+
+
+static func _room_section_shown(main: Node) -> bool:
+	var h := _room_header(main)
+	var entry: Button = main.catalog.entry_for("wall_panel")
+	return h != null and h.visible and entry != null and entry.visible
+
+
+## A label on the Room tab reads `text`.
+static func _room_says(main: Node, text: String) -> bool:
+	for l in main.room_panel.find_children("*", "Label", true, false):
+		if (l as Label).text == text and (l as Label).is_visible_in_tree():
+			return true
+	return false
+
+
+static func _click(main: Node, c: Control) -> void:
+	var at := c.get_global_rect().get_center().round()
+	await _mouse(main, at, true)
+	await _mouse(main, at, false)
+	await frames(main, 2)
+
+
+## The app started with --walls: the Room catalog section shows straight away.
+static func _walls_start(main: Node) -> void:
+	check(RoomGeometry.enabled((main.store as KitStore).doc["environment"]), "--walls starts with the walls on")
+	check(main.toolbar.walls_btn.button_pressed, "the Walls button is down from the start")
+	check(_room_section_shown(main), "the catalog's Room section shows from the start")
+	check(main.room_view.visible and main.room_view.surface_node("back") != null, "the walls are drawn from the start")
+
+
+## Room acoustics: walls on, the Room tab, a tip shown and added, a panel
+## dragged onto the ceiling, the front wall fading, a stage, walls off.
+static func _room(main: Node) -> void:
+	var store: KitStore = main.store
+	var rv: RoomView = main.room_view
+	main.catalog.set_query("")
+	main.apply_starter("Rock 5-piece")
+	main.select(PackedStringArray())
+	main.set_view("front", true)
+	await frames(main, 2)
+	var doc0 := KitFile.serialize(store.doc)
+	var n0: int = store.doc["items"].size()
+	check(not _room_section_shown(main), "no Room section with the walls off")
+	await _click(main, main.toolbar.walls_btn)
+	check(RoomGeometry.enabled(store.doc["environment"]), "the Walls button turns the walls on")
+	check(_room_section_shown(main), "the catalog's Room section shows with the walls on")
+	main.right_panel.show_page("room")
+	await frames(main, 2)
+	check(main.room_shown(), "the Room tab is on show")
+	var r: Dictionary = main.room_result
+	check(not r.is_empty() and _room_says(main, "%.1f s" % r.get("ringing", {}).get("mid", -1.0)), "the Room tab shows the mid ringing")
+	if r.is_empty() or r["tips"].is_empty():
+		check(false, "the Rock kit's practice room has tips")
+		return
+	# Show: every tip's spot is outlined and the camera goes to the first.
+	var with_spot: int = r["tips"].filter(func(t: Dictionary) -> bool: return not t["spot"].is_empty()).size()
+	check(not r["tips"][0]["spot"].is_empty(), "tip 0 has a spot")
+	var cam: Camera3D = main.camera_rig.camera()
+	var from := cam.global_position
+	(main.room_panel.tip_row(0)["show"] as Button).pressed.emit()
+	await main.get_tree().create_timer(CameraRig.TWEEN_TIME + 0.2).timeout
+	await frames(main, 2)
+	check(rv.spot_count() == with_spot, "one outline per tip with a spot (%d, %d)" % [rv.spot_count(), with_spot])
+	check(cam.global_position.distance_to(from) > 0.1, "Show moves the camera")
+	# Add: one more piece, selected, and less ringing.
+	var mid: float = r["ringing"]["mid_raw"]
+	(main.room_panel.tip_row(0)["add"] as Button).pressed.emit()
+	await frames(main, 2)
+	check(store.doc["items"].size() == n0 + 1, "Add puts one piece in the kit")
+	check(main.room_result["ringing"]["mid_raw"] < mid, "the mid ringing drops (%.3f -> %.3f s)" % [mid, main.room_result["ringing"]["mid_raw"]])
+	var added := KitDoc.find_item(store.doc, main.selection[0]) if main.selection.size() == 1 else {}
+	check(added.get("type", "") == "wall_panel", "tip 0's wall panel is selected (%s)" % added.get("type", ""))
+	if added.get("type", "") == "wall_panel":
+		await _panel_to_ceiling(main, added["id"])
+	store.undo()
+	main.select(PackedStringArray())
+	await frames(main, 2)
+	check(store.doc["items"].size() == n0, "undo takes the panel out")
+	check(is_equal_approx(main.room_result["ringing"]["mid_raw"], mid), "and the ringing is back")
+	# Seen from the front the front wall is out of the way.
+	main.set_view("front", true)
+	await frames(main, 3)
+	check(rv.opacity("front") < 1.0, "the front wall fades for the front view (%.2f)" % rv.opacity("front"))
+	check(rv.faded_surfaces().has("front"), "the front wall is faded away")
+	await _click(main, main.toolbar.stage_btn)
+	check(store.doc["environment"]["mode"] == "stage", "Stage pressed")
+	var title: String = main.room_result.get("verdict", {}).get("title", "")
+	check(title in ["Mics needed", "Mics needed for clarity", "Loud enough on its own"], "a stage verdict ('%s')" % title)
+	check(_room_says(main, title), "the Room tab shows the verdict")
+	await _click(main, main.toolbar.walls_btn)
+	check(not RoomGeometry.enabled(store.doc["environment"]), "the Walls button turns the walls off")
+	var drawn := false
+	for s in RoomGeometry.SURFACES:
+		var node: MeshInstance3D = rv.surface_node(s)
+		drawn = drawn or (node != null and node.is_visible_in_tree())
+	check(not drawn, "no room surface is drawn")
+	check(is_zero_approx((main.stage_view.get_node("Floor") as Node3D).position.y), "the open floor is back at 0")
+	check(store.doc["items"].size() == n0, "the same pieces as before the walls")
+	check(not _room_section_shown(main), "the catalog's Room section is hidden again")
+	# Back as it was for the sections after: walls off, the stage, walls on.
+	for i in 3:
+		store.undo()
+	main.right_panel.show_page("edit")
+	main.set_view("front", true)
+	await frames(main, 2)
+	check(KitFile.serialize(store.doc) == doc0, "three undos put the kit back")
+
+
+## A drag with the pointer takes the wall panel `id` up onto the ceiling,
+## seen from inside the room. Undone at the end.
+static func _panel_to_ceiling(main: Node, id: String) -> void:
+	var store: KitStore = main.store
+	var env: Dictionary = store.doc["environment"]
+	var p: Dictionary = KitDoc.find_item(store.doc, id)["placement"].duplicate()
+	var n := RoomGeometry.surface_frame(env, p["surface"]).basis.z
+	var look := RoomGeometry.surface_point(env, p["surface"], p["u"], 1.9)
+	main.camera_rig.look_at_spot(look, n + Vector3.DOWN * 0.3, 2.6, true)
+	await frames(main, 3)
+	await main.get_tree().physics_frame
+	await main.get_tree().physics_frame
+	var cam: Camera3D = main.camera_rig.camera()
+	var origin: Vector2 = main.view_container.get_global_rect().position
+	var a: Variant = null
+	for dv: float in [0.4, 0.25, 0.1, 0.5, 0.0]:
+		for du: float in [0.0, 0.3, -0.3, 0.45, -0.45]:
+			var s := cam.unproject_position(RoomGeometry.surface_point(env, p["surface"], p["u"] + du, p["v"] + dv) + n * 0.1)
+			if a == null and Rect2(Vector2.ZERO, Vector2(main.viewport.size)).has_point(s) and main.interaction.item_at(s) == id:
+				a = origin + s
+	check(a != null, "the panel can be picked from inside the room")
+	# A point of the ceiling a little way in from the panel's wall.
+	var at := RoomGeometry.surface_point(env, p["surface"], p["u"], RoomGeometry.size(env).y) + n * 0.4
+	var to := origin + cam.unproject_position(at).round()
+	check(main.view_container.get_global_rect().has_point(to), "the ceiling is in the view")
+	if a == null:
+		return
+	var start: Vector2 = (a as Vector2).round()
+	await _mouse(main, start, true)
+	await _move_to(main, start, start.lerp(to, 0.5))
+	await _move_to(main, start.lerp(to, 0.5), to)
+	await _mouse(main, to, false)
+	await frames(main, 2)
+	var it := KitDoc.find_item(store.doc, id)
+	check(it.get("type", "") == "ceiling_panel" and it["placement"].get("surface", "") == "ceiling",
+		"the wall panel dragged onto the ceiling is a ceiling panel (%s on %s)" % [it.get("type", ""), it["placement"].get("surface", "")])
+	var node: Node3D = main.kit_view.node_for(id)
+	check(node != null and node.is_inside_tree(), "the ceiling panel is in the view")
+	check(main.selection == PackedStringArray([id]), "and still selected")
+	store.undo()
+	await frames(main, 2)
+	check(KitDoc.find_item(store.doc, id).get("type", "") == "wall_panel", "one undo takes the drag back")
 
 
 ## In High detail a holed cymbal's holes are see-through in the app: seen from

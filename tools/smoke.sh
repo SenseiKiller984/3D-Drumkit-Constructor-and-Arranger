@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Start the real app under Xvfb and drive it: once on the desktop
-# (SmokeRunner), then in touch mode (TouchSmoke) as a phone held upright and
-# sideways, a tablet held upright (phone layout) and a tablet held sideways.
-# Prints "SMOKE OK" only when all five runs pass.
+# (SmokeRunner), again briefly with the walls on, then in touch mode
+# (TouchSmoke) as a phone held upright and sideways, a tablet held upright
+# (phone layout) and a tablet held sideways.
+# Prints "SMOKE OK" only when all six runs pass.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 GODOT="${GODOT:-godot}"
@@ -35,6 +36,8 @@ run() {
 }
 
 run "desktop 1600x900" 1600x900 1600x900
+# A start with the walls on: only the Room catalog's check.
+run "desktop walls on" 1600x900 1600x900 --walls
 # The screen is square so the touch runs can turn the window round.
 for spec in 412x915:phone 915x412:phone 800x1280:phone 1280x800:tablet; do
   res="${spec%%:*}"

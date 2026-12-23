@@ -1,7 +1,8 @@
 # Drumkit Constructor
 
 A desktop app for Windows and Linux to build a drum kit in 3D, true to scale,
-and arrange it on a plain floor or on a stage.
+and arrange it on a plain floor or on a stage, with walls round it if you want
+to know how the room sounds.
 
 - **Drums:** bass drums, snares, rack toms, floor toms, tube toms, roto toms,
   timbales, a gong bass drum, orchestral drums and hand drums, each in any
@@ -119,12 +120,12 @@ permissions.
 ### On a phone or tablet
 
 Phones (and tablets held upright) have a tab bar along the bottom, or a rail
-on the right when held sideways, with **Parts**, **Edit**, **Kit** and
-**Tools**: a tab slides its panel over the 3D view, and tapping it again, or
-Back, closes it. Drag the panel's handle to make it taller or shorter.
-Tablets held sideways keep the parts list on the left and Edit, Kit and Tools
-on the right. The top bar has the file menu (☰), Undo, Redo, View, Settings
-(⚙) and the warnings (⚠).
+on the right when held sideways, with **Parts**, **Edit**, **Kit**,
+**Tools** and **Room**: a tab slides its panel over the 3D view, and tapping
+it again, or Back, closes it. Drag the panel's handle to make it taller or
+shorter. Tablets held sideways keep the parts list on the left and Edit, Kit,
+Tools and Room on the right. The top bar has the file menu (☰), Undo, Redo,
+View, Settings (⚙) and the warnings (⚠).
 
 | Action | Touch |
 | --- | --- |
@@ -146,9 +147,62 @@ on the right. The top bar has the file menu (☰), Undo, Redo, View, Settings
 A keyboard and mouse plugged into a tablet work as on a computer.
 
 Edit a selected piece's sizes, heights and angles in the properties panel on
-the right. With nothing selected, the same panel holds the kit's settings:
-floor or stage, drum riser, rug, the drummer's height, and free sizes (which
-allow values beyond what is sold and flags them in red).
+the right (under **Edit**, beside **Room**). With nothing selected, the same
+panel holds the kit's settings: floor or stage, drum riser, rug, the
+drummer's height, and free sizes (which allow values beyond what is sold and
+flags them in red).
+
+## Room acoustics
+
+**Walls** in the toolbar (in **Kit** on a phone or tablet) puts a room round
+the kit. Turning it off takes the room away again and leaves the kit as it
+was.
+
+With the walls on, the **Practice room** and **Stage** buttons choose what the
+room is: a small practice room (4.5 × 3.5 × 2.6 m to start with) or a hall
+round the stage (20 × 12 × 6 m). Switching between the two starts that room's
+size and materials afresh.
+
+### The Room tab
+
+Open it with **Room** above the properties panel, or the **Room** tab on a
+phone or tablet. Set the room's length, width and height, where the kit stands
+in a practice room, what the floor, ceiling and each wall are made of, how
+hard you play and, on a stage, how full the audience is. The results follow at
+once:
+
+- **Ringing** for low, middle and high notes, beside the range that suits
+  drums, with a note when it is too long or boomy.
+- **Booms:** the low notes the room's size favours, and where they bunch up
+  or leave gaps.
+- **Loudness** at your ears, or in the front, middle and back rows of the
+  hall.
+- **A verdict on mics:** in a practice room, how loud the kit is at your ears
+  and whether to wear hearing protection; on a stage, whether you need mics.
+- **Tips** for where a dampener would help. **Show** turns the camera to the
+  spot, which is outlined on the wall, ceiling or corner, and **Add** puts the
+  piece there.
+
+These are estimates from standard room formulas, not a measurement. Dampeners
+change how the room sounds, not how much sound gets out.
+
+### Dampeners
+
+There are three, in the catalog's **Room** section while the walls are on, or
+added from a tip:
+
+- **Wall panel** and **ceiling panel:** 60 × 60, 60 × 120 or 120 × 120 cm,
+  5 or 10 cm thick. A panel dragged from a wall onto the ceiling, or the other
+  way, becomes the other kind.
+- **Bass trap:** stands in a corner, floor to ceiling or 120 cm tall, with a
+  triangular or rounded front.
+
+Drag a panel to slide it along the walls and ceiling, or a trap from corner to
+corner. While the walls are off they are put away, and come back where they
+were when you turn the walls on again.
+
+A wall or ceiling fades away when the camera is behind it, so it never hides
+the kit.
 
 ## Quality settings
 
@@ -224,6 +278,9 @@ editor: **Editor → Manage Export Templates**).
 - The smoke test also drives the app with made-up touches in the phone and
   tablet layouts (`--touch`), and `GODOT=/path/to/godot tools/shot.sh
   --touch-layouts` saves a picture of each layout in `build/shots/`
+- One picture: `GODOT=/path/to/godot tools/shot.sh out.png --kit="Rock 5-piece"
+  --view=front`, with `--stage` for the stage, `--walls` for the room's walls,
+  or `--walls=tips` to also add the pieces of the first two tips
 
 ### The Android APK
 

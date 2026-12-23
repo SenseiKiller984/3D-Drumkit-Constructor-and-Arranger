@@ -11,8 +11,8 @@ and Android version.
   Files app (after allowing installs from that source) installs
   **Drumkit Constructor**. Right: no "App not installed" message.
 - [ ] **It opens.** The app starts on the rock kit within a few seconds.
-  Right: the kit in 3D, the top bar, and on a phone the Parts, Edit, Kit and
-  Tools tabs.
+  Right: the kit in 3D, the top bar, and on a phone the Parts, Edit, Kit,
+  Tools and Room tabs.
 - [ ] **Finger-sized.** Buttons, tabs and list rows are about as big as in
   other apps: easy to hit with a fingertip, never fiddly. Right: the text is
   the size of the phone's own settings text, not smaller.
@@ -53,6 +53,20 @@ and Android version.
   scrolls so the field sits above the keyboard while you type.
 - [ ] **Colours.** A colour button in **Edit** opens a picker whose sliders
   and swatches can be used with a finger.
+
+## Room
+
+- [ ] **Walls button** (**Kit**). Tapping it puts a room round the kit; again
+  takes it away. Right: the kit is unchanged both times.
+- [ ] **Room tab.** With the walls on, **Room** shows the ringing, booms,
+  loudness, verdict and tips. Right: it scrolls with a swipe, and **Show** and
+  **Add** are easy to hit.
+- [ ] **Walls fade.** Orbit so the camera passes behind the front wall. Right:
+  the wall fades away smoothly on the phone's Mobile renderer, with no flicker,
+  and the kit is never hidden.
+- [ ] **Drag a panel.** Add a wall panel and drag it with a finger along the
+  wall and up onto the ceiling. Right: it follows the finger, becomes a ceiling
+  panel there, and one Undo puts it back.
 
 ## Back
 

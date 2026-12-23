@@ -39,6 +39,7 @@ static func run(main: Node) -> bool:
 		await _rotation(main)
 		await _files(main)
 		await _screenshot(main)
+		await _room(main)
 		await _quality(main)
 	if _failures.is_empty():
 		print("SMOKE OK")
@@ -595,6 +596,75 @@ static func _files(main: Node) -> void:
 	check(main.file_actions.open_path(path) == "", "reopened " + path)
 	await frames(main, 1)
 	check(_count(main) == n, "the reopened kit has its %d pieces (%d)" % [n, _count(main)])
+
+
+## Scrolls `c` into view in its page's `scroll` list, then taps it.
+static func _tap_in(main: Node, scroll: ScrollContainer, c: Control) -> void:
+	scroll.ensure_control_visible(c)
+	await frames(main, 3)
+	check(c.is_visible_in_tree() and c.size.x >= LayoutRules.TOUCH_TARGET - 0.5 and c.size.y >= LayoutRules.TOUCH_TARGET - 0.5,
+		"%s is finger-sized (%s)" % [(c as Button).text, str(c.size)])
+	await _tap(main, _centre(c))
+	await _settle(main)
+
+
+## A toggle on the Kit tab, tapped.
+static func _tap_toggle(main: Node, b: Button) -> void:
+	await _open(main, "kit")
+	await _tap_in(main, (main.touch_shell as TouchShell).kit_tab.scroll_container(), b)
+
+
+## Room acoustics with fingers: walls on, the Room tab, a tip added and
+## undone, a stage, walls off.
+static func _room(main: Node) -> void:
+	var store: KitStore = main.store
+	var rv: RoomView = main.room_view
+	main.select(PackedStringArray())
+	main.set_view("front", true)
+	await frames(main, 2)
+	var doc0 := KitFile.serialize(store.doc)
+	var n0 := _count(main)
+	await _tap_toggle(main, main.toolbar.walls_btn)
+	check(RoomGeometry.enabled(store.doc["environment"]), "tapping Walls turns the walls on")
+	check(SmokeRunner._room_header(main) != null and SmokeRunner._room_header(main).visible, "the catalog has its Room section")
+	await _open(main, "room")
+	var r: Dictionary = main.room_result
+	check(not r.is_empty() and SmokeRunner._room_says(main, "%.1f s" % r.get("ringing", {}).get("mid", -1.0)), "the Room tab shows the mid ringing")
+	if r.is_empty() or r["tips"].is_empty():
+		check(false, "the practice room has tips")
+		return
+	var mid: float = r["ringing"]["mid_raw"]
+	await _tap_in(main, main.room_panel.scroll_container(), main.room_panel.tip_row(0)["add"])
+	check(_count(main) == n0 + 1, "tapping Add puts one piece in the kit (%d -> %d)" % [n0, _count(main)])
+	check(main.room_result.get("ringing", {}).get("mid_raw", mid) < mid, "and the mid ringing drops")
+	store.undo()
+	main.select(PackedStringArray())
+	await frames(main, 2)
+	check(_count(main) == n0, "undo takes the panel out")
+	check(is_equal_approx(main.room_result.get("ringing", {}).get("mid_raw", -1.0), mid), "and the ringing is back")
+	await _tap_toggle(main, main.toolbar.stage_btn)
+	check(store.doc["environment"]["mode"] == "stage", "Stage tapped")
+	await _open(main, "room")
+	var title: String = main.room_result.get("verdict", {}).get("title", "")
+	check(title in ["Mics needed", "Mics needed for clarity", "Loud enough on its own"], "a stage verdict ('%s')" % title)
+	check(SmokeRunner._room_says(main, title), "the Room tab shows the verdict")
+	await _tap_toggle(main, main.toolbar.walls_btn)
+	check(not RoomGeometry.enabled(store.doc["environment"]), "tapping Walls again turns them off")
+	var drawn := false
+	for s in RoomGeometry.SURFACES:
+		var node: MeshInstance3D = rv.surface_node(s)
+		drawn = drawn or (node != null and node.is_visible_in_tree())
+	check(not drawn, "no room surface is drawn")
+	check(is_zero_approx((main.stage_view.get_node("Floor") as Node3D).position.y), "the open floor is back at 0")
+	check(_count(main) == n0, "the same pieces as before the walls")
+	var header := SmokeRunner._room_header(main)
+	check(header != null and not header.visible, "the catalog's Room section is hidden again")
+	for i in 3:
+		store.undo()
+	await frames(main, 2)
+	check(KitFile.serialize(store.doc) == doc0, "three undos put the kit back")
+	await _close_panel(main)
+	main.set_view("front", true)
 
 
 ## High detail says it is building, the effects a phone's renderer lacks are
