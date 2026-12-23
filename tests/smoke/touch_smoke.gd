@@ -40,6 +40,7 @@ static func run(main: Node) -> bool:
 		await _files(main)
 		await _screenshot(main)
 		await _room(main)
+		await _tips(main)
 		await _quality(main)
 	if _failures.is_empty():
 		print("SMOKE OK")
@@ -202,6 +203,8 @@ static func _page(main: Node, id: String) -> Control:
 			return (main.touch_shell as TouchShell).tools_tab
 		"room":
 			return main.room_panel
+		"tips":
+			return main.tips_panel
 	return null
 
 
@@ -242,7 +245,7 @@ static func _action(main: Node, tip: String) -> Button:
 ## right-hand panel.
 static func _tabs(main: Node) -> void:
 	var shell: TouchShell = main.touch_shell
-	var ids: Array = ["parts", "edit", "kit", "tools", "room"] if _phone(main) else TouchShell.RIGHT_PAGES
+	var ids: Array = ["parts", "edit", "kit", "tools", "room", "tips"] if _phone(main) else TouchShell.RIGHT_PAGES
 	var window := Rect2(Vector2.ZERO, main.get_viewport_rect().size)
 	for id in ids:
 		await _open(main, id)
@@ -664,6 +667,73 @@ static func _room(main: Node) -> void:
 	await frames(main, 2)
 	check(KitFile.serialize(store.doc) == doc0, "three undos put the kit back")
 	await _close_panel(main)
+	main.set_view("front", true)
+
+
+## Arrangement tips with fingers, through the Tips tab: the ride pushed out
+## and set to Every bar gets a tip; Show turns to it and Fix brings it in.
+## Undone at the end.
+static func _tips(main: Node) -> void:
+	var store: KitStore = main.store
+	var panel: TipsPanel = main.tips_panel
+	main.apply_starter("Rock 5-piece")
+	main.select(PackedStringArray())
+	main.set_view("front", true)
+	await frames(main, 2)
+	var doc0 := KitFile.serialize(store.doc)
+	var rounds: int = main.fix_rounds
+	await _open(main, "tips")
+	check(main.tips_shown() and panel.is_visible_in_tree(), "the Tips tab shows the Tips page")
+	check(await SmokeRunner.tips_ready(main, rounds), "the Tips page works its fixes out")
+	check(panel.effort_text() == "Effort: 0", "Rock at its starting values: effort 0 ('%s')" % panel.effort_text())
+	# 1. The ride pushed 20 cm out and set to Every bar from the list.
+	var ride := ""
+	for it in store.doc["items"]:
+		if it["type"] == "ride_cymbal":
+			ride = it["id"]
+	var stand: String = KitDoc.find_item(store.doc, ride)["placement"]["parent"]
+	SmokeRunner.push_out(store, stand, ride, 0.2)
+	await frames(main, 2)
+	check(SmokeRunner.tip_index(main, ride) < 0, "the ride pushed out is still in reach played often")
+	rounds = main.fix_rounds
+	check(SmokeRunner.choose_importance(panel, ride, "every_bar"), "the Tips page lists the ride")
+	await frames(main, 2)
+	var i := SmokeRunner.tip_index(main, ride)
+	check(i >= 0 and (main.tips_result["tips"][i]["text"] as String).contains(": you play it every bar"), "a tip names the ride")
+	check(await SmokeRunner.tips_ready(main, rounds), "the fixes are worked out after the pause")
+	i = SmokeRunner.tip_index(main, ride)
+	if i < 0:
+		return
+	var scroll := panel.scroll_container()
+	var from: Vector3 = main.camera_rig.camera().global_position
+	await _tap_in(main, scroll, panel.tip_row(i)["show"])
+	await main.get_tree().create_timer(CameraRig.TWEEN_TIME + 0.2).timeout
+	await frames(main, 2)
+	check(main.kit_view.highlighted("tip") == PackedStringArray([ride]), "tapping Show highlights the ride")
+	check((main.camera_rig.camera() as Camera3D).global_position.distance_to(from) > 0.1, "and turns the camera to it")
+	# 2. Fix: the effort drops, nothing overlaps, one undo takes it back.
+	var fix: Button = panel.tip_row(i)["fix"]
+	check(fix.visible, "the ride's tip has a Fix")
+	if not fix.visible:
+		return
+	var effort0 := SmokeRunner.effort_number(panel)
+	var before := KitFile.serialize(store.doc)
+	await _tap_in(main, scroll, fix)
+	check(KitFile.serialize(store.doc) != before, "tapping Fix changes the kit ('%s')" % main.last_toast)
+	check(SmokeRunner.effort_number(panel) < effort0, "the effort drops (%d -> %d)" % [effort0, SmokeRunner.effort_number(panel)])
+	check(Overlap.check(store.doc, KitWorld.compute(store.doc)).is_empty(), "nothing overlaps after the fix")
+	store.undo()
+	await frames(main, 2)
+	check(KitFile.serialize(store.doc) == before, "one undo takes the fix back")
+	store.undo()
+	store.undo()
+	await frames(main, 2)
+	check(KitFile.serialize(store.doc) == doc0, "two more undos: the ride as it was")
+	if _phone(main):
+		await _close_panel(main)
+	else:
+		await _open(main, "edit")
+	check(not main.tips_shown() and main.kit_view.highlighted("tip").is_empty(), "leaving the Tips tab takes the tip highlight away")
 	main.set_view("front", true)
 
 

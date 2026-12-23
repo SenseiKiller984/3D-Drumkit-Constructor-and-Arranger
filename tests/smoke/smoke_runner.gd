@@ -70,6 +70,7 @@ static func run(main: Node) -> bool:
 	await _marching(main)
 	await _world(main)
 	await _room(main)
+	await _tips(main)
 	await _warnings(main)
 	await _measure_and_lists(main)
 	await _quality(main)
@@ -997,6 +998,300 @@ static func _room(main: Node) -> void:
 	main.set_view("front", true)
 	await frames(main, 2)
 	check(KitFile.serialize(store.doc) == doc0, "three undos put the kit back")
+
+
+## Arrangement tips on the Tips page: the ride set to Every bar from its list
+## gets a tip, which Show and Fix act on; a swap between the left crash and a
+## splash further out; the room tip with the walls on. Undone at the end.
+static func _tips(main: Node) -> void:
+	var store: KitStore = main.store
+	var panel: TipsPanel = main.tips_panel
+	main.catalog.set_query("")
+	main.apply_starter("Rock 5-piece")
+	main.select(PackedStringArray())
+	main.set_view("front", true)
+	await frames(main, 2)
+	var doc0 := KitFile.serialize(store.doc)
+	var rounds: int = main.fix_rounds
+	var tips_button := _page_button(main, "Tips")
+	check(tips_button != null, "the right panel has a Tips button")
+	if tips_button == null:
+		return
+	await _click(main, tips_button)
+	check(main.tips_shown() and panel.is_visible_in_tree(), "the Tips button opens the Tips page")
+	check(await tips_ready(main, rounds), "the Tips page works its fixes out")
+	check(_tips_say(main, Arrangement.NO_TIPS), "Rock at its starting values suits how it is played")
+	check(panel.effort_text() == "Effort: 0", "and its effort is 0 ('%s')" % panel.effort_text())
+	await _tips_once_a_frame(main)
+
+	# 1. The ride pushed 20 cm out is fine played often, not every bar.
+	var ride := _first(store, "ride_cymbal")
+	var stand: String = KitDoc.find_item(store.doc, ride)["placement"]["parent"]
+	push_out(store, stand, ride, 0.2)
+	await frames(main, 2)
+	check(tip_index(main, ride) < 0, "the ride pushed out is still in reach played often")
+	rounds = main.fix_rounds
+	check(choose_importance(panel, ride, "every_bar"), "the Tips page lists the ride")
+	check(Importance.of(store.doc, KitDoc.find_item(store.doc, ride)) == "every_bar", "the list sets the ride to Every bar")
+	await frames(main, 2)
+	var i := tip_index(main, ride)
+	var label := _label_of(store, ride)
+	check(i >= 0 and (main.tips_result["tips"][i]["text"] as String).begins_with(label + ": you play it every bar"), "a tip names the ride: %s" % str(main.tips_result.get("tips", []).map(func(t): return t["text"])))
+	if i < 0:
+		return
+	check((panel.tip_row(i)["label"] as Label).text == main.tips_result["tips"][i]["text"], "the page shows the tip")
+	# Fixes wait for the pause after a change, then come in a round.
+	main.refresh_tips()
+	rounds = main.fix_rounds
+	check(main.tips_result["after"] < 0.0 and panel.effort_text().ends_with("→ …") and not (panel.tip_row(i)["fix"] as Button).visible, "a new kit's fixes are pending ('%s')" % panel.effort_text())
+	check(await tips_ready(main, rounds), "the fixes are worked out after the pause")
+	# Show: the camera goes to the ride, which is highlighted.
+	var cam: Camera3D = main.camera_rig.camera()
+	var from := cam.global_position
+	await _click(main, panel.tip_row(i)["show"])
+	await main.get_tree().create_timer(CameraRig.TWEEN_TIME + 0.2).timeout
+	await frames(main, 2)
+	check(main.kit_view.highlighted("tip") == PackedStringArray([ride]), "Show highlights the ride (%s)" % main.kit_view.highlighted("tip"))
+	check(cam.global_position.distance_to(from) > 0.1, "Show moves the camera")
+	check(main.camera_rig.target.distance_to(_centre_of(main, ride)) < 0.05, "to the ride")
+
+	# 2. Fix: the effort drops, nothing overlaps, one undo takes it back.
+	i = tip_index(main, ride)
+	var fix: Button = panel.tip_row(i)["fix"] if i >= 0 else null
+	check(fix != null and fix.is_visible_in_tree(), "the ride's tip has a Fix")
+	if fix == null or not fix.is_visible_in_tree():
+		return
+	var effort0 := effort_number(panel)
+	check(panel.effort_text() == "Effort: %d → %d after all fixes" % [effort0, roundi(main.tips_result["after"])] and main.tips_result["after"] < effort0, "the effort after all fixes is lower ('%s')" % panel.effort_text())
+	var seen := PackedStringArray(["'%s', %s" % [main.tips_result["tips"][i]["text"], panel.effort_text()]])
+	var before := KitFile.serialize(store.doc)
+	await _click(main, fix)
+	check(KitFile.serialize(store.doc) != before, "Fix changes the kit ('%s')" % main.last_toast)
+	check(effort_number(panel) < effort0, "the effort drops (%d -> %d)" % [effort0, effort_number(panel)])
+	seen.append("after Fix %s" % panel.effort_text())
+	check(Overlap.check(store.doc, KitWorld.compute(store.doc)).is_empty(), "nothing overlaps after the fix")
+	check(tip_index(main, ride) < 0, "the ride's tip is gone")
+	rounds = main.fix_rounds
+	store.undo()
+	await frames(main, 2)
+	check(KitFile.serialize(store.doc) == before, "one undo takes the fix back")
+	check(tip_index(main, ride) >= 0, "and the tip is back")
+	# A fix the kit no longer allows (its stand locked in the same frame)
+	# changes nothing: a toast says so and the tip says it's locked.
+	check(await tips_ready(main, rounds), "the fixes are worked out again")
+	i = tip_index(main, ride)
+	store.set_locked(PackedStringArray([stand]), true)
+	var locked := KitFile.serialize(store.doc)
+	main.last_toast = ""
+	main.apply_tip_fix(i)
+	check(main.last_toast == Arrangement.STALE_FIX, "a stale fix shows '%s' ('%s')" % [Arrangement.STALE_FIX, main.last_toast])
+	check(KitFile.serialize(store.doc) == locked, "and changes nothing")
+	await frames(main, 2)
+	i = tip_index(main, ride)
+	check(i >= 0 and _tips_say(main, Arrangement.LOCKED) and not (panel.tip_row(i)["fix"] as Button).visible, "the locked ride's tip says it's locked, with no Fix")
+	store.undo()
+	store.undo()
+	store.undo()
+	await frames(main, 2)
+	check(KitFile.serialize(store.doc) == doc0, "three more undos: the ride as it was")
+	# With no throne the page says to add one, and still sets importances.
+	store.remove(PackedStringArray([_first(store, "throne")]))
+	await frames(main, 2)
+	check(_tips_say(main, Arrangement.NO_THRONE) and panel.effort_text() == "", "with no throne the Tips page asks for one")
+	var playable: Array = store.doc["items"].filter(func(it: Dictionary) -> bool: return Importance.playable(it["type"])).map(func(it: Dictionary) -> String: return it["id"])
+	check(main.tips_result.get("pieces", []).map(func(p: Dictionary) -> String: return p["id"]) == playable, "and lists the pieces in kit order")
+	check(choose_importance(panel, ride, "rarely") and Importance.of(store.doc, KitDoc.find_item(store.doc, ride)) == "rarely", "where the ride can be set to Rarely")
+	store.undo()
+	store.undo()
+	await frames(main, 2)
+	check(KitFile.serialize(store.doc) == doc0, "two undos: the throne back")
+
+	# 3. The close left crash played rarely, a splash further out played every
+	# bar: they should trade stands.
+	var crash := _first(store, "crash_cymbal")
+	check(choose_importance(panel, crash, "rarely"), "the Tips page lists the left crash")
+	var plan := PlanAdd.plan(store.doc, "splash_cymbal", "", Vector2(-0.95, -0.2))
+	var added := store.add_items(plan.get("specs", []), plan.get("updates", {}), false)
+	var splash := added[added.size() - 1] if added.size() == 2 else ""
+	check(splash != "" and KitDoc.find_item(store.doc, splash)["type"] == "splash_cymbal", "a splash on its own stand out on the left ('%s')" % main.last_toast)
+	if splash == "":
+		return
+	await frames(main, 2)
+	rounds = main.fix_rounds
+	check(choose_importance(panel, splash, "every_bar"), "the Tips page lists the new splash")
+	check(await tips_ready(main, rounds), "the swap's fix is worked out")
+	i = _swap_index(main, crash, splash)
+	check(i >= 0, "a swap tip for the crash and the splash: %s" % str(main.tips_result.get("tips", []).map(func(t): return t["text"])))
+	if i < 0:
+		return
+	check((main.tips_result["tips"][i]["text"] as String).begins_with(_label_of(store, crash) + ": you rarely play it, but it has a better spot than the " + _label_of(store, splash)), "the swap's copy")
+	seen.append("'%s'" % main.tips_result["tips"][i]["text"])
+	await _click(main, panel.tip_row(i)["show"])
+	await main.get_tree().create_timer(CameraRig.TWEEN_TIME + 0.2).timeout
+	await frames(main, 2)
+	check(main.kit_view.highlighted("tip") == PackedStringArray([crash, splash]), "Show highlights both")
+	check(main.camera_rig.target.distance_to(_centre_of(main, splash)) < 0.05, "and goes to the splash, the more played")
+	fix = panel.tip_row(i)["fix"]
+	check(fix.is_visible_in_tree(), "the swap has a Fix")
+	var crash_on: String = KitDoc.find_item(store.doc, crash)["placement"]["parent"]
+	var splash_on: String = KitDoc.find_item(store.doc, splash)["placement"]["parent"]
+	before = KitFile.serialize(store.doc)
+	await _click(main, fix)
+	check(KitDoc.find_item(store.doc, crash)["placement"]["parent"] == splash_on and KitDoc.find_item(store.doc, splash)["placement"]["parent"] == crash_on, "Fix swaps their stands")
+	check(Overlap.check(store.doc, KitWorld.compute(store.doc)).is_empty(), "nothing overlaps after the swap")
+	check(_swap_index(main, crash, splash) < 0, "the swap tip is gone")
+	store.undo()
+	await frames(main, 2)
+	check(KitFile.serialize(store.doc) == before, "one undo takes the swap back")
+	for n in 3:
+		store.undo()
+	await frames(main, 2)
+	check(KitFile.serialize(store.doc) == doc0, "three more undos: no splash, the crash as it was")
+
+	# 4. The walls on round a practice room, the drummer's head in the middle
+	# of its length: the room tip, whose Fix moves the room round the kit.
+	await _click(main, main.toolbar.walls_btn)
+	check(RoomGeometry.enabled(store.doc["environment"]) and store.doc["environment"]["mode"] == "floor", "the walls are on round a practice room")
+	var room: Dictionary = store.doc["environment"]["room"]
+	var eye: Vector3 = BodyDims.for_kit(store.doc, KitWorld.compute(store.doc))["eye"]
+	store.set_setting("environment.room.from_back", snappedf(eye.z + float(room["length"]) * 0.5 - RoomGeometry.DRUMMER_SPOT.y, 0.01))
+	var bounds := RoomGeometry.bounds(store.doc["environment"])
+	var along := (eye.z - bounds.position.z) / bounds.size.z
+	check(along > 0.45 and along < 0.55, "the head is in the middle of the room (%.2f of its length)" % along)
+	rounds = main.fix_rounds
+	await frames(main, 2)
+	check(await tips_ready(main, rounds), "the room tip's Fix is ready")
+	var tips: Array = main.tips_result.get("tips", [])
+	i = tips.size() - 1
+	var text: String = tips[i]["text"] if i >= 0 else ""
+	check(i >= 0 and tips[i]["kind"] == "room" and text.begins_with("Move the kit ") and text.ends_with(": in the middle of the room the low notes build up."), "the room tip comes last: '%s'" % text)
+	if i < 0 or tips[i]["kind"] != "room":
+		return
+	check(panel.tip_row(i)["show"] == null, "the room tip has no Show")
+	seen.append("'%s'" % text)
+	fix = panel.tip_row(i)["fix"]
+	check(fix.is_visible_in_tree(), "the room tip has a Fix")
+	var from_back: float = store.doc["environment"]["room"]["from_back"]
+	before = KitFile.serialize(store.doc)
+	await _click(main, fix)
+	check(not is_equal_approx(store.doc["environment"]["room"]["from_back"], from_back), "Fix changes From back wall (%.2f -> %.2f)" % [from_back, store.doc["environment"]["room"]["from_back"]])
+	tips = main.tips_result.get("tips", [])
+	check(tips.is_empty() or tips[-1]["kind"] != "room", "the room tip is gone")
+	store.undo()
+	await frames(main, 2)
+	check(KitFile.serialize(store.doc) == before, "one undo takes the room's move back")
+	store.undo()
+	store.undo()
+	await frames(main, 2)
+	check(KitFile.serialize(store.doc) == doc0, "two more undos: the walls off again")
+	# Leaving the page takes the tip highlight away.
+	await _click(main, _page_button(main, "Edit"))
+	check(not main.tips_shown() and main.tips_result.is_empty(), "the Edit button leaves the Tips page")
+	check(main.kit_view.highlighted("tip").is_empty(), "and the tip highlight goes")
+	print("tips: %s; %d refreshes, %d rounds of fixes" % ["; ".join(seen), main.tips_refreshes, main.fix_rounds])
+	main.set_view("front", true)
+	await frames(main, 2)
+
+
+## Edits faster than frames, as in a drag: the Tips page works the tips out
+## at most once a frame. Undone at the end.
+static func _tips_once_a_frame(main: Node) -> void:
+	var store: KitStore = main.store
+	var stand: String = KitDoc.find_item(store.doc, _first(store, "ride_cymbal"))["placement"]["parent"]
+	var height: float = KitDoc.find_item(store.doc, stand)["params"]["height"]
+	var edits := [0]
+	var count := func(_reason: String) -> void: edits[0] += 1
+	store.changed.connect(count)
+	var before: int = main.tips_refreshes
+	for n in 5:
+		store.update_params(stand, {"height": height + n + 1.0})
+	store.changed.disconnect(count)
+	check(edits[0] == 5, "five edits to the ride's stand (%d)" % edits[0])
+	check(main.tips_refreshes == before, "five edits in a frame wait for the frame's end (%d refreshes)" % (main.tips_refreshes - before))
+	await frames(main, 2)
+	check(main.tips_refreshes == before + 1, "and are worked out once (%d)" % (main.tips_refreshes - before))
+	for n in edits[0]:
+		store.undo()
+	await frames(main, 2)
+
+
+## Waits (up to 5 s) for the Tips page to finish a round of fixes after round
+## `since`; true when it did.
+static func tips_ready(main: Node, since: int) -> bool:
+	var until := Time.get_ticks_msec() + 5000
+	while main.fix_rounds <= since and Time.get_ticks_msec() < until:
+		await frames(main, 1)
+	return main.fix_rounds > since
+
+
+## Moves floor item `stand` `metres` further from the drummer, along the line
+## from the shoulders to piece `id`.
+static func push_out(store: KitStore, stand: String, id: String, metres: float) -> void:
+	var m := Arrangement.measure(store.doc, KitWorld.compute(store.doc))
+	var mid: Vector3 = (m["body"]["shoulder_l"] + m["body"]["shoulder_r"]) * 0.5
+	var c: Vector3 = Arrangement.entry(m, id)["centre"]
+	var away: Vector2 = Vector2(c.x - mid.x, c.z - mid.z).normalized() * metres
+	store.move_floor(PackedStringArray([stand]), away.x, away.y)
+
+
+## Picks `value` for piece `id` in the Tips page's list, as a click on it
+## would. False when the list hasn't the piece.
+static func choose_importance(panel: TipsPanel, id: String, value: String) -> bool:
+	var choice := panel.importance_choice(id)
+	if choice == null:
+		return false
+	var at := Importance.VALUES.find(value)
+	choice.select(at)
+	choice.item_selected.emit(at)
+	return true
+
+
+## The index of the shown tip about piece `id` (first of its ids), -1 if none.
+static func tip_index(main: Node, id: String) -> int:
+	var tips: Array = main.tips_result.get("tips", [])
+	for i in tips.size():
+		if not tips[i]["ids"].is_empty() and tips[i]["ids"][0] == id:
+			return i
+	return -1
+
+
+## The number on the Tips page's effort line.
+static func effort_number(panel: TipsPanel) -> int:
+	return int(panel.effort_text().trim_prefix("Effort: ").get_slice(" ", 0))
+
+
+static func _swap_index(main: Node, less: String, more: String) -> int:
+	var tips: Array = main.tips_result.get("tips", [])
+	for i in tips.size():
+		if tips[i]["kind"] == "swap" and tips[i]["ids"] == PackedStringArray([less, more]):
+			return i
+	return -1
+
+
+static func _label_of(store: KitStore, id: String) -> String:
+	var it := KitDoc.find_item(store.doc, id)
+	return PartRegistry.get_type(it["type"]).parts_label(it["params"], store.doc["units"])
+
+
+static func _centre_of(main: Node, id: String) -> Vector3:
+	var e := Arrangement.entry(Arrangement.measure(main.store.doc, KitWorld.compute(main.store.doc)), id)
+	return e.get("centre", Vector3.INF)
+
+
+## A label on the Tips page reads `text`.
+static func _tips_say(main: Node, text: String) -> bool:
+	for l in main.tips_panel.find_children("*", "Label", true, false):
+		if (l as Label).text == text and (l as Label).is_visible_in_tree():
+			return true
+	return false
+
+
+## The desktop right panel's page button reading `text`.
+static func _page_button(main: Node, text: String) -> Button:
+	for b in main.right_panel.get_node("PageRow").get_children():
+		if (b as Button).text == text:
+			return b
+	return null
 
 
 ## A starter kit chosen with the walls on replaces the kit, not the room: a

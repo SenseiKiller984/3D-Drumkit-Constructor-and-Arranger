@@ -45,7 +45,8 @@ Pieces mount onto each other the way real ones do: a cymbal onto a stand or
 an arm, an arm onto a clamp, a clamp onto any tube. A life-size drummer
 figure shows what is in reach. The app warns when a piece is out of reach,
 when two pieces overlap, or when a pedal cable is too short. Warnings never
-stop you from doing anything.
+stop you from doing anything. Tell it how often you play each piece and it
+suggests how to arrange the kit for less reaching, with a one-press fix.
 
 Five starter kits are included: Jazz 4-piece, Rock 5-piece, Fusion, Metal
 double-kick and Hybrid. The app can also measure distances, show the kit's
@@ -121,10 +122,10 @@ permissions.
 
 Phones (and tablets held upright) have a tab bar along the bottom, or a rail
 on the right when held sideways, with **Parts**, **Edit**, **Kit**,
-**Tools** and **Room**: a tab slides its panel over the 3D view, and tapping
-it again, or Back, closes it. Drag the panel's handle to make it taller or
-shorter. Tablets held sideways keep the parts list on the left and Edit, Kit,
-Tools and Room on the right. The top bar has the file menu (☰), Undo, Redo,
+**Tools**, **Room** and **Tips**: a tab slides its panel over the 3D view, and
+tapping it again, or Back, closes it. Drag the panel's handle to make it
+taller or shorter. Tablets held sideways keep the parts list on the left and
+Edit, Kit, Tools, Room and Tips on the right. The top bar has the file menu (☰), Undo, Redo,
 View, Settings (⚙) and the warnings (⚠).
 
 | Action | Touch |
@@ -147,7 +148,7 @@ View, Settings (⚙) and the warnings (⚠).
 A keyboard and mouse plugged into a tablet work as on a computer.
 
 Edit a selected piece's sizes, heights and angles in the properties panel on
-the right (under **Edit**, beside **Room**). With nothing selected, the same
+the right (under **Edit**, beside **Room** and **Tips**). With nothing selected, the same
 panel holds the kit's settings: floor or stage, drum riser, rug, the
 drummer's height, and free sizes (which allow values beyond what is sold and
 flags them in red).
@@ -204,6 +205,63 @@ were, or as near as the room allows, when you turn the walls on again.
 
 A wall or ceiling fades away when the camera is behind it, so it never hides
 the kit.
+
+## Arrangement tips
+
+The app can suggest how to arrange the kit so the pieces you play most are
+the easiest to reach. The tips are for the drummer on the first throne, at
+the drummer height set for the kit.
+
+### How often you play each piece
+
+Every piece you strike has one of four settings: **Every bar**, **Often**,
+**Sometimes** or **Rarely**. Each type starts at a usual value: the snare,
+hi-hat and bass drum pedal every bar, the ride often, toms and crashes
+sometimes, and splashes, chinas and effects rarely. Change it under **How
+often you play it** in a piece's **Edit** panel, or for every piece at once
+on the Tips page. It is saved with the kit.
+
+The more often you play a piece, the closer it should be:
+
+- **Every bar:** close, in front of you, the drums about at elbow height.
+- **Often:** a little further out.
+- **Sometimes:** anywhere within comfortable reach.
+- **Rarely:** may sit a little past easy reach.
+
+### The Tips page
+
+Open it with **Tips** above the properties panel, or the **Tips** tab on a
+phone or tablet. It works the same with the walls on or off. From the top:
+
+- **Effort:** one number for how much reaching the kit asks of you, weighted
+  by how often you play each piece. Lower is easier; 0 means every piece is
+  where its setting asks. Once the fixes are worked out (a moment after each
+  change; "…" until then) it also shows what the number would be after all
+  of them.
+- **The tips,** biggest first, up to eight. A tip says a piece is too far for
+  how often you play it, too high or too low, or tilted away from you, or that
+  a piece you play less has a better spot than a like piece you play more
+  (cymbal and cymbal, tom and tom, on the same side), so the two should swap.
+  A tip never moves a piece to the other side of the snare, so it suits any
+  lead hand and any way of playing. Changes under 3 cm or 3° get no tip.
+  - **Show** turns the camera to the piece and highlights it.
+  - **Fix** makes the smallest change that does it: the stand slides toward
+    you, a holder's height, length or angle is set, the piece is tilted
+    toward you, or the two pieces of a swap trade places. A fix changes only
+    the piece's own stand or holder (or the two in a swap), never puts pieces
+    through each other or through a wall, and one Undo takes it back. A tip
+    without a clean fix has no Fix, and a locked piece's tip says "It's
+    locked." instead.
+- **How often you play each piece:** every piece with its setting, left to
+  right and nearest first.
+
+A kit with nothing worth changing gets one line: "Your kit suits how you
+play it." Without a throne the page asks you to add one.
+
+With the walls on round a practice room, one more tip says where the kit
+should stand: out of the middle of the room, where the low notes build up,
+and not right against a wall, where they boom. Its **Fix** moves the room
+round the kit.
 
 ## Quality settings
 

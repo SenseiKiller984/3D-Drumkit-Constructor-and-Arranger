@@ -1,12 +1,12 @@
 class_name RightPanel
 extends VBoxContainer
-## The desktop layout's right column: an Edit | Room row above the properties
-## panel or the Room tab. (The touch layouts take both panels as their own
-## tab pages.)
+## The desktop layout's right column: an Edit | Room | Tips row above the
+## properties panel, the Room tab or the Tips page. (The touch layouts take
+## the panels as their own tab pages.)
 
 signal page_changed(id: String)
 
-const PAGES := [["edit", "Edit"], ["room", "Room"]]
+const PAGES := [["edit", "Edit"], ["room", "Room"], ["tips", "Tips"]]
 
 var _pages := {}
 var _buttons := {}
@@ -18,7 +18,8 @@ func _init() -> void:
 	add_theme_constant_override("separation", 0)
 
 
-## `pages` is {"edit": PropertiesPanel, "room": RoomPanel}.
+## `pages` is {"edit": PropertiesPanel, "room": RoomPanel, "tips": TipsPanel};
+## the row has a button for each page given.
 func setup(pages: Dictionary) -> void:
 	_pages = pages
 	var row := HBoxContainer.new()
@@ -26,6 +27,8 @@ func setup(pages: Dictionary) -> void:
 	var group := ButtonGroup.new()
 	for p in PAGES:
 		var id: String = p[0]
+		if not pages.has(id):
+			continue
 		var b := Button.new()
 		b.text = p[1]
 		b.toggle_mode = true
@@ -62,4 +65,6 @@ func _set_page(id: String) -> void:
 	_current = id
 	for pid in _pages:
 		(_pages[pid] as Control).visible = pid == id
-	(_buttons[id] as Button).set_pressed_no_signal(true)
+	# Set without a signal, the group doesn't let the others go.
+	for pid in _buttons:
+		(_buttons[pid] as Button).set_pressed_no_signal(pid == id)

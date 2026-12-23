@@ -4,8 +4,8 @@ func _shell() -> TouchShell:
 	var s := TouchShell.new()
 	Engine.get_main_loop().root.add_child(s)
 	var parts := {}
-	for k in ["view_area", "catalog", "properties", "kit_tab", "tools_tab", "room_tab", "top_bar"]:
-		var c: Control = RoomPanel.new() if k == "room_tab" else Control.new()
+	for k in ["view_area", "catalog", "properties", "kit_tab", "tools_tab", "room_tab", "tips_tab", "top_bar"]:
+		var c: Control = RoomPanel.new() if k == "room_tab" else TipsPanel.new() if k == "tips_tab" else Control.new()
 		c.name = k
 		parts[k] = c
 	s.setup_parts(parts)
@@ -67,8 +67,8 @@ func test_bars_fit_a_small_phone() -> void:
 	var strip := TabStrip.new()
 	strip.theme = UiTheme.build_touch()
 	Engine.get_main_loop().root.add_child(strip)
-	var six: Array = LayoutRules.PHONE_TABS + [{"id": "tips", "label": "Tips"}]
-	strip.set_tabs(six)
+	assert_eq(LayoutRules.PHONE_TABS.size(), 6)
+	strip.set_tabs(LayoutRules.PHONE_TABS)
 	assert_true(strip.get_combined_minimum_size().x <= 360.0, "six tabs fit 360 dp")
 	var bar := TopBar.new()
 	bar.theme = UiTheme.build_touch()
@@ -171,7 +171,7 @@ func test_six_tab_labels_fit_a_small_phone() -> void:
 	var strip := TabStrip.new()
 	strip.theme = UiTheme.build_touch()
 	Engine.get_main_loop().root.add_child(strip)
-	strip.set_tabs(LayoutRules.PHONE_TABS + [{"id": "tips", "label": "Tips"}])
+	strip.set_tabs(LayoutRules.PHONE_TABS)
 	strip.size = Vector2(360, 56)
 	_lay_out(strip)
 	for id in ["parts", "edit", "kit", "tools", "room", "tips"]:
@@ -201,7 +201,7 @@ func test_tablet_makes_room_for_the_keyboard() -> void:
 	s.queue_free()
 
 func test_phone_has_a_room_tab() -> void:
-	assert_eq(LayoutRules.PHONE_TABS.map(func(t): return t["id"]), ["parts", "edit", "kit", "tools", "room"])
+	assert_eq(LayoutRules.PHONE_TABS.map(func(t): return t["id"]), ["parts", "edit", "kit", "tools", "room", "tips"])
 	var s := _shell()
 	s.relayout_for(Vector2(412, 915))
 	var changes := []
@@ -214,12 +214,34 @@ func test_phone_has_a_room_tab() -> void:
 	s.queue_free()
 
 func test_tablet_right_tabs_include_room() -> void:
-	assert_eq(LayoutRules.TABLET_TABS.map(func(t): return t["id"]), ["edit", "kit", "tools", "room"])
-	assert_eq(TouchShell.RIGHT_PAGES, ["edit", "kit", "tools", "room"])
+	assert_eq(LayoutRules.TABLET_TABS.map(func(t): return t["id"]), ["edit", "kit", "tools", "room", "tips"])
+	assert_eq(TouchShell.RIGHT_PAGES, ["edit", "kit", "tools", "room", "tips"])
 	var s := _shell()
 	s.relayout_for(Vector2(1280, 800))
 	s.open_tab("room")
 	assert_eq(s.current_tab(), "room")
 	assert_true(_part(s, "room_tab").is_visible_in_tree())
 	assert_false(_part(s, "properties").is_visible_in_tree())
+	s.queue_free()
+
+func test_tips_tab_on_phone_and_tablet() -> void:
+	assert_eq(LayoutRules.PHONE_TABS[-1], {"id": "tips", "label": "Tips"}, "Tips comes after Room")
+	assert_eq(LayoutRules.TABLET_TABS[-1], {"id": "tips", "label": "Tips"})
+	var s := _shell()
+	s.relayout_for(Vector2(412, 915))
+	var tab := s.strip.button_for("tips")
+	assert_true(tab != null and tab.text == "Tips", "the phone's tab bar has Tips")
+	s.open_tab("tips")
+	assert_eq(s.current_tab(), "tips")
+	assert_true(_part(s, "tips_tab") is TipsPanel and _part(s, "tips_tab").is_visible_in_tree(), "the phone's panel shows the Tips page")
+	assert_false(_part(s, "room_tab").is_visible_in_tree())
+	s.relayout_for(Vector2(1280, 800))
+	assert_true(s.right_strip.button_for("tips") != null, "the tablet's right-hand tabs have Tips")
+	assert_eq(s.current_tab(), "tips", "kept through the turn to a tablet layout")
+	assert_true(_part(s, "tips_tab").is_visible_in_tree(), "the tablet shows it in the right-hand column")
+	assert_false(_part(s, "room_tab").is_visible_in_tree())
+	s.open_tab("room")
+	assert_false(_part(s, "tips_tab").is_visible_in_tree(), "and swaps it for another tab")
+	s.open_tab("tips")
+	assert_true(_part(s, "tips_tab").is_visible_in_tree())
 	s.queue_free()

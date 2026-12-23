@@ -1,12 +1,12 @@
 extends Control
 ## App shell. Toolbar on top, catalog left, the 3D view (a SubViewport with
 ## its own World3D holding StageView, RoomView, KitView and CameraRig) in the
-## centre, properties and the Room tab right, status bar below, all driven by
-## one KitStore.
+## centre, properties, the Room tab and the Tips page right, status bar below,
+## all driven by one KitStore.
 ## Command line (after `--`): --screenshot=<png> --kit=<starter> --view=<preset>
 ## --stage --walls (the room's walls on; --walls=tips also adds the pieces of
-## the first two tips) --select=<part type> --drummer --reach --parts
-## --measure=x1,y1,z1,x2,y2,z2 (metres) --smoke
+## the first two tips) --tips (opens the Tips page) --select=<part type>
+## --drummer --reach --parts --measure=x1,y1,z1,x2,y2,z2 (metres) --smoke
 ## Quality for this run only (never saved): --quality=low (no effects)
 ## --detail=normal|high --effects=all|none|<comma list of AppSettings.EFFECTS>
 ## Touch (always on Android): --touch, --layout=phone|tablet|desktop,
@@ -40,7 +40,8 @@ var toolbar: Toolbar
 var catalog: CatalogPanel
 var properties: PropertiesPanel
 var room_panel: RoomPanel
-## The desktop layout's right column: properties or the Room tab.
+var tips_panel: TipsPanel
+## The desktop layout's right column: properties, the Room tab or the Tips page.
 var right_panel: RightPanel
 ## What the Room tab shows; {} while it isn't shown or the walls are off.
 var room_result: Dictionary
@@ -52,6 +53,28 @@ var room_refreshes := 0
 ## Set when the kit changed since the room was last worked out: a drag edits
 ## many times a frame, and the room is worked out once, at the frame's end.
 var _room_due := false
+## What the Tips page shows (TipsPanel.show_tips' input); {} while it isn't
+## shown.
+var tips_result: Dictionary
+## How many times the Tips page has worked the tips out (the smoke run checks
+## it is at most once a frame), and how many rounds of fixes it has finished.
+var tips_refreshes := 0
+var fix_rounds := 0
+## As _room_due, for the tips.
+var _tips_due := false
+## The kit's world and measure the shown tips come from.
+var _tips_world := {}
+var _tips_measured := {}
+## Each shown tip's fix as it was worked out with the tip (the room tip's),
+## or [] until the round of fixes finds it.
+var _tips_known_fixes := []
+## What the Tips page was last given, as it shows it (_tips_view).
+var _tips_view := []
+## Moves on with every kit change and every refresh: a round of fixes for an
+## older kit stops.
+var _fix_round := 0
+## Waits WARNING_DELAY after the tips change before their fixes are worked out.
+var _fix_timer: Timer
 var status_bar: StatusBar
 var file_actions: FileActions
 var autosave: Autosave
@@ -130,6 +153,7 @@ func _ready() -> void:
 	toolbar.bind(store)
 	properties.bind(store)
 	room_panel.build(store)
+	tips_panel.build(store)
 	file_actions.bind(store)
 	_wire()
 	_setup_touch()
@@ -159,6 +183,11 @@ func _ready() -> void:
 		open_parts_list()
 	if args.has("tab") and touch_shell != null:
 		touch_shell.open_tab(str(args["tab"]))
+	if args.has("tips"):
+		if touch_shell != null:
+			touch_shell.open_tab("tips")
+		else:
+			right_panel.show_page("tips")
 	if args.has("screenshot"):
 		await _screenshot(args["screenshot"])
 	elif args.has("smoke"):
@@ -188,7 +217,9 @@ func _setup_touch() -> void:
 	touch_shell.forced = forced
 	add_child(touch_shell)
 	touch_shell.setup(self)
-	touch_shell.tab_changed.connect(func(_id: String) -> void: refresh_room())
+	touch_shell.tab_changed.connect(func(_id: String) -> void:
+		refresh_room()
+		refresh_tips())
 	get_node("Layout").visible = false
 	touch_shell.on_cancel_drag = func() -> void:
 		if get_viewport().gui_is_dragging():
@@ -378,9 +409,10 @@ func _build_layout() -> void:
 	_build_toast(area)
 	properties = PropertiesPanel.new()
 	room_panel = RoomPanel.new()
+	tips_panel = TipsPanel.new()
 	right_panel = RightPanel.new()
 	middle.add_child(right_panel)
-	right_panel.setup({"edit": properties, "room": room_panel})
+	right_panel.setup({"edit": properties, "room": room_panel, "tips": tips_panel})
 	status_bar = StatusBar.new()
 	layout.add_child(status_bar)
 	file_actions = FileActions.new()
@@ -452,9 +484,13 @@ func _wire() -> void:
 	properties.select_requested.connect(select)
 	properties.toast_requested.connect(show_toast)
 	properties.add_rug_requested.connect(func() -> void: add_part("drum_rug", Vector2(0, -0.2)))
-	right_panel.page_changed.connect(func(_id: String) -> void: refresh_room())
+	right_panel.page_changed.connect(func(_id: String) -> void:
+		refresh_room()
+		refresh_tips())
 	room_panel.show_spot_requested.connect(show_tip_spot)
 	room_panel.add_requested.connect(add_room_piece)
+	tips_panel.show_requested.connect(show_tip_piece)
+	tips_panel.fix_requested.connect(apply_tip_fix)
 	file_actions.toast_requested.connect(show_toast)
 	file_actions.path_changed.connect(func(p: String) -> void: status_bar.show_file(p))
 	interaction.selection_changed.connect(_on_selection_changed)
@@ -480,6 +516,12 @@ func _wire() -> void:
 	_warn_timer.wait_time = WARNING_DELAY
 	_warn_timer.timeout.connect(refresh_warnings)
 	add_child(_warn_timer)
+	_fix_timer = Timer.new()
+	_fix_timer.name = "FixTimer"
+	_fix_timer.one_shot = true
+	_fix_timer.wait_time = WARNING_DELAY
+	_fix_timer.timeout.connect(_work_out_fixes)
+	add_child(_fix_timer)
 
 
 func _on_file_action(action: String) -> void:
@@ -515,6 +557,8 @@ func _on_store_changed(reason: String) -> void:
 	properties.refresh()
 	room_panel.refresh()
 	_queue_room()
+	_drop_fixes()
+	_queue_tips()
 	catalog.set_room_shown(RoomGeometry.enabled(store.doc["environment"]))
 	status_bar.show_doc(store.doc)
 	if _warn_timer != null:
@@ -567,6 +611,171 @@ func show_tip_spot(index: int) -> void:
 	var view := RoomPanel.spot_view(store.doc["environment"], room_result["tips"][index]["spot"])
 	camera_rig.look_at_spot(view["point"], view["normal"], view["distance"])
 	room_view.highlight_spot(_tip_outlines[index])
+
+
+# --- arrangement tips ----------------------------------------------------
+
+## Whether the Tips page or tab is the one on show.
+func tips_shown() -> bool:
+	if touch_shell != null:
+		return touch_shell.current_tab() == "tips"
+	return right_panel.current() == "tips"
+
+
+## Works the tips out at the end of this frame, once however many edits come
+## before it (as _queue_room).
+func _queue_tips() -> void:
+	if not _tips_due:
+		_tips_due = true
+		_refresh_tips_if_due.call_deferred()
+
+
+func _refresh_tips_if_due() -> void:
+	if _tips_due:
+		refresh_tips()
+
+
+## While the Tips page is shown, measures the kit and shows its tips, the
+## room tip last, and how often each piece is played; the fixes come after
+## the warnings' pause (_work_out_fixes). Otherwise the tip highlight goes.
+## A page or tab change calls it at once.
+func refresh_tips() -> void:
+	_tips_due = false
+	_drop_fixes()
+	if not tips_shown():
+		tips_result = {}
+		_tips_world = {}
+		_tips_measured = {}
+		_tips_known_fixes = []
+		if not kit_view.highlighted("tip").is_empty():
+			kit_view.set_highlight(PackedStringArray(), "tip")
+		return
+	tips_refreshes += 1
+	var world := kit_view.latest_world()
+	var measured := Arrangement.measure(store.doc, world)
+	var tips: Array[Dictionary] = []
+	var pieces: Array
+	if measured.is_empty():
+		pieces = _pieces_in_kit_order(world)
+	else:
+		tips = Arrangement.tips(store.doc, world, measured)
+		var room := ArrangementRoom.tip(store.doc, world, measured)
+		if not room.is_empty():
+			tips.append(room)
+		pieces = Arrangement.pieces_in_order(measured)
+	_tips_world = world
+	_tips_measured = measured
+	# Every Fix waits for the round, so they all come in together.
+	_tips_known_fixes = []
+	for tip in tips:
+		_tips_known_fixes.append(tip["fix"])
+		tip["fix"] = []
+	var effort := Arrangement.effort(measured)
+	tips_result = {"has_body": not measured.is_empty(), "effort": effort, "after": -1.0, "tips": tips, "pieces": pieces}
+	if tips.is_empty():
+		# Nothing to work out.
+		tips_result["after"] = effort
+		fix_rounds += 1
+	else:
+		_fix_timer.start()
+	_show_tips()
+
+
+## Stops the round of fixes in progress: the kit it was for has changed.
+func _drop_fixes() -> void:
+	_fix_round += 1
+	if _fix_timer != null:
+		_fix_timer.stop()
+
+
+## The playable pieces in kit order, for the list on the Tips page of a kit
+## with no throne (no zones to sort them by).
+func _pieces_in_kit_order(world: Dictionary) -> Array:
+	var out := []
+	var units: String = store.doc.get("units", "in")
+	for it in store.doc["items"]:
+		var t := PartRegistry.get_type(it["type"])
+		if t != null and Importance.playable(it["type"]) and not (world["orphans"] as PackedStringArray).has(it["id"]):
+			out.append({"id": it["id"], "label": t.parts_label(it["params"], units), "importance": Importance.of(store.doc, it)})
+	return out
+
+
+## Works out each shown tip's fix, one tip a frame so that no frame stalls
+## (deferred calls made from a deferred call run in the same frame, so it
+## waits for the next frame instead), then the effort after all of them on
+## its own frame, and shows them all. Locked tips get none; the room tip's
+## came with it. A kit change or another refresh stops it.
+func _work_out_fixes() -> void:
+	var round_ := _fix_round
+	var tips: Array = tips_result["tips"]
+	var fixes: Array = _tips_known_fixes.duplicate()
+	for i in tips.size():
+		var tip: Dictionary = tips[i]
+		if not fixes[i].is_empty() or tip.get("locked", false):
+			continue
+		await get_tree().process_frame
+		if round_ != _fix_round:
+			return
+		# Only pieces still in the kit: find() can't work on a deleted one.
+		if Array(tip["ids"]).all(func(id: String) -> bool: return KitDoc.index_of(store.doc, id) >= 0):
+			fixes[i] = ArrangementFix.find(store, _tips_world, _tips_measured, tip)
+	await get_tree().process_frame
+	if round_ != _fix_round:
+		return
+	for i in tips.size():
+		tips[i]["fix"] = fixes[i]
+	tips_result["after"] = ArrangementFix.effort_after(store, tips)
+	fix_rounds += 1
+	_show_tips()
+
+
+## Shows tips_result on the Tips page, unless that is what it already shows:
+## the page rebuilds its tip buttons each time, and a press held across a
+## rebuild would be lost.
+func _show_tips() -> void:
+	var view := _tips_view_of(tips_result)
+	if view == _tips_view:
+		return
+	_tips_view = view
+	tips_panel.show_tips(tips_result)
+
+
+## What the Tips page shows of `r`.
+static func _tips_view_of(r: Dictionary) -> Array:
+	var rows := []
+	for tip in r["tips"]:
+		rows.append([tip["text"], tip.get("locked", false), tip["ids"].is_empty(), tip["fix"].is_empty()])
+	return [r["has_body"], TipsPanel.effort_line(r["effort"], r["after"]), rows, r["pieces"]]
+
+
+## Turns the camera to tip `index`'s piece, from the drummer's side, and
+## highlights it. A swap highlights both pieces and turns to the more played
+## one, its second.
+func show_tip_piece(index: int) -> void:
+	var tips: Array = tips_result.get("tips", [])
+	if index < 0 or index >= tips.size() or tips[index]["ids"].is_empty():
+		return
+	var ids: PackedStringArray = tips[index]["ids"]
+	var e := Arrangement.entry(_tips_measured, ids[ids.size() - 1])
+	if e.is_empty():
+		return
+	var centre: Vector3 = e["centre"]
+	var eye: Vector3 = _tips_measured["body"]["eye"]
+	var toward := Vector3(eye.x - centre.x, 0.0, eye.z - centre.z).normalized()
+	toward.y = 0.6
+	camera_rig.look_at_spot(centre, toward.normalized(), 1.6)
+	kit_view.set_highlight(ids, "tip")
+
+
+## Makes tip `index`'s fix as one undo step. When the kit no longer allows it
+## nothing changes: a toast says so and the tips are worked out again.
+func apply_tip_fix(index: int) -> void:
+	var tips: Array = tips_result.get("tips", [])
+	if index < 0 or index >= tips.size() or tips[index]["fix"].is_empty():
+		return
+	if store.apply_changes(tips[index]["fix"]) != "":
+		show_toast(Arrangement.STALE_FIX)
+		refresh_tips()
 
 
 ## Adds a tip's piece where the tip says, and selects it. A refusal shows as
@@ -967,6 +1176,10 @@ func _screenshot(path: String) -> void:
 		# The phone's panel and the camera slide into place first.
 		await get_tree().create_timer(0.4).timeout
 	for i in 2:
+		await get_tree().process_frame
+	# The Tips page's fixes come after the warnings' pause.
+	var until := Time.get_ticks_msec() + 3000
+	while tips_shown() and tips_result.get("after", 0.0) < 0.0 and Time.get_ticks_msec() < until:
 		await get_tree().process_frame
 	# High detail reflections take a few frames to capture.
 	while Detail.high() and Engine.get_process_frames() < SETTLE_FRAMES:

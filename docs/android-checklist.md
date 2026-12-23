@@ -12,7 +12,7 @@ and Android version.
   **Drumkit Constructor**. Right: no "App not installed" message.
 - [ ] **It opens.** The app starts on the rock kit within a few seconds.
   Right: the kit in 3D, the top bar, and on a phone the Parts, Edit, Kit,
-  Tools and Room tabs.
+  Tools, Room and Tips tabs.
 - [ ] **Finger-sized.** Buttons, tabs and list rows are about as big as in
   other apps: easy to hit with a fingertip, never fiddly. Right: the text is
   the size of the phone's own settings text, not smaller.
@@ -72,6 +72,17 @@ and Android version.
 - [ ] **Ceiling lights.** Walls on in a practice room. Right: the frame rate
   stays smooth with the two ceiling lights.
 
+## Tips
+
+- [ ] **Tips tab.** Set the ride to **Every bar** in the list on **Tips**,
+  then drag its stand away. Right: the tab scrolls with a swipe, the list's
+  choices and each tip's **Show** and **Fix** are easy to hit, and a tip about
+  the ride appears.
+- [ ] **No stall.** On the Metal double-kick kit with Tips open, drag a stand
+  and let go. Right: the drag stays smooth, the effort reads "→ …" for a
+  moment, then the Fix buttons appear without a hitch, and **Fix** applies at
+  once.
+
 ## Back
 
 - [ ] **Each press does the first that applies:** closes an open menu or
@@ -86,7 +97,7 @@ and Android version.
 - [ ] **Rotating** between upright and sideways keeps the kit, the selection,
   the open tab, Undo and the camera. Right: on a phone the tabs move between
   the bottom bar and a rail on the right; a tablet held sideways shows the
-  parts list on the left and Edit, Kit and Tools on the right.
+  parts list on the left and Edit, Kit, Tools, Room and Tips on the right.
 
 ## Files
 

@@ -263,6 +263,7 @@ func test_right_panel_edit_room_row() -> void:
 	assert_eq(pages, ["room"])
 	assert_eq(right.current(), "room")
 	assert_true(_button(right, "Room").button_pressed)
+	assert_false(_button(right, "Edit").button_pressed, "only the page on show looks pressed")
 	_button(right, "Edit").pressed.emit()
 	assert_true(edit.visible and not room.visible)
 	assert_eq(pages, ["room", "edit"])
