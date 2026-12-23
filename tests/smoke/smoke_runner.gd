@@ -1071,6 +1071,7 @@ static func _tips(main: Node) -> void:
 	seen.append("after Fix %s" % panel.effort_text())
 	check(Overlap.check(store.doc, KitWorld.compute(store.doc)).is_empty(), "nothing overlaps after the fix")
 	check(tip_index(main, ride) < 0, "the ride's tip is gone")
+	check(main.kit_view.highlighted("tip").is_empty(), "and so is its highlight (%s)" % main.kit_view.highlighted("tip"))
 	rounds = main.fix_rounds
 	store.undo()
 	await frames(main, 2)
@@ -1140,9 +1141,22 @@ static func _tips(main: Node) -> void:
 	check(KitDoc.find_item(store.doc, crash)["placement"]["parent"] == splash_on and KitDoc.find_item(store.doc, splash)["placement"]["parent"] == crash_on, "Fix swaps their stands")
 	check(Overlap.check(store.doc, KitWorld.compute(store.doc)).is_empty(), "nothing overlaps after the swap")
 	check(_swap_index(main, crash, splash) < 0, "the swap tip is gone")
+	check(main.kit_view.highlighted("tip").is_empty(), "and so is its highlight (%s)" % main.kit_view.highlighted("tip"))
+	rounds = main.fix_rounds
 	store.undo()
 	await frames(main, 2)
 	check(KitFile.serialize(store.doc) == before, "one undo takes the swap back")
+	# Shown again, then leaving the page takes the highlight away.
+	check(await tips_ready(main, rounds), "the swap's fix is worked out again")
+	i = _swap_index(main, crash, splash)
+	if i >= 0:
+		await _click(main, panel.tip_row(i)["show"])
+		await frames(main, 2)
+	check(main.kit_view.highlighted("tip") == PackedStringArray([crash, splash]), "Show again highlights both")
+	await _click(main, _page_button(main, "Edit"))
+	check(not main.tips_shown() and main.kit_view.highlighted("tip").is_empty(), "leaving the Tips page takes the tip highlight away")
+	await _click(main, tips_button)
+	check(main.tips_shown(), "back on the Tips page")
 	for n in 3:
 		store.undo()
 	await frames(main, 2)

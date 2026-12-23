@@ -634,8 +634,9 @@ func _refresh_tips_if_due() -> void:
 
 ## While the Tips page is shown, measures the kit and shows its tips, the
 ## room tip last, and how often each piece is played; the fixes come after
-## the warnings' pause (_work_out_fixes). Otherwise the tip highlight goes.
-## A page or tab change calls it at once.
+## the warnings' pause (_work_out_fixes). The tip highlight goes when no tip
+## names its pieces any more (a Fix took the tip away), or when the page is
+## not shown. A page or tab change calls it at once.
 func refresh_tips() -> void:
 	_tips_due = false
 	_drop_fixes()
@@ -661,6 +662,9 @@ func refresh_tips() -> void:
 		pieces = Arrangement.pieces_in_order(measured)
 	_tips_world = world
 	_tips_measured = measured
+	var lit := kit_view.highlighted("tip")
+	if not lit.is_empty() and not tips.any(func(t: Dictionary) -> bool: return t["ids"] == lit):
+		kit_view.set_highlight(PackedStringArray(), "tip")
 	# Every Fix, the room tip's too, waits for the round, so they all come in
 	# together.
 	for tip in tips:

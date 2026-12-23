@@ -722,18 +722,27 @@ static func _tips(main: Node) -> void:
 	check(KitFile.serialize(store.doc) != before, "tapping Fix changes the kit ('%s')" % main.last_toast)
 	check(SmokeRunner.effort_number(panel) < effort0, "the effort drops (%d -> %d)" % [effort0, SmokeRunner.effort_number(panel)])
 	check(Overlap.check(store.doc, KitWorld.compute(store.doc)).is_empty(), "nothing overlaps after the fix")
+	check(main.kit_view.highlighted("tip").is_empty(), "the ride's highlight goes with its tip")
+	rounds = main.fix_rounds
 	store.undo()
 	await frames(main, 2)
 	check(KitFile.serialize(store.doc) == before, "one undo takes the fix back")
-	store.undo()
-	store.undo()
-	await frames(main, 2)
-	check(KitFile.serialize(store.doc) == doc0, "two more undos: the ride as it was")
+	# Shown again, once the page has settled, for leaving the tab to take away.
+	check(await SmokeRunner.tips_ready(main, rounds), "the fixes are worked out again")
+	i = SmokeRunner.tip_index(main, ride)
+	if i >= 0:
+		await _tap_in(main, scroll, panel.tip_row(i)["show"])
+		await frames(main, 2)
+	check(main.kit_view.highlighted("tip") == PackedStringArray([ride]), "tapping Show again highlights the ride")
 	if _phone(main):
 		await _close_panel(main)
 	else:
 		await _open(main, "edit")
 	check(not main.tips_shown() and main.kit_view.highlighted("tip").is_empty(), "leaving the Tips tab takes the tip highlight away")
+	store.undo()
+	store.undo()
+	await frames(main, 2)
+	check(KitFile.serialize(store.doc) == doc0, "two more undos: the ride as it was")
 	main.set_view("front", true)
 
 
