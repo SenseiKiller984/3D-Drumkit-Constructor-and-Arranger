@@ -7,8 +7,11 @@ class_name Arrangement
 ## those entries.
 
 ## Zones, weights (Importance.WEIGHTS) and limits are the spec's starting
-## values: my call, tuned against the starter kits.
-## Hand zones as a fraction of hand_reach; feet use foot_reach for every value.
+## values: my call, tuned against the starter kits. Every strike point is
+## measured with Reach's own rule (Reach.point), so a piece the reach warning
+## names always gets a tip, however small.
+## Hand zones as a fraction of hand_reach; feet use foot_reach for every value,
+## and must be in front of the hip as Reach asks.
 const HAND_ZONE := {"every_bar": 0.75, "often": 0.90, "sometimes": 1.0, "rarely": Reach.RARELY_STRETCH}
 ## A stick-played head sits from elbow - BAND_BELOW to elbow + BAND_ABOVE.
 const BAND_BELOW := 0.15
@@ -38,7 +41,11 @@ const LOCKED := "It's locked."
 
 ## {} with no throne, else {"body", "line_x", "pieces"}: one entry per playable
 ## item that has a place. An entry's "dist", "zone", "over" and "limb" are its
-## worst strike point's; "centre" is the mean of them all.
+## worst strike point's; "centre" is the mean of them all. "behind" is how far
+## its feet fall short of being in front of the hip and "low" how far its
+## hands' playing area is below the lowest a hand goes (Reach's rules; 0 when
+## met, "behind_by" and "low_by" the same below 0). "past_reach" says Reach
+## finds it too far away, "warned" that Reach warns about it for any reason.
 static func measure(doc: Dictionary, world: Dictionary) -> Dictionary:
 	var body := BodyDims.for_kit(doc, world)
 	if body.is_empty():
@@ -103,10 +110,11 @@ static func pieces_in_order(measured: Dictionary) -> Array[Dictionary]:
 
 
 ## The tips, biggest first, at most MAX_TIPS and at most one per piece: swaps,
-## then too_far, height and angle. Each is {"kind", "ids", "text", "rank",
-## "locked", "fix"}: ids[0] is the piece it is about (a swap's ids are [less
-## played, more played]), rank is the effort it accounts for, and fix starts
-## empty. [] with no throne. Pass `measured` when measure() has already run.
+## then in_front, too_far, height and angle. Each is {"kind", "ids", "text",
+## "rank", "locked", "fix"}: ids[0] is the piece it is about (a swap's ids are
+## [less played, more played]), rank is the effort it accounts for, and fix
+## starts empty. [] with no throne. Pass `measured` when measure() has already
+## run.
 static func tips(doc: Dictionary, world: Dictionary, measured: Dictionary = {}) -> Array[Dictionary]:
 	if measured.is_empty():
 		measured = measure(doc, world)
@@ -190,25 +198,45 @@ static func _swaps(pieces: Array) -> Array[Dictionary]:
 
 
 ## The one tip about a piece on its own, {} when nothing is worth changing.
+## Whatever Reach warns about always gets one, under the 3 cm too: a foot not
+## in front of the hip (that tip wins), a piece past reach, and a playing area
+## below the lowest a hand goes, which is out of easy reach as well.
 static func _piece_tip(doc: Dictionary, e: Dictionary, display: String) -> Dictionary:
 	var weight: float = Importance.WEIGHTS[e["importance"]]
+	var behind: float = e["behind"]
+	if behind > Reach.EPS:
+		return _tip(doc, "in_front", [e["id"]], "%s: %s further forward would put it in front of your hip."
+			% [e["label"], _short(behind, display)], weight * behind * 100.0)
 	var over: float = e["over"]
-	if over >= MIN_CHANGE_M:
-		return _tip(doc, "too_far", [e["id"]], "%s: you play it %s, and it's %s past easy reach."
-			% [e["label"], _how_often(e), Units.format_short(over, display)], weight * over * 100.0)
+	if over >= MIN_CHANGE_M or e["past_reach"]:
+		return _too_far(doc, e, over, display)
 	var off: float = e["height_off"]
 	if absf(off) >= MIN_CHANGE_M:
 		# Only stick drums have a floor to their band; the rest are only capped.
 		var text := "%s: %s %s would put it at elbow height." if STICK_DRUMS.has(e["type"]) \
 			else "%s: %s %s would save lifting your arm."
 		return _tip(doc, "height", [e["id"]], text
-			% [e["label"], Units.format_short(absf(off), display), "lower" if off > 0.0 else "higher"],
+			% [e["label"], _short(absf(off), display), "lower" if off > 0.0 else "higher"],
 			weight * absf(off) * 100.0)
+	if e["low"] > Reach.EPS:
+		return _too_far(doc, e, maxf(over, e["low"]), display)
 	var angle: float = e["angle_off"]
 	if angle >= MIN_CHANGE_DEG:
 		return _tip(doc, "angle", [e["id"]], "%s: tilt it %d° toward you so the stick meets it flat."
 			% [e["label"], roundi(angle)], weight * angle * CM_PER_DEG)
 	return {}
+
+
+## The too_far tip about entry `e`, `distance` out of easy reach.
+static func _too_far(doc: Dictionary, e: Dictionary, distance: float, display: String) -> Dictionary:
+	return _tip(doc, "too_far", [e["id"]], "%s: you play it %s, and it's %s past easy reach."
+		% [e["label"], _how_often(e), _short(distance, display)], Importance.WEIGHTS[e["importance"]] * distance * 100.0)
+
+
+## A distance in the kit's units, at least 1 cm or 1 in, so a piece the reach
+## warning names is never "0 cm" out.
+static func _short(metres: float, display: String) -> String:
+	return Units.format_short(maxf(metres, Units.to_m(1.0, display)), display)
 
 
 static func _how_often(e: Dictionary) -> String:
@@ -256,26 +284,26 @@ static func _measure_piece(doc: Dictionary, it: Dictionary, xf: Transform3D, bod
 	var t := PartRegistry.get_type(type_id)
 	var importance := Importance.of(doc, it)
 	var reach: float = body["hand_reach"]
+	var warn_reach := Reach.hand_reach(body, importance)
 	var sum := Vector3.ZERO
 	var points := t.strike_points(it["params"])
 	var worst := {}
+	var low := -INF
+	var behind := -INF
+	var past := false
+	var warned := false
 	for sp in points:
-		var pos: Vector3 = xf * (sp["pos"] as Vector3)
-		var normal: Vector3 = (xf.basis * (sp["normal"] as Vector3)).normalized()
-		sum += pos
-		var foot: bool = sp["limb"] == "foot"
+		var p := Reach.point(body, xf, sp)
+		sum += p["pos"] as Vector3
+		var foot: bool = p["limb"] == "foot"
 		var zone: float = body["foot_reach"] if foot else HAND_ZONE[importance] * reach
-		var left: Vector3 = body["hip_l" if foot else "shoulder_l"]
-		var right: Vector3 = body["hip_r" if foot else "shoulder_r"]
-		var dist: float
-		if foot:
-			dist = minf(pos.distance_to(left), pos.distance_to(right))
-		else:
-			var ring := float(sp["ring"])
-			dist = minf(Reach.nearest_on_disc(pos, normal, ring, left).distance_to(left),
-				Reach.nearest_on_disc(pos, normal, ring, right).distance_to(right))
+		var dist: float = p["dist"]
 		if worst.is_empty() or dist / zone > worst["dist"] / worst["zone"]:
-			worst = {"limb": "foot" if foot else "hand", "dist": dist, "zone": zone, "normal": normal}
+			worst = {"limb": p["limb"], "dist": dist, "zone": zone, "normal": p["normal"]}
+		low = maxf(low, p["low"])
+		behind = maxf(behind, p["behind"])
+		past = past or Reach.past_reach(p, body, warn_reach)
+		warned = warned or Reach.out_of_reach(p, body, warn_reach)
 
 	var centre := sum / points.size()
 	var to_local := (body["xform"] as Transform3D).affine_inverse()
@@ -300,10 +328,19 @@ static func _measure_piece(doc: Dictionary, it: Dictionary, xf: Transform3D, bod
 		"dist": worst["dist"],
 		"zone": worst["zone"],
 		"over": over,
+		"behind": maxf(0.0, behind),
+		"behind_by": behind,
+		"low": maxf(0.0, low),
+		"low_by": low,
+		"past_reach": past,
+		"warned": warned,
 		"height_off": height_off,
 		"angle_away": angle_away,
 		"angle_off": angle_off,
-		"effort": Importance.WEIGHTS[importance] * (over * 100.0 + absf(height_off) * 100.0 + angle_off * CM_PER_DEG),
+		# Too low to reach and outside the height band are one problem: a
+		# stick drum below the lowest a hand goes is further below its band.
+		"effort": Importance.WEIGHTS[importance] * ((over + maxf(absf(height_off), maxf(0.0, low)) + maxf(0.0, behind)) * 100.0
+			+ angle_off * CM_PER_DEG),
 	}
 
 

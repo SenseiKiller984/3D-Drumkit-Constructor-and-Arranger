@@ -356,3 +356,197 @@ func test_tips_are_fast() -> void:
 		best = minf(best, KitStats.timed(work))
 		runs += 1
 	assert_true(best < 2.0, "%.2f ms at the reference speed (budget 2, best of %d)" % [best, runs])
+
+
+# --- the tips agree with the reach warning -----------------------------------
+
+## A splash of `importance` on its own stand, moved sideways until the nearest
+## point of it is `stretch` × hand_reach from the right shoulder.
+func _splash_at(stretch: float, importance: String) -> Dictionary:
+	var b := KitBuilder.new()
+	b.on_floor("throne", 0, 0)
+	var stand := b.on_floor("straight_cymbal_stand", 90, -10, 0, {"height": 100.0, "tilt": 0.0})
+	b.on(stand, "top", "splash_cymbal")
+	var d := b.doc("Splash")
+	d["items"][2]["importance"] = importance
+	var body := BodyDims.compute(175, 0.56)
+	var target: float = stretch * float(body["hand_reach"])
+	var dist := 0.0
+	for i in 20:
+		var world := KitWorld.compute(d)
+		var it: Dictionary = d["items"][2]
+		var xf: Transform3D = world["xforms"][it["id"]]
+		var sp: Dictionary = PartRegistry.get_type("splash_cymbal").strike_points(it["params"])[0]
+		var p := Reach.nearest_on_disc(xf * (sp["pos"] as Vector3), (xf.basis * (sp["normal"] as Vector3)).normalized(), sp["ring"], body["shoulder_r"])
+		dist = p.distance_to(body["shoulder_r"])
+		d["items"][1]["placement"]["x"] += target - dist
+	assert_near(dist, target, 0.0005, "setup")
+	return d
+
+
+## A kick pedal on its own at (x, z) cm, the throne at the origin.
+func _pedal_at(x_cm: float, z_cm: float) -> Dictionary:
+	var b := KitBuilder.new()
+	b.on_floor("throne", 0, 0)
+	b.on_floor("kick_pedal", x_cm, z_cm)
+	return b.doc("Pedal")
+
+
+## The playable ids Reach.check warns about.
+func _warned(doc: Dictionary) -> Dictionary:
+	var out := {}
+	for w in Reach.check(doc, KitWorld.compute(doc)):
+		for id in w["ids"]:
+			if Importance.playable(KitDoc.find_item(doc, id)["type"]):
+				out[id] = true
+	return out
+
+
+## The reviewer's setups: a splash just past comfortable reach played
+## sometimes, one just past the stretch played rarely, and a kick pedal under
+## the throne. Each has a reach warning, so each has a tip.
+func test_a_reach_warning_always_has_a_tip() -> void:
+	var cases := []
+	for s in [1.005, 1.02]:
+		cases.append(["sometimes splash at %.3f" % s, _splash_at(s, "sometimes")])
+	for s in [1.155, 1.17]:
+		cases.append(["rarely splash at %.3f" % s, _splash_at(s, "rarely")])
+	cases.append(["kick pedal under the throne", _pedal_at(10, -5)])
+	for case in cases:
+		var doc: Dictionary = case[1]
+		var warned := _warned(doc)
+		assert_eq(warned.size(), 1, "setup: %s warns" % case[0])
+		var list := _tips(doc)
+		assert_false(list.is_empty(), "%s: not '%s'" % [case[0], Arrangement.NO_TIPS])
+		for id in warned:
+			assert_false(_tip_for(list, id).is_empty(), "%s: a tip names it" % case[0])
+
+
+func test_a_warned_piece_is_at_least_one_unit_out() -> void:
+	for units in ["in", "cm"]:
+		var doc := _splash_at(1.005, "sometimes")
+		doc["units"] = units
+		var splash: String = doc["items"][2]["id"]
+		var e := Arrangement.entry(_m(doc), splash)
+		assert_true(e["over"] > 0.0 and e["over"] < 0.01, "setup: %.4f" % e["over"])
+		var tip := _tip_for(_tips(doc), splash)
+		assert_eq(tip.get("kind"), "too_far", units)
+		assert_eq(tip.get("text"), "%s: you play it sometimes, and it's 1 %s past easy reach." % [e["label"], units])
+		assert_near(tip.get("rank", 0.0), 1.0 * e["over"] * 100.0, 1e-4)
+
+
+func test_in_front_copy_and_effort() -> void:
+	for units in ["in", "cm"]:
+		var doc := _pedal_at(25, -10)
+		doc["units"] = units
+		var pedal: String = doc["items"][1]["id"]
+		var m := _m(doc)
+		var e := Arrangement.entry(m, pedal)
+		var min_flat := Reach.FOOT_AHEAD * 1.75
+		assert_true(e["behind"] > 0.05 and e["behind"] < min_flat, "setup: behind %.3f" % e["behind"])
+		assert_eq(e["over"], 0.0, "setup: within the foot zone")
+		assert_near(e["effort"], 4.0 * e["behind"] * 100.0, 1e-4)
+		assert_near(Arrangement.effort(m), e["effort"], 1e-4)
+		var list := _tips(doc)
+		assert_eq(list.size(), 1)
+		var tip := _tip_for(list, pedal)
+		assert_eq(tip.get("kind"), "in_front", units)
+		assert_eq(tip.get("text"), "%s: %s further forward would put it in front of your hip." % [e["label"], Units.format_short(e["behind"], units)])
+		assert_near(tip.get("rank", 0.0), 4.0 * e["behind"] * 100.0, 1e-4)
+
+
+## A foot piece both past the foot zone and not in front of the hip gets the
+## one tip, about the hip.
+func test_in_front_wins_over_too_far() -> void:
+	var doc := _pedal_at(25, -10)
+	var world := KitWorld.compute(doc)
+	var measured := Arrangement.measure(doc, world)
+	var pedal: String = doc["items"][1]["id"]
+	var e := Arrangement.entry(measured, pedal)
+	e["over"] = 0.2
+	e["past_reach"] = true
+	var mine := Arrangement.tips(doc, world, measured).filter(func(t: Dictionary) -> bool: return t["ids"].has(pedal))
+	assert_eq(mine.size(), 1)
+	assert_eq(mine[0]["kind"] if mine.size() else "", "in_front")
+
+
+## Reach and the tips use one rule: an entry is "warned" exactly when
+## Reach.check names its piece, whoever plays and however the pieces stand.
+func test_reach_and_the_tips_share_one_rule() -> void:
+	for doc in _reach_kits():
+		var warned := _warned(doc)
+		var m := _m(doc)
+		for e in m["pieces"]:
+			assert_eq(e["warned"], warned.has(e["id"]), "%s: %s" % [doc["name"], e["label"]])
+
+
+## Every playable piece a reach warning names has a tip, as long as the cap
+## leaves room; and the page never says the kit suits you while one warns.
+func test_every_reach_warning_has_a_tip() -> void:
+	var with_warnings := 0
+	for doc in _reach_kits():
+		var warned := _warned(doc)
+		var list := _tips(doc)
+		if warned.is_empty():
+			continue
+		with_warnings += 1
+		assert_false(list.is_empty(), "%s: not '%s'" % [doc["name"], Arrangement.NO_TIPS])
+		if list.size() < Arrangement.MAX_TIPS:
+			for id in warned:
+				assert_false(_tip_for(list, id).is_empty(), "%s: %s" % [doc["name"], Arrangement.entry(_m(doc), id).get("label", id)])
+	assert_true(with_warnings >= 10, "setup: %d kits with warnings" % with_warnings)
+
+
+## The starter kits for drummers short and tall, each at its starting values
+## and with every piece played rarely, then the reviewer's probe kits.
+func _reach_kits() -> Array:
+	var out := []
+	for name in StarterKits.names():
+		for height_cm in [110.0, 140.0, 175.0, 210.0]:
+			for value in ["", "rarely"]:
+				var doc := StarterKits.build(name)
+				doc["drummer"]["height_cm"] = height_cm
+				for it in doc["items"]:
+					if value != "" and Importance.playable(it["type"]):
+						it["importance"] = value
+				doc["name"] = "%s, %d cm%s" % [name, height_cm, ", rarely" if value != "" else ""]
+				out.append(doc)
+	for s in [1.005, 1.02, 1.04]:
+		var d := _splash_at(s, "sometimes")
+		d["name"] = "sometimes splash at %.3f" % s
+		out.append(d)
+	for s in [1.155, 1.17, 1.19]:
+		var d := _splash_at(s, "rarely")
+		d["name"] = "rarely splash at %.3f" % s
+		out.append(d)
+	for spot in [[10, -5], [25, -10], [0, 20]]:
+		var d := _pedal_at(spot[0], spot[1])
+		d["name"] = "kick pedal at %s" % str(spot)
+		out.append(d)
+	var b := KitBuilder.new()
+	b.on_floor("throne", 0, 35)
+	b.on_floor("conga", -40, -10)
+	b.on_floor("conga", 55, -40)
+	var ps := b.on_floor("percussion_stand", 95, -30, 0, {"height": 100.0})
+	b.on(ps, "post", "cowbell")
+	var congas := b.doc("Congas and a cowbell")
+	_first_of_type(congas, "cowbell")["importance"] = "often"
+	out.append(congas)
+	return out
+
+
+## Below the lowest a hand goes is out of easy reach too, as the warning
+## says, even for a piece with no height band to say so.
+func test_a_playing_area_too_low_to_reach_is_too_far() -> void:
+	var doc := StarterKits.build("Rock 5-piece")
+	doc["units"] = "cm"
+	var world := KitWorld.compute(doc)
+	var measured := Arrangement.measure(doc, world)
+	var crash: String = _first_of_type(doc, "crash_cymbal")["id"]
+	var e := Arrangement.entry(measured, crash)
+	assert_eq(_tip_for(Arrangement.tips(doc, world, measured), crash), {}, "setup")
+	e["low"] = 0.02
+	var tip := _tip_for(Arrangement.tips(doc, world, measured), crash)
+	assert_eq(tip.get("kind"), "too_far")
+	assert_eq(tip.get("text"), "%s: you play it sometimes, and it's 2 cm past easy reach." % e["label"])
+	assert_near(tip.get("rank", 0.0), 1.0 * 0.02 * 100.0, 1e-6)

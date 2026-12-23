@@ -51,6 +51,8 @@ static func find(store: KitStore, world: Dictionary, measured: Dictionary, tip: 
 	match tip["kind"]:
 		"too_far":
 			cands = _too_far(ctx, pid)
+		"in_front":
+			_add(cands, _slide(ctx, pid, _chain(ctx, pid)[-1], _metric("in_front", ctx["body"]), true))
 		"height":
 			var h := _nearest_with(ctx, _chain(ctx, pid).slice(1), "height")
 			if h != "":
@@ -108,8 +110,12 @@ static func _context(doc: Dictionary, world: Dictionary, measured: Dictionary) -
 
 
 ## Done when <= 0: how far `e` is from MARGIN inside what a tip of `kind` asks.
+## Out of easy reach (too_far) also counts a playing area below the lowest a
+## hand goes.
 static func _metric(kind: String, body: Dictionary) -> Callable:
 	match kind:
+		"in_front":
+			return func(e: Dictionary) -> float: return float(e["behind_by"]) + MARGIN_M
 		"height":
 			return func(e: Dictionary) -> float:
 				var y: float = (e["centre"] as Vector3).y
@@ -117,7 +123,8 @@ static func _metric(kind: String, body: Dictionary) -> Callable:
 					+ absf(Arrangement.height_off(e["type"], y - MARGIN_M, body))
 		"angle":
 			return func(e: Dictionary) -> float: return float(e["angle_away"]) - (Arrangement.MAX_AWAY_DEG - MARGIN_DEG)
-	return func(e: Dictionary) -> float: return float(e["dist"]) - (float(e["zone"]) - MARGIN_M)
+	return func(e: Dictionary) -> float:
+		return maxf(float(e["dist"]) - (float(e["zone"]) - MARGIN_M), float(e["low_by"]) + MARGIN_M)
 
 
 ## A hand piece: each holder's reach settings, then a slide of its floor
@@ -172,10 +179,11 @@ static func _step(ctx: Dictionary, pid: String, hid: String, key: String, metric
 
 
 ## The floor item `root` slid in SLIDE_STEP_M steps, up to MAX_SLIDE_M, from
-## piece `pid` toward the nearer shoulder (the nearer hip for a foot). Never
-## the throne, nor an item that carries an Every bar piece other than `pid`
-## (the item itself counts: the kick pedal on the bass drum).
-static func _slide(ctx: Dictionary, pid: String, root: String, metric: Callable) -> Dictionary:
+## piece `pid` toward the nearer shoulder (the nearer hip for a foot), or
+## `away` from it. Never the throne, nor an item that carries an Every bar
+## piece other than `pid` (the item itself counts: the kick pedal on the bass
+## drum).
+static func _slide(ctx: Dictionary, pid: String, root: String, metric: Callable, away: bool = false) -> Dictionary:
 	var r: Dictionary = ctx["by_id"][root]
 	if r["placement"]["kind"] != "floor" or r["type"] == "throne":
 		return {}
@@ -192,7 +200,7 @@ static func _slide(ctx: Dictionary, pid: String, root: String, metric: Callable)
 	var a: Vector3 = body["hip_l" if foot else "shoulder_l"]
 	var b: Vector3 = body["hip_r" if foot else "shoulder_r"]
 	var to: Vector3 = a if c0.distance_to(a) <= c0.distance_to(b) else b
-	var dir := Vector3(to.x - c0.x, 0.0, to.z - c0.z)
+	var dir := Vector3(to.x - c0.x, 0.0, to.z - c0.z) * (-1.0 if away else 1.0)
 	if dir.length() < EPS:
 		return {}
 	dir = dir.normalized()
@@ -368,10 +376,16 @@ static func _candidate(ctx: Dictionary, variant: Dictionary, w: Dictionary, root
 	return {"changes": changes, "cost": moved_m * 100.0 + SETTING_COST * settings}
 
 
+## Whether entry `a` is no worse than `b` was: no more effort (unless
+## `any_effort`), no new reach warning, and no problem grown big enough for a
+## tip; anything the reach warning names always is.
 static func _no_worse(b: Dictionary, a: Dictionary, any_effort: bool) -> bool:
 	if not any_effort and float(a["effort"]) > float(b["effort"]) + EPS:
 		return false
-	for part in [["over", Arrangement.MIN_CHANGE_M], ["height_off", Arrangement.MIN_CHANGE_M], ["angle_off", Arrangement.MIN_CHANGE_DEG]]:
+	if a["warned"] and not b["warned"]:
+		return false
+	for part in [["over", Arrangement.MIN_CHANGE_M], ["height_off", Arrangement.MIN_CHANGE_M], ["angle_off", Arrangement.MIN_CHANGE_DEG],
+			["behind", Reach.EPS], ["low", Reach.EPS]]:
 		var was := absf(float(b[part[0]]))
 		var now := absf(float(a[part[0]]))
 		if now > was + EPS and now >= float(part[1]):

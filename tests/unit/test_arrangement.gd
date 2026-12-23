@@ -69,7 +69,8 @@ func test_entries_hold_every_key() -> void:
 	var m := _m(doc)
 	var e := _entry_of(m, "snare_drum")
 	for key in ["id", "type", "label", "importance", "limb", "centre", "local", "dx", "side",
-			"dist", "zone", "over", "height_off", "angle_away", "angle_off", "effort"]:
+			"dist", "zone", "over", "behind", "behind_by", "low", "low_by", "past_reach", "warned",
+			"height_off", "angle_away", "angle_off", "effort"]:
 		assert_true(e.has(key), key)
 	assert_eq(Arrangement.entry(m, e["id"]), e)
 	assert_eq(Arrangement.entry(m, "nothing"), {})
@@ -169,6 +170,9 @@ func test_feet_use_the_foot_rule() -> void:
 		assert_near(pedal["over"], maxf(0.0, pedal["dist"] - pedal["zone"]), 1e-9)
 		assert_eq(pedal["height_off"], 0.0)
 		assert_eq(pedal["angle_off"], 0.0)
+		assert_eq(pedal["behind"], 0.0, "in front of the hip")
+		assert_true(pedal["behind_by"] < 0.0, "by %.3f" % pedal["behind_by"])
+		assert_eq(pedal["warned"], false)
 
 
 func test_no_throne_no_measure() -> void:

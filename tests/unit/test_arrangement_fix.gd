@@ -140,7 +140,10 @@ func _worse(before: Dictionary, after: Dictionary, exempt: Array) -> Array:
 		var a := Arrangement.entry(after, b["id"])
 		if not exempt.has(b["id"]) and float(a["effort"]) > float(b["effort"]) + 1e-6:
 			out.append("%s: effort %.2f -> %.2f" % [b["label"], b["effort"], a["effort"]])
-		for part in [["over", Arrangement.MIN_CHANGE_M], ["height_off", Arrangement.MIN_CHANGE_M], ["angle_off", Arrangement.MIN_CHANGE_DEG]]:
+		if a["warned"] and not b["warned"]:
+			out.append("%s: a new reach warning" % b["label"])
+		for part in [["over", Arrangement.MIN_CHANGE_M], ["height_off", Arrangement.MIN_CHANGE_M], ["angle_off", Arrangement.MIN_CHANGE_DEG],
+				["behind", Reach.EPS], ["low", Reach.EPS]]:
 			var was := absf(float(b[part[0]]))
 			var now := absf(float(a[part[0]]))
 			if now > was + 1e-6 and now >= float(part[1]):
@@ -747,3 +750,63 @@ func test_a_setting_may_not_put_pieces_outside() -> void:
 	var before := KitFile.serialize(store.doc)
 	assert_true(store.apply_changes(squeeze) != "")
 	assert_eq(KitFile.serialize(store.doc), before)
+
+
+# --- in front of the hip -----------------------------------------------------
+
+## A 20" bass drum at (x, z) cm with its pedal, the throne at the origin.
+func _kick_at(x_cm: float, z_cm: float) -> Dictionary:
+	var b := KitBuilder.new()
+	b.on_floor("throne", 0, 0)
+	var kick := b.on_floor("kick_drum", x_cm, z_cm, 0, {"diameter": 20.0, "depth": 16.0})
+	b.on(kick, "pedal", "kick_pedal")
+	return b.doc("Kick")
+
+
+## A pedal beside the right hip: the fix slides its bass drum, and nothing
+## else, away from the hip until the pedal is in front of it, on its side of
+## the line, and the reach warning is gone.
+func test_in_front_fix_slides_the_pedal_away_from_the_hip() -> void:
+	var store := KitStore.new(_kick_at(35, -50))
+	var kick: String = store.doc["items"][1]["id"]
+	var pedal: String = store.doc["items"][2]["id"]
+	var m := _m(store.doc)
+	var e := Arrangement.entry(m, pedal)
+	assert_true(Overlap.check(store.doc, KitWorld.compute(store.doc)).is_empty(), "setup: nothing overlaps")
+	var got := _fix_for(store, pedal)
+	assert_eq(got.get("tip", {}).get("kind"), "in_front", "setup")
+	assert_false(Reach.check(store.doc, KitWorld.compute(store.doc)).is_empty(), "setup: the warning")
+	var fix: Array = got.get("fix", [])
+	assert_eq(fix.size(), 1, str(fix))
+	if fix.size() != 1:
+		return
+	assert_eq(fix[0].get("id"), kick)
+	assert_true(fix[0].has("placement") and not fix[0].has("params"), str(fix[0]))
+	assert_eq(store.apply_changes(fix), "")
+	var after := _m(store.doc)
+	var a := Arrangement.entry(after, pedal)
+	assert_eq(a["behind"], 0.0, "in front of the hip")
+	assert_eq(a["side"], e["side"])
+	var hip: Vector3 = m["body"]["hip_r"]
+	var flat := func(c: Vector3) -> float: return Vector2(c.x - hip.x, c.z - hip.z).length()
+	assert_true(flat.call(a["centre"]) > flat.call(e["centre"]), "away from the hip")
+	assert_eq(Reach.check(store.doc, KitWorld.compute(store.doc)), [])
+	assert_eq(_worse(m, after, []), [])
+	assert_true(store.undo())
+	assert_false(store.can_undo(), "one undo step")
+
+
+## The hi-hat stand carries the hi-hat cymbals, played every bar, so it is
+## never slid: its pedal behind the hip is advice with no Fix.
+func test_in_front_on_the_hihat_stand_is_advice_only() -> void:
+	var doc := StarterKits.build("Rock 5-piece")
+	var stand := _first_of_type(doc, "hihat_stand")
+	var m := _m(doc)
+	var hip: Vector3 = m["body"]["hip_l"]
+	var pedal := Arrangement.entry(m, stand["id"])
+	stand["placement"]["x"] = float(stand["placement"]["x"]) + hip.x - (pedal["centre"] as Vector3).x
+	stand["placement"]["z"] = float(stand["placement"]["z"]) + hip.z - (pedal["centre"] as Vector3).z + 0.05
+	var store := KitStore.new(doc)
+	var got := _fix_for(store, stand["id"])
+	assert_eq(got.get("tip", {}).get("kind"), "in_front", "setup: %s" % str(got.get("tip", {}).get("text")))
+	assert_eq(got.get("fix"), [])
