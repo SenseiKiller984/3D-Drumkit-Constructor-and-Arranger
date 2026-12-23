@@ -3,9 +3,10 @@ extends PanelPage
 ## The Tips page: the effort number, the arrangement tips with Show and Fix,
 ## and how often each piece is played. A view only: it shows what show_tips
 ## was last given and measures nothing itself; Show and Fix are asked of the
-## owner. Tip rows are rebuilt each time; the importance list is rebuilt only
-## when its pieces or their order change, so a choice can refresh the page
-## from inside its own signal.
+## owner. Tip rows are rebuilt each time. The importance list keeps a row for
+## each piece: a reorder moves the rows and a new name or importance changes
+## them in place; only a piece added or gone makes or frees a row, freed
+## later, so a choice can refresh the page from inside its own signal.
 
 signal show_requested(index: int)
 signal fix_requested(index: int)
@@ -20,9 +21,8 @@ var _tips: VBoxContainer
 var _pieces_head: VBoxContainer
 var _pieces: VBoxContainer
 var _rows: Array[Dictionary] = []
-var _choices := {}  # id -> OptionButton
-## The ids and labels the importance list was built from.
-var _listed := []
+## The importance list's rows by piece id: {"row", "label", "choice"}.
+var _piece_rows := {}
 
 
 func _init() -> void:
@@ -45,8 +45,7 @@ func build(p_store: KitStore) -> void:
 	store = p_store
 	_clear(_body)
 	_rows.clear()
-	_choices.clear()
-	_listed = []
+	_piece_rows.clear()
 	_effort = _text(_body, "", "TitleLabel")
 	_caption = _text(_body, CAPTION, "DimLabel")
 	_effort.visible = false
@@ -87,7 +86,7 @@ func tip_row(i: int) -> Dictionary:
 
 ## The importance list's choice for piece `id`, null if it isn't listed.
 func importance_choice(id: String) -> OptionButton:
-	return _choices.get(id)
+	return _piece_rows[id]["choice"] if _piece_rows.has(id) else null
 
 
 func _fill_tips(has_body: bool, tips: Array) -> void:
@@ -120,26 +119,41 @@ func _fill_tips(has_body: bool, tips: Array) -> void:
 
 func _fill_pieces(pieces: Array) -> void:
 	_pieces_head.visible = not pieces.is_empty()
-	var listed := pieces.map(func(p: Dictionary) -> Array: return [p["id"], p["label"]])
-	if listed != _listed:
-		_listed = listed
-		_clear(_pieces)
-		_choices.clear()
-		for p in pieces:
-			_add_piece(p["id"], p["label"])
+	var wanted := {}
 	for p in pieces:
-		(_choices[p["id"]] as OptionButton).select(Importance.VALUES.find(p["importance"]))
+		wanted[p["id"]] = true
+	for id in _piece_rows.keys():
+		if not wanted.has(id):
+			var gone: Control = _piece_rows[id]["row"]
+			_pieces.remove_child(gone)
+			gone.queue_free()
+			_piece_rows.erase(id)
+	for i in pieces.size():
+		var p: Dictionary = pieces[i]
+		if not _piece_rows.has(p["id"]):
+			_piece_rows[p["id"]] = _add_piece(p["id"])
+		var r: Dictionary = _piece_rows[p["id"]]
+		var label: Label = r["label"]
+		var choice: OptionButton = r["choice"]
+		if label.text != p["label"]:
+			label.text = p["label"]
+			choice.tooltip_text = p["label"]
+		if (r["row"] as Control).get_index() != i:
+			_pieces.move_child(r["row"], i)
+		var at := Importance.VALUES.find(p["importance"])
+		if choice.selected != at:
+			choice.select(at)
 
 
-func _add_piece(id: String, label: String) -> void:
+## A new row for piece `id`, at the end of the list, its label still to set.
+func _add_piece(id: String) -> Dictionary:
 	var row := HBoxContainer.new()
 	_pieces.add_child(row)
-	var l := _text(row, label)
+	var l := _text(row, "")
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	l.custom_minimum_size.x = 60
 	var choice := PropertiesPanel.importance_option()
-	choice.tooltip_text = label
 	choice.item_selected.connect(func(i: int) -> void:
 		store.set_importance(PackedStringArray([id]), Importance.VALUES[i]))
 	row.add_child(choice)
-	_choices[id] = choice
+	return {"row": row, "label": l, "choice": choice}

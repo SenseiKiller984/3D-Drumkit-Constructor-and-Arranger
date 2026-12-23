@@ -170,12 +170,73 @@ func test_refreshing_from_inside_a_choice_is_safe() -> void:
 	assert_eq(first.selected, Importance.VALUES.find("rarely"))
 	order[0] = [snare, ride]
 	first.get_popup().index_pressed.emit(Importance.VALUES.find("sometimes"))
-	assert_true(p.importance_choice(ride) != first, "setup: the list was rebuilt")
-	assert_true(is_instance_valid(first) and first.get_parent().is_queued_for_deletion(), "freed later, not under its signal")
+	assert_true(p.importance_choice(ride) == first, "reordered: the same choice, moved")
+	assert_false(first.get_parent().is_queued_for_deletion(), "kept")
 	assert_eq(p.importance_choice(ride).selected, Importance.VALUES.find("sometimes"))
 	assert_eq(_labels(p).slice(-2), ["Piece " + snare, "Piece " + ride])
+	# Its own piece gone from the list, from inside its own signal: freed
+	# later, not under its signal.
+	order[0] = [snare]
+	first.get_popup().index_pressed.emit(Importance.VALUES.find("often"))
+	assert_eq(p.importance_choice(ride), null, "gone from the list")
+	assert_true(is_instance_valid(first) and first.get_parent().is_queued_for_deletion(), "freed later, not under its signal")
+	assert_eq(_labels(p).slice(-1), ["Piece " + snare])
 	s.changed.disconnect(refresh)  # it holds the store that holds it
 	_free()
+
+
+## The list keeps a row for each piece: a reorder moves the rows, a new name
+## changes the label where it is, and only a piece added or gone makes or
+## frees a row.
+func test_importance_rows_are_kept_by_piece() -> void:
+	var s := _store()
+	var ride := _of_type(s.doc, "ride_cymbal")
+	var snare := _of_type(s.doc, "snare_drum")
+	var kick := _of_type(s.doc, "kick_drum")
+	var p := _panel(s)
+	p.show_tips(_result([], _pieces(s, [ride, snare, kick])))
+	var choices := {}
+	var labels := {}
+	for id in [ride, snare, kick]:
+		choices[id] = p.importance_choice(id)
+		labels[id] = _row_label(p, id)
+	p.show_tips(_result([], _pieces(s, [kick, ride, snare])))
+	for id in [ride, snare, kick]:
+		assert_true(p.importance_choice(id) == choices[id], "reorder: the same choice")
+	assert_eq(_labels(p).slice(-3), ["Piece " + kick, "Piece " + ride, "Piece " + snare])
+
+	var renamed := _pieces(s, [kick, ride, snare])
+	renamed[1]["label"] = "Ride 22"
+	s.set_importance(PackedStringArray([ride]), "rarely")
+	renamed[1]["importance"] = "rarely"
+	p.show_tips(_result([], renamed))
+	assert_true(_row_label(p, ride) == labels[ride], "rename: the same label")
+	assert_eq(labels[ride].text, "Ride 22")
+	assert_eq(choices[ride].tooltip_text, "Ride 22")
+	assert_eq(choices[ride].selected, Importance.VALUES.find("rarely"), "the importance, in place")
+
+	p.show_tips(_result([], _pieces(s, [kick, snare])))
+	assert_eq(p.importance_choice(ride), null, "removed: no choice")
+	assert_true(choices[ride].get_parent().is_queued_for_deletion(), "removed: its row goes")
+	assert_eq(_labels(p).slice(-2), ["Piece " + kick, "Piece " + snare])
+
+	var hihat := _of_type(s.doc, "hihat_cymbals")
+	p.show_tips(_result([], _pieces(s, [kick, hihat, snare])))
+	assert_true(p.importance_choice(hihat) != null, "added: a choice")
+	assert_true(p.importance_choice(kick) == choices[kick] and p.importance_choice(snare) == choices[snare], "the others kept")
+	assert_eq(_labels(p).slice(-3), ["Piece " + kick, "Piece " + hihat, "Piece " + snare])
+	_free()
+
+
+## The label in piece `id`'s row of the importance list.
+func _row_label(p: TipsPanel, id: String) -> Label:
+	var choice := p.importance_choice(id)
+	if choice == null:
+		return null
+	for c in choice.get_parent().get_children():
+		if c is Label:
+			return c
+	return null
 
 
 func test_buttons_are_finger_sized_on_touch() -> void:
