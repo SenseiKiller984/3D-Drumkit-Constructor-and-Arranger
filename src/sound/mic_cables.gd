@@ -24,6 +24,7 @@ const _SAMPLE := 0.005
 const _OVER_TOP := 0.005  # the level run above the drum's highest point
 const _STEP := 0.02  # how often the level run tries to drop
 const _PAST_SIDE := 0.02  # the level run gives up this far past the drum's footprint
+const _UNDER := 0.02  # how far below a drum the cable crosses to its mount
 const _NAMES := {"xlr": "XLR mic cable", "snake": "Digital snake (Cat5 / fibre reel)"}
 
 
@@ -33,15 +34,16 @@ const _NAMES := {"xlr": "XLR mic cable", "snake": "Digital snake (Cat5 / fibre r
 ## (an orphan, or on one) has none.
 static func runs(doc: Dictionary, world: Dictionary) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
+	var drums := {}  # id -> _drum, worked out once for all the runs
 	for src in Patch.sources(doc):
 		if src["to"] != "":
-			_add(out, "xlr", doc, world, src["id"], src["to"])
+			_add(out, "xlr", doc, world, src["id"], src["to"], drums)
 	for it in doc["items"]:
 		if it["type"] != "stage_box":
 			continue
 		var desk := KitDoc.find_item(doc, it["params"]["console"])
 		if desk.get("type", "") == "mixing_console":
-			_add(out, "snake", doc, world, it["id"], desk["id"])
+			_add(out, "snake", doc, world, it["id"], desk["id"], drums)
 	return out
 
 
@@ -69,11 +71,13 @@ static func length_label(value: float, display: String) -> String:
 
 
 ## Piece `id`'s cable from where it leaves the piece down to the floor: through
-## each socket it is mounted by, then down the stand it all stands on. When that
-## stands on a drum the drop would go through, the cable first runs level over
+## each socket it is mounted by, then down the stand it all stands on. Where the
+## way from a drum's hoop to its mount would go through the drum, it goes down
+## outside the drum, under it and up to the mount instead. When what it all
+## stands on is a drum the drop would go through, the cable first runs level over
 ## it, toward `toward` (x, z; else by the nearest side), until a drop clears it.
 ## Empty when the piece isn't placed or has no cable.
-static func down_path(doc: Dictionary, world: Dictionary, id: String, toward: Variant = null) -> PackedVector3Array:
+static func down_path(doc: Dictionary, world: Dictionary, id: String, toward: Variant = null, drums: Dictionary = {}) -> PackedVector3Array:
 	var it := KitDoc.find_item(doc, id)
 	if not _placed(doc, world, it):
 		return PackedVector3Array()
@@ -83,7 +87,14 @@ static func down_path(doc: Dictionary, world: Dictionary, id: String, toward: Va
 	var pts := PackedVector3Array([(world["xforms"][id] as Transform3D) * (anchor as Vector3)])
 	while it["placement"]["kind"] == "mount":
 		var p: Dictionary = it["placement"]
-		pts.append(KitWorld.socket_world(doc, world, p["parent"], p["socket"], float(p["along"])).origin)
+		var to := KitWorld.socket_world(doc, world, p["parent"], p["socket"], float(p["along"])).origin
+		# A cable that has come onto a drum has to get from there to its mount.
+		if pts.size() > 1 and PartRegistry.get_type(it["type"]).category == "drums":
+			var drum := _drum(drums, world, it)
+			var from := pts[pts.size() - 1]
+			if _goes_through(drum, from, to):
+				_go_under(pts, drum, to)
+		pts.append(to)
 		it = KitDoc.find_item(doc, p["parent"])
 	var root := PartRegistry.get_type(it["type"])
 	if root is MicStand:
@@ -94,7 +105,7 @@ static func down_path(doc: Dictionary, world: Dictionary, id: String, toward: Va
 	for i in range(1, pts.size()):
 		pts[i].y = maxf(pts[i].y, _floor_y(env, pts[i].x, pts[i].z))
 	if root.category == "drums":
-		_drape(pts, root, it, world["xforms"][it["id"]], env, toward)
+		_drape(pts, _drum(drums, world, it), env, toward)
 	var last := pts[pts.size() - 1]
 	pts.append(Vector3(last.x, _floor_y(env, last.x, last.z), last.z))
 	return _without_repeats(pts)
@@ -113,13 +124,14 @@ static func build(run: Dictionary) -> Node3D:
 	return node
 
 
-static func _add(out: Array[Dictionary], kind: String, doc: Dictionary, world: Dictionary, from: String, to: String) -> void:
+static func _add(out: Array[Dictionary], kind: String, doc: Dictionary, world: Dictionary, from: String, to: String,
+		drums: Dictionary) -> void:
 	var target := KitDoc.find_item(doc, to)
 	if not _placed(doc, world, target):
 		return
 	var t := PartRegistry.get_type(target["type"])
 	var end: Vector3 = (world["xforms"][to] as Transform3D) * (t.cable_anchor(target["params"]) as Vector3)
-	var points := down_path(doc, world, from, Vector2(end.x, end.z))
+	var points := down_path(doc, world, from, Vector2(end.x, end.z), drums)
 	if points.is_empty():
 		return
 	var env: Dictionary = doc["environment"]
@@ -146,23 +158,109 @@ static func _add(out: Array[Dictionary], kind: String, doc: Dictionary, world: D
 		"standard": standard(length, kind, display), "unit": "m" if display == Units.CM else "ft"})
 
 
-## Where the straight drop from the last of `pts` would go through the drum
-## `item` it stands on, adds the level run over the drum to the first step from
-## which a drop clears it (at most to the edge of its box).
-static func _drape(pts: PackedVector3Array, t: PartType, item: Dictionary, xform: Transform3D, env: Dictionary, toward: Variant) -> void:
-	var shapes := ModelShapes.of(t, item["params"])
-	var cores: Array = shapes.map(func(s: Dictionary) -> Dictionary: return Overlap.shrunk(s, _THROUGH))
-	var into := xform.affine_inverse()
-	var from := pts[pts.size() - 1]
-	if not _goes_through(cores, into, from, _floor_y(env, from.x, from.z)):
-		return
-	# The drum's local box.
+## Drum `item`'s shapes as the cables need them, kept in `drums`: {"xform",
+## "into" (world to drum), "cores" (its shapes _THROUGH smaller, those with
+## anything left), "boxes" (the box round each core), "box" (the drum's local
+## box), "sphere" (its bounds), "bottom" (its lowest point's world height)}.
+static func _drum(drums: Dictionary, world: Dictionary, item: Dictionary) -> Dictionary:
+	if drums.has(item["id"]):
+		return drums[item["id"]]
+	var t := PartRegistry.get_type(item["type"])
+	var xform: Transform3D = world["xforms"][item["id"]]
+	var cores: Array[Dictionary] = []
+	var boxes: Array[AABB] = []
 	var low := Vector3.ONE * INF
 	var high := -low
-	for s in shapes:
+	var bottom := INF
+	for s in ModelShapes.of(t, item["params"]):
 		for q in ModelShapes.extremes(s):
 			low = low.min(q)
 			high = high.max(q)
+			bottom = minf(bottom, (xform * q).y)
+		var core := Overlap.shrunk(s, _THROUGH)
+		if _is_empty(core):
+			continue
+		var pts := ModelShapes.extremes(core)
+		var box := AABB(pts[0], Vector3.ZERO)
+		for q in pts:
+			box = box.expand(q)
+		cores.append(core)
+		boxes.append(box.grow(0.002))  # the extremes of a round side fall just short of it
+	var drum := {"xform": xform, "into": xform.affine_inverse(), "cores": cores, "boxes": boxes,
+		"box": AABB(low, high - low), "sphere": ModelShapes.bounds_of(t, item["params"]), "bottom": bottom}
+	drums[item["id"]] = drum
+	return drum
+
+
+static func _is_empty(s: Dictionary) -> bool:
+	match s["type"]:
+		"box":
+			var h: Vector3 = s["half"]
+			return minf(h.x, minf(h.y, h.z)) <= 0.0
+		"cylinder":
+			return float(s["radius"]) <= 0.0 or float(s["half_height"]) <= 0.0
+	return float(s["radius"]) <= 0.0
+
+
+## Whether the straight line from a to b (world) goes into one of the drum's
+## cores. Only the cores whose boxes it meets are sampled.
+static func _goes_through(drum: Dictionary, a: Vector3, b: Vector3) -> bool:
+	var la: Vector3 = (drum["into"] as Transform3D) * a
+	var lb: Vector3 = (drum["into"] as Transform3D) * b
+	var sphere: Dictionary = drum["sphere"]
+	if sphere.is_empty():
+		return false
+	var centre: Vector3 = sphere["center"]
+	if Geometry3D.get_closest_point_to_segment(centre, la, lb).distance_to(centre) > float(sphere["radius"]):
+		return false
+	if (drum["box"] as AABB).intersects_segment(la, lb) == null:
+		return false
+	var near: Array[Dictionary] = []
+	for i in (drum["cores"] as Array).size():
+		if (drum["boxes"][i] as AABB).intersects_segment(la, lb) != null:
+			near.append(drum["cores"][i])
+	if near.is_empty():
+		return false
+	var steps := maxi(ceili(la.distance_to(lb) / _SAMPLE), 1)
+	for k in steps + 1:
+		var q := la.lerp(lb, float(k) / steps)
+		for s in near:
+			if Overlap.contains(s, q):
+				return true
+	return false
+
+
+## From the last of `pts`, on the drum, down its side and under it to below
+## `to`. On the high side of a tilted drum, whose underside leans out past the
+## point, the cable first steps out until its drop is clear.
+static func _go_under(pts: PackedVector3Array, drum: Dictionary, to: Vector3) -> void:
+	var from := pts[pts.size() - 1]
+	var low := minf(float(drum["bottom"]) - _UNDER, to.y)
+	var centre: Vector3 = (drum["xform"] as Transform3D) * (drum["box"] as AABB).get_center()
+	var away := Vector3(from.x - centre.x, 0.0, from.z - centre.z).normalized()
+	var side := from
+	var gone := 0.0
+	while gone < (drum["box"] as AABB).size.length() and _goes_through(drum, side, Vector3(side.x, low, side.z)):
+		gone += _STEP
+		side = from + away * gone
+	if gone > 0.0:
+		side += away * _THROUGH
+		pts.append(side)
+	pts.append(Vector3(side.x, low, side.z))
+	pts.append(Vector3(to.x, low, to.z))
+
+
+## Where the straight drop from the last of `pts` would go through the drum it
+## stands on, adds the level run over the drum to the first step from which a
+## drop clears it (at most to the edge of its box).
+static func _drape(pts: PackedVector3Array, drum: Dictionary, env: Dictionary, toward: Variant) -> void:
+	var from := pts[pts.size() - 1]
+	if not _goes_through(drum, from, Vector3(from.x, _floor_y(env, from.x, from.z), from.z)):
+		return
+	var xform: Transform3D = drum["xform"]
+	var into: Transform3D = drum["into"]
+	var low: Vector3 = (drum["box"] as AABB).position
+	var high: Vector3 = (drum["box"] as AABB).end
 	var level := maxf(from.y, (xform * high).y + _OVER_TOP)
 	var here3 := into * from
 	var here := Vector2(here3.x, here3.z)
@@ -193,25 +291,12 @@ static func _drape(pts: PackedVector3Array, t: PartType, item: Dictionary, xform
 	while gone < run:
 		gone = minf(gone + _STEP, run)
 		var p: Vector3 = along.call(gone)
-		if not _goes_through(cores, into, p, _floor_y(env, p.x, p.z)):
+		if not _goes_through(drum, p, Vector3(p.x, _floor_y(env, p.x, p.z), p.z)):
 			break
 	# A drop that passes the check may still be that margin deep in the shell.
 	var exit: Vector3 = along.call(minf(gone + _THROUGH, run))
 	pts.append(Vector3(from.x, level, from.z))
 	pts.append(Vector3(exit.x, level, exit.z))
-
-
-## Whether a straight drop from `from` enters any of `cores`, shapes in the
-## space `into` brings it to.
-static func _goes_through(cores: Array, into: Transform3D, from: Vector3, floor_y: float) -> bool:
-	var y := from.y
-	while y > floor_y:
-		var q := into * Vector3(from.x, y, from.z)
-		for s in cores:
-			if Overlap.contains(s, q):
-				return true
-		y -= _SAMPLE
-	return false
 
 
 ## Whether `item` and everything it is mounted on is a known piece that sits

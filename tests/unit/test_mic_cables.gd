@@ -339,3 +339,77 @@ func test_the_kick_drape_drops_close_to_the_shell() -> void:
 	var q: Vector3 = into * pts[drop]
 	var out := Vector2(maxf(absf(q.x) - r, 0.0), maxf(absf(q.z) - half, 0.0)).length()
 	assert_true(out <= 0.08, "drops %.3f m out from the shell" % out)
+
+
+## How many points, every 1 cm along `pts`, are at least 1 cm inside the shapes
+## of drum `drum`.
+func _samples_inside(doc: Dictionary, world: Dictionary, drum: Dictionary, pts: PackedVector3Array) -> int:
+	var into := (world["xforms"][drum["id"]] as Transform3D).affine_inverse()
+	var cores := ModelShapes.of(PartRegistry.get_type(drum["type"]), drum["params"]).map(
+		func(s: Dictionary) -> Dictionary: return Overlap.shrunk(s, 0.01))
+	var inside := 0
+	for i in range(1, pts.size()):
+		var steps := maxi(ceili(pts[i - 1].distance_to(pts[i]) / 0.01), 1)
+		for k in steps + 1:
+			var q: Vector3 = into * pts[i - 1].lerp(pts[i], float(k) / steps)
+			if cores.any(func(s: Dictionary) -> bool: return Overlap.contains(s, q)):
+				inside += 1
+	return inside
+
+
+func _first_of(doc: Dictionary, type: String) -> Dictionary:
+	return doc["items"].filter(func(it: Dictionary) -> bool: return it["type"] == type)[0]
+
+
+## Checks the one run of `doc` against its snare: under it, never through it.
+func _assert_clear_of_the_snare(doc: Dictionary, what: String) -> void:
+	var world := KitWorld.compute(doc)
+	var runs := MicCables.runs(doc, world)
+	assert_eq(runs.size(), 1, what)
+	if runs.size() == 1:
+		assert_eq(_samples_inside(doc, world, _first_of(doc, "snare_drum"), runs[0]["points"]), 0,
+			"%s: samples inside the snare" % what)
+
+
+func test_a_snare_mic_cable_goes_down_the_outside_of_the_snare() -> void:
+	_assert_clear_of_the_snare(_rock_with_clip_on("snare_drum")["doc"], "clip-on")
+
+
+func test_a_rim_clip_snare_cable_goes_down_the_outside_of_the_snare() -> void:
+	var doc := StarterKits.build("Rock 5-piece")
+	var b := KitBuilder.new()
+	var box := b.on_floor("stage_box", 200, 0)
+	var clip := b.on(_first_of(doc, "snare_drum")["id"], "hoop", "drum_rim_clip", {}, 0.3, 0.0)
+	b.on(clip, "clip", "instrument_mic", {"plug": box, "input": 1})
+	doc["items"].append_array(b.doc("t")["items"])
+	_assert_clear_of_the_snare(doc, "rim clip")
+
+
+func test_cables_clear_a_steeply_tilted_snare_from_anywhere_on_its_hoop() -> void:
+	for along in [0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875]:
+		var kit := _rock_with_clip_on("snare_drum")
+		var doc: Dictionary = kit["doc"]
+		_first_of(doc, "snare_stand")["params"]["tilt"] = 30.0
+		KitDoc.find_item(doc, kit["mic"])["placement"]["along"] = along
+		_assert_clear_of_the_snare(doc, "along %s" % along)
+
+
+func test_drum_mic_cables_rebuild_quickly() -> void:
+	var doc := StarterKits.build("Rock 5-piece")
+	var b := KitBuilder.new()
+	var box := b.on_floor("stage_box", 200, 0)
+	var input := 1
+	for it in doc["items"]:
+		if it["type"] in ["snare_drum", "rack_tom", "floor_tom"]:
+			var hoop: Socket = PartRegistry.get_type(it["type"]).sockets(it["params"]).filter(
+				func(s: Socket) -> bool: return s.kind == Socket.HOOP)[0]
+			b.on(it["id"], hoop.id, "clip_on_drum_mic", {"plug": box, "input": input})
+			input += 1
+	doc["items"].append_array(b.doc("t")["items"])
+	var world := KitWorld.compute(doc)
+	assert_eq(MicCables.runs(doc, world).size(), 4)  # also warms the model shapes
+	var work := func() -> void: MicCables.runs(doc, world)
+	var best := INF
+	for i in 3:
+		best = minf(best, KitStats.timed(work))
+	assert_true(best < 10.0, "%.2f ms at the reference speed (budget 10, best of 3)" % best)
