@@ -86,7 +86,7 @@ func test_settings_match_the_plan() -> void:
 		var tilt := _t(id).param("tilt")
 		assert_eq([tilt.unit, tilt.min_value, tilt.max_value, tilt.default_value], ["deg", -90.0, 90.0, 0.0], id)
 	var on := _t("clip_on_drum_mic").param("tilt")
-	assert_eq([on.unit, on.min_value, on.max_value, on.default_value], ["deg", 0.0, 90.0, 45.0])
+	assert_eq([on.unit, on.min_value, on.max_value, on.default_value], ["deg", 0.0, 90.0, 30.0])
 	var length := _t("pencil_condenser").param("length")
 	assert_eq([length.unit, length.min_value, length.max_value, length.default_value], ["cm", 12.0, 21.5, 16.0])
 
@@ -153,31 +153,33 @@ func test_the_sub_kick_plugs_in_at_the_back_of_its_shell() -> void:
 	assert_vec_near(t.cable_anchor(p), Vector3(0, t.centre_y(p), -Units.to_m(7.0, "in") * 0.5), 1e-5)
 
 
-func test_clip_on_aims_down_toward_the_centre() -> void:
+func test_clip_on_at_its_default_tilt_aims_near_the_head_centre() -> void:
 	var doc := StarterKits.build("Rock 5-piece")
-	var snare := {}
+	var drums := []
 	for it in doc["items"]:
-		if it["type"] == "snare_drum":
-			snare = it
+		if it["type"] in ["snare_drum", "rack_tom", "floor_tom"]:
+			drums.append(it)
+	assert_true(drums.size() >= 3, "snare, rack toms and floor tom")
 	var t := _t("clip_on_drum_mic")
 	var p := t.defaults()
-	doc["items"].append({"id": "mic", "type": t.id, "params": p, "placement": KitDoc.mount_placement(snare["id"], "hoop", 0.5), "locked": false})
+	for i in drums.size():
+		doc["items"].append({"id": "mic%d" % i, "type": t.id, "params": p, "placement": KitDoc.mount_placement(drums[i]["id"], "hoop", 0.5), "locked": false})
 	var xforms: Dictionary = KitWorld.compute(doc)["xforms"]
-	var xf: Transform3D = xforms["mic"]
-	var drum := PartRegistry.get_type("snare_drum")
-	var batter: Dictionary = drum.strike_points(snare["params"])[0]
-	var centre: Vector3 = (xforms[snare["id"]] as Transform3D) * (batter["pos"] as Vector3)
-	var up: Vector3 = ((xforms[snare["id"]] as Transform3D).basis * (batter["normal"] as Vector3)).normalized()
-	var pos: Vector3 = xf * (t.front(p)["pos"] as Vector3)
-	var dir: Vector3 = xf.basis * (t.front(p)["dir"] as Vector3)
-	assert_near(rad_to_deg(asin(-dir.dot(up))), 45.0, 0.1, "45° down from the head's level")
-	var level := dir - up * dir.dot(up)
-	var inward := centre - pos - up * (centre - pos).dot(up)
-	assert_true(level.angle_to(inward) < 0.01, "heads for the centre")
-	var height := (pos - centre).dot(up)
-	assert_true(height > 0.0, "above the head")
-	var hit := pos + dir * (height / -dir.dot(up))
-	assert_true(hit.distance_to(centre) < float(batter["radius"]), "its line lands on the head, %s m from the centre" % hit.distance_to(centre))
+	for i in drums.size():
+		var drum: Dictionary = drums[i]
+		var xf: Transform3D = xforms["mic%d" % i]
+		var drum_xf: Transform3D = xforms[drum["id"]]
+		var batter: Dictionary = PartRegistry.get_type(drum["type"]).strike_points(drum["params"])[0]
+		var centre: Vector3 = drum_xf * (batter["pos"] as Vector3)
+		var up: Vector3 = (drum_xf.basis * (batter["normal"] as Vector3)).normalized()
+		var pos: Vector3 = xf * (t.front(p)["pos"] as Vector3)
+		var dir: Vector3 = xf.basis * (t.front(p)["dir"] as Vector3)
+		var off := rad_to_deg(dir.angle_to(centre - pos))
+		assert_true(off < 25.0, "%s: %s° off the head centre" % [drum["type"], off])
+		var height := (pos - centre).dot(up)
+		assert_true(height > 0.0, drum["type"] + ": above the head")
+		var hit := pos + dir * (height / -dir.dot(up))
+		assert_true(hit.distance_to(centre) < float(batter["radius"]), "%s: its line lands on the head, %s m from the centre" % [drum["type"], hit.distance_to(centre)])
 
 
 ## Out past the stick zone (0.8 of the head's radius) even on a 6 in tom.

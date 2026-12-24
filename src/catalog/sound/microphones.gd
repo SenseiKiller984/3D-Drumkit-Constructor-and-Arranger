@@ -63,7 +63,7 @@ func _init(type_id: String = "instrument_mic") -> void:
 	mounts_on = PackedStringArray([Socket.HOOP if _clip_on() else Socket.MIC_CLIP])
 	params = []
 	if _clip_on():
-		params.append(ParamDef.number("tilt", "Tilt", "deg", 0, 90, 45))
+		params.append(ParamDef.number("tilt", "Tilt", "deg", 0, 90, 30))
 	else:
 		params.append(ParamDef.number("tilt", "Tilt", "deg", -90, 90, 0))
 	if id == "pencil_condenser":
