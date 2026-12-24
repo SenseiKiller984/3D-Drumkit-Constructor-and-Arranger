@@ -32,6 +32,8 @@ static func _types() -> Array[PartType]:
 		ElectronicPad.new("multi_pad"), ElectronicPad.new("drum_module"),
 		Microphone.new("kick_mic"), Microphone.new("instrument_mic"), Microphone.new("clip_on_drum_mic"),
 		Microphone.new("vocal_mic"), Microphone.new("pencil_condenser"), Microphone.new("large_diaphragm_condenser"),
+		MicStand.new("round_base_mic_stand"), MicStand.new("boom_mic_stand"), MicStand.new("short_boom_mic_stand"),
+		MicStand.new("overhead_boom_stand"), RimClip.new(),
 		DrumRug.new(),
 		AcousticPanel.new("wall_panel"), AcousticPanel.new("ceiling_panel"), BassTrap.new(),
 	]

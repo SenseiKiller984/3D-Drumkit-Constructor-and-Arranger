@@ -4,6 +4,8 @@ extends TestCase
 
 const MICS := ["kick_mic", "instrument_mic", "clip_on_drum_mic", "vocal_mic", "pencil_condenser", "large_diaphragm_condenser"]
 const CLIP_HELD := ["kick_mic", "instrument_mic", "vocal_mic", "pencil_condenser", "large_diaphragm_condenser"]
+const HOLDERS := {"kick_mic": "short_boom_mic_stand", "instrument_mic": "boom_mic_stand", "clip_on_drum_mic": "",
+	"vocal_mic": "round_base_mic_stand", "pencil_condenser": "boom_mic_stand", "large_diaphragm_condenser": "boom_mic_stand"}
 
 
 func before_each() -> void:
@@ -70,7 +72,7 @@ func test_every_mic_is_in_the_sound_section_and_plugs_in() -> void:
 		assert_true(Microphone.is_mic(id))
 		assert_false(Importance.playable(id), "mics have no strike points, so no importance")
 		assert_eq(Array(t.mounts_on), [Socket.HOOP] if id == "clip_on_drum_mic" else [Socket.MIC_CLIP], id)
-		assert_eq(t.default_holder, "", id)
+		assert_eq(t.default_holder, HOLDERS[id], id)
 	assert_true(Microphone.is_mic("sub_kick"))
 	assert_false(Microphone.is_mic("snare_drum"))
 

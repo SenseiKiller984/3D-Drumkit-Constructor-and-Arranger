@@ -8,7 +8,10 @@ class_name Overlap
 ## A piece never overlaps the piece it hangs on or the pieces hung directly
 ## on it, since those meet at the mount; anything further up or down the
 ## chain must stay clear (a module's bracket through the stand it is clamped
-## to is an overlap). Background pieces (the rug) never overlap anything.
+## to is an overlap). A Sound piece is the exception: it also never overlaps
+## anything it is mounted on further down the chain (a mic on a rim clip sits
+## over its drum's rim by design). Background pieces (the rug) never overlap
+## anything.
 
 const SLACK := 0.001
 const GJK_STEPS := 64
@@ -51,6 +54,8 @@ static func pairs(doc: Dictionary, world: Dictionary, only: Dictionary = {}) -> 
 				continue
 			if a["parent"] == b["id"] or b["parent"] == a["id"]:
 				continue
+			if (a["carriers"] as Dictionary).has(b["id"]) or (b["carriers"] as Dictionary).has(a["id"]):
+				continue
 			if (a["center"] as Vector3).distance_to(b["center"]) > float(a["radius"]) + float(b["radius"]):
 				continue
 			if _items_overlap(_near(_world_shapes(a), b), _near(_world_shapes(b), a)):
@@ -73,6 +78,10 @@ static func key_of(a: String, b: String) -> String:
 static func _entries(doc: Dictionary, world: Dictionary) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var xforms: Dictionary = world["xforms"]
+	var parents := {}
+	for it in doc["items"]:
+		if it["placement"].get("kind", "") == "mount":
+			parents[it["id"]] = it["placement"].get("parent", "")
 	for it in doc["items"]:
 		var t := PartRegistry.get_type(it["type"])
 		if t == null or t.background or not xforms.has(it["id"]):
@@ -84,8 +93,19 @@ static func _entries(doc: Dictionary, world: Dictionary) -> Array[Dictionary]:
 		out.append({
 			"id": it["id"], "item": it, "type": t, "xform": xf,
 			"center": xf * (local["center"] as Vector3), "radius": local["radius"],
-			"parent": it["placement"].get("parent", "") if it["placement"].get("kind", "") == "mount" else "",
+			"parent": parents.get(it["id"], ""),
+			"carriers": _carriers(it["id"], parents) if t.category == "sound" else {},
 		})
+	return out
+
+
+## Every piece `id` is mounted on, through any chain of mounts, as {id: true}.
+static func _carriers(id: String, parents: Dictionary) -> Dictionary:
+	var out := {}
+	var cur: String = parents.get(id, "")
+	while cur != "" and not out.has(cur):
+		out[cur] = true
+		cur = parents.get(cur, "")
 	return out
 
 

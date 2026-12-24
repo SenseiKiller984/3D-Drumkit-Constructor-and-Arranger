@@ -12,21 +12,26 @@ extends PartType
 
 const CONFIGS := {
 	"kick_mic": {
+		"holder": "short_boom_mic_stand",
 		"name": "Kick drum mic", "description": "Large dynamic mic for the bass drum, held in a stand's mic clip.",
 	},
 	"instrument_mic": {
+		"holder": "boom_mic_stand",
 		"name": "Instrument mic", "description": "Dynamic mic for snares, toms and amps, in a mic clip or rim clip.",
 	},
 	"clip_on_drum_mic": {
 		"name": "Clip-on drum mic", "description": "Small dynamic mic with its own arm, clipped straight onto a drum's hoop.",
 	},
 	"vocal_mic": {
+		"holder": "round_base_mic_stand",
 		"name": "Vocal mic", "description": "Hand-held style dynamic mic with a ball grille, in a mic clip.",
 	},
 	"pencil_condenser": {
+		"holder": "boom_mic_stand",
 		"name": "Pencil condenser", "description": "Slim condenser mic for hi-hats, cymbals and overheads, in a mic clip or rim clip.",
 	},
 	"large_diaphragm_condenser": {
+		"holder": "boom_mic_stand",
 		"name": "Large-diaphragm condenser", "description": "Side-address condenser mic in a shock mount, for overheads, rooms and vocals.",
 	},
 }
@@ -60,6 +65,7 @@ func _init(type_id: String = "instrument_mic") -> void:
 	category = "sound"
 	subcategory = "Microphones"
 	description = config["description"]
+	default_holder = config.get("holder", "")
 	mounts_on = PackedStringArray([Socket.HOOP if _clip_on() else Socket.MIC_CLIP])
 	params = []
 	if _clip_on():
