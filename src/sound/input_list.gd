@@ -20,7 +20,7 @@ const _NEAR := 1.0  # how far a mic picks a piece out
 const _ROOM := 1.5  # nothing within this is the room
 const _MOUTH_NEAR := 0.3
 const _OVERHEAD_DOWN := -0.5  # an overhead's front points at least this steeply down
-const _NO_CYMBAL_RISE := 0.3  # with no cymbals, an overhead is this far above everything
+const _OVERHEAD_RISE := 0.3  # and at least this far above the cymbals
 
 
 ## What piece `id` (a mic or DI box) picks up: {"piece": its id or "", "label"}.
@@ -91,7 +91,7 @@ static func summary(doc: Dictionary) -> String:
 
 ## What pickups are worked out against, once for all the mics: {"doc", "world",
 ## "labels" (id -> short name), "points" (where pieces are played, {"piece", "pos"}),
-## "overhead_y" (an overhead's front is above this), "frame" (world to the
+## "overhead_y" (an overhead's front is this high or higher), "frame" (world to the
 ## drummer's frame), "mouth" (world, or null with no throne)}.
 static func _scene(doc: Dictionary, world: Dictionary) -> Dictionary:
 	var body := BodyDims.for_kit(doc, world)
@@ -109,9 +109,9 @@ static func _scene(doc: Dictionary, world: Dictionary) -> Dictionary:
 			top = maxf(top, pos.y)
 			if t.category == "cymbals":
 				cymbal_top = maxf(cymbal_top, pos.y)
-	var overhead_y := cymbal_top
-	if cymbal_top == -INF:
-		overhead_y = INF if top == -INF else top + _NO_CYMBAL_RISE
+	# Above the cymbals, or above everything in a kit that has none.
+	var over := cymbal_top if cymbal_top > -INF else top
+	var overhead_y := INF if over == -INF else over + _OVERHEAD_RISE
 	return {"doc": doc, "world": world, "labels": _labels(doc, world, frame), "points": points,
 		"overhead_y": overhead_y, "frame": frame, "mouth": null if body.is_empty() else _mouth(body)}
 
@@ -155,7 +155,7 @@ static func _pickup(scene: Dictionary, id: String) -> Dictionary:
 	var dir: Vector3 = (xform.basis * (front["dir"] as Vector3)).normalized()
 	if it["type"] == "vocal_mic" and scene["mouth"] != null and _hears(pos, dir, scene["mouth"], _MOUTH_NEAR):
 		return _found("", "Vocal")
-	if pos.y > scene["overhead_y"] and dir.y < _OVERHEAD_DOWN:
+	if pos.y >= scene["overhead_y"] and dir.y < _OVERHEAD_DOWN:
 		return _found("", "Overhead L" if ((scene["frame"] as Transform3D) * pos).x < 0.0 else "Overhead R")
 	var best := ""
 	var best_off := INF

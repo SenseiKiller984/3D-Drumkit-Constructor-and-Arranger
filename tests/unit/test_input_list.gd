@@ -72,6 +72,17 @@ func test_a_mic_takes_the_piece_nearest_its_line() -> void:
 	assert_eq(_picks(doc, world, mic), "Snare")
 
 
+func test_a_hihat_mic_over_the_only_cymbal_reads_hihat() -> void:
+	var b := KitBuilder.new()
+	var hats := b.on(b.on_floor("hihat_stand", -40, 0), "top", "hihat_cymbals")
+	var mic := _mic(b, -100, 0, {}, "pencil_condenser")
+	var doc := b.doc("t")
+	var world := KitWorld.compute(doc)
+	var top := _strike(doc, world, hats)
+	_aim(doc, world, mic, top + Vector3(0, 0.12, 0), top)
+	assert_eq(InputList.pickup(doc, world, mic), {"piece": hats, "label": "Hi-hat"})
+
+
 func test_toms_are_numbered_high_to_low() -> void:
 	# The Rock kit's toms are 10, 12 and 16 in.
 	var doc := StarterKits.build("Rock 5-piece")
