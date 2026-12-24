@@ -153,6 +153,60 @@ func test_same_size_toms_go_left_to_right_and_floor_toms_are_numbered() -> void:
 	assert_eq([_picks(doc, world, mics[0]), _picks(doc, world, mics[1])], ["Floor tom 1", "Floor tom 2"])
 
 
+## Each tube of tube toms is a tom of its own: Metal's eight 5 in tubes come
+## before its 10, 12 and 13 in toms, left to right as the drummer sees them.
+func test_each_tube_of_tube_toms_is_a_tom() -> void:
+	var doc := StarterKits.build("Metal double-kick")
+	var world := KitWorld.compute(doc)
+	var labels := InputList.labels(doc, world)
+	var frame := (BodyDims.for_kit(doc, world)["xform"] as Transform3D).affine_inverse()
+	var tubes: Array = []  # [x in the drummer's frame, label]
+	for it in _of_type(doc, "tube_toms"):
+		for sp in PartRegistry.get_type("tube_toms").strike_points(it["params"]):
+			var pos: Vector3 = (world["xforms"][it["id"]] as Transform3D) * (sp["pos"] as Vector3)
+			tubes.append([(frame * pos).x, labels.get(InputList.tube_key(it["id"], sp["id"]), "none")])
+	tubes.sort()
+	assert_eq(tubes.map(func(t: Array) -> String: return t[1]),
+		["Tom 1", "Tom 2", "Tom 3", "Tom 4", "Tom 5", "Tom 6", "Tom 7", "Tom 8"])
+	var toms := _of_type(doc, "rack_tom")
+	toms.sort_custom(func(p: Dictionary, q: Dictionary) -> bool: return p["params"]["diameter"] < q["params"]["diameter"])
+	assert_eq(toms.map(func(it: Dictionary) -> String: return labels[it["id"]]), ["Tom 9", "Tom 10", "Tom 11"])
+	# A mic over a tube picks up that tube, as part of the tube toms.
+	var tube: Dictionary = _of_type(doc, "tube_toms")[0]
+	var sp: Dictionary = PartRegistry.get_type("tube_toms").strike_points(tube["params"])[2]
+	var b := KitBuilder.new()
+	var mic := _mic(b, 300, 300)
+	doc["items"].append_array(b.doc("t")["items"])
+	world = KitWorld.compute(doc)
+	var head: Vector3 = (world["xforms"][tube["id"]] as Transform3D) * (sp["pos"] as Vector3)
+	_aim(doc, world, mic, head + Vector3(0, 0.05, 0), head)
+	assert_eq(InputList.pickup(doc, world, mic),
+		{"piece": tube["id"], "label": labels.get(InputList.tube_key(tube["id"], sp["id"]), "none")})
+
+
+## Two or more pieces with the same short name are numbered, nearest the
+## throne first, or in kit order with no throne.
+func test_repeated_short_names_are_numbered_nearest_the_throne_first() -> void:
+	# Fusion's 14 in snare is by the throne, its 10 in side snare out to the left.
+	var doc := StarterKits.build("Fusion")
+	var labels := InputList.labels(doc, KitWorld.compute(doc))
+	var snares := {}
+	for it in _of_type(doc, "snare_drum"):
+		snares[labels[it["id"]]] = float(it["params"]["diameter"])
+	assert_eq(snares, {"Snare 1": 14.0, "Snare 2": 10.0})
+	var b := KitBuilder.new()
+	var far := b.on_floor("kick_drum", 0, -200)
+	var near := b.on_floor("kick_drum", 0, 0)
+	var one := _snare(b, 80, 60)
+	doc = b.doc("t")
+	labels = InputList.labels(doc, KitWorld.compute(doc))
+	assert_eq([labels[far], labels[near], labels[one]], ["Kick 1", "Kick 2", "Snare"])
+	b.on_floor("throne", 0, 60)
+	doc = b.doc("t")
+	labels = InputList.labels(doc, KitWorld.compute(doc))
+	assert_eq([labels[far], labels[near], labels[one]], ["Kick 2", "Kick 1", "Snare"])
+
+
 ## An overhead stand with a pencil condenser pointing down, its front at world x
 ## and `y`. Returns the mic's id.
 func _overhead(doc: Dictionary, x: float, y: float) -> String:

@@ -236,7 +236,7 @@ func test_only_a_hihat_with_a_pedal_gets_a_hihat_mic() -> void:
 	var hats: Array = after["items"].filter(func(it: Dictionary) -> bool: return it["type"] == "hihat_cymbals")
 	assert_eq(hats.size(), 2, "setup: Fusion has an X-hat")
 	var picks := _pickups(after, world)
-	var heard := picks.values().filter(func(p: Dictionary) -> bool: return p["label"] == "Hi-hat").map(
+	var heard := picks.values().filter(func(p: Dictionary) -> bool: return p["label"] == "Hi-hat 1").map(
 		func(p: Dictionary) -> String: return p["piece"])
 	var pedal: Array = hats.filter(func(it: Dictionary) -> bool: return _holder(after, it) != "closed_hihat_arm")
 	assert_eq(heard, [pedal[0]["id"]])
@@ -364,6 +364,57 @@ func test_basics_places_four_mics() -> void:
 	var labels: Array = _pickups(after, KitWorld.compute(after)).values().map(func(p: Dictionary) -> String: return p["label"])
 	labels.sort()
 	assert_eq(labels, ["Kick", "Overhead L", "Overhead R", "Snare"])
+
+
+## Basics mics the snare by the throne and leaves Fusion's side snare to Every.
+func test_basics_mics_only_the_main_snare() -> void:
+	var run := _mic_up("Fusion", MicUp.BASICS)
+	var after: Dictionary = run["after"]
+	assert_eq([run["result"]["placed"], run["result"]["skipped"]], [4, PackedStringArray()])
+	var main: Array = after["items"].filter(func(it: Dictionary) -> bool:
+		return it["type"] == "snare_drum" and float(it["params"]["diameter"]) == 14.0)
+	var heard: Array = _pickups(after, KitWorld.compute(after)).values().map(func(p: Dictionary) -> String:
+		return p["label"] if p["piece"] == "" else p["piece"])
+	heard.sort()
+	var expected: Array = [_first(after, "kick_drum")["id"], main[0]["id"], "Overhead L", "Overhead R"]
+	expected.sort()
+	assert_eq(heard, expected)
+
+
+## A tube left without a mic gets one on the next press, and the rest keep theirs.
+func test_a_second_press_mics_a_tube_left_without_one() -> void:
+	var doc: Dictionary = _mic_up("Metal double-kick")["after"].duplicate(true)
+	var world := KitWorld.compute(doc)
+	var tubes := _first(doc, "tube_toms")
+	var picks := _pickups(doc, world)
+	var on_tubes: Array = picks.keys().filter(func(id: String) -> bool: return picks[id]["piece"] == tubes["id"])
+	assert_eq(on_tubes.size(), 4, "setup: a mic on each tube")
+	if on_tubes.size() < 2:
+		return
+	var gone: String = on_tubes[1]
+	doc["items"] = doc["items"].filter(func(it: Dictionary) -> bool: return it["id"] != gone)
+	var store := KitStore.new(doc)
+	var r := MicUp.run(store, KitWorld.compute(store.doc), MicUp.EVERY, false)
+	assert_eq([r["placed"], r["skipped"], r["message"]], [1, PackedStringArray(), "Placed 1 mic."])
+	world = KitWorld.compute(store.doc)
+	var mic := KitDoc.find_item(store.doc, r["ids"][-1]) if not r["ids"].is_empty() else {}
+	assert_eq(mic.get("type"), "clip_on_drum_mic")
+	if not mic.is_empty():
+		assert_eq(InputList.pickup(store.doc, world, mic["id"]), picks[gone], "the tube left without a mic")
+
+
+## Metal's tube mics each have a row of their own: no two rows pick up the same.
+func test_no_two_rows_pick_up_the_same_after_mic_up() -> void:
+	var after: Dictionary = _mic_up("Metal double-kick")["after"]
+	var world := KitWorld.compute(after)
+	var rows := InputList.rows(after, world)
+	var on_tubes: Array = rows.filter(func(row: Dictionary) -> bool:
+		return _holder(after, KitDoc.find_item(after, row["id"])) == "tube_toms").map(
+		func(row: Dictionary) -> String: return row["picks_up"])
+	assert_eq(on_tubes.size(), 8, "a row for each tube")
+	assert_eq(on_tubes.filter(func(label: String) -> bool: return on_tubes.count(label) > 1), [], "tube rows: %s" % [on_tubes])
+	var labels: Array = rows.map(func(row: Dictionary) -> String: return row["picks_up"])
+	assert_eq(labels.filter(func(label: String) -> bool: return labels.count(label) > 1), [], "rows: %s" % [labels])
 
 
 func test_running_it_again_adds_nothing() -> void:

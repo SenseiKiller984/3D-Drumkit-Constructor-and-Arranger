@@ -3,7 +3,7 @@ class_name InputList
 ## of the patch and the summary of what is used.
 
 ## Short names for the pieces; others go by their parts label, and toms are
-## numbered (see _labels).
+## numbered, as is a short name two or more pieces share (see _labels).
 const SHORT := {
 	"kick_drum": "Kick", "sub_kick": "Sub-kick", "snare_drum": "Snare", "side_snare": "Side snare",
 	"hihat_cymbals": "Hi-hat", "ride_cymbal": "Ride",
@@ -11,6 +11,7 @@ const SHORT := {
 
 const _TOMS := ["rack_tom", "tube_toms", "roto_tom", "cocktail_drum", "gong_drum"]
 const _FLOOR_TOM := "floor_tom"
+const _TUBES := "tube_toms"  # each of whose tubes is a tom of its own
 const _STANDS := {
 	"short_boom_mic_stand": "Short boom", "boom_mic_stand": "Boom stand",
 	"overhead_boom_stand": "Overhead stand", "round_base_mic_stand": "Round base",
@@ -41,10 +42,29 @@ static func pickups(doc: Dictionary, world: Dictionary, ids: Array, placed: Dict
 	return out
 
 
-## id -> short name ("Kick", "Tom 1", or else the parts label) for every
-## placed piece.
+## id -> short name ("Kick", "Snare 2", "Tom 1", or else the parts label) for
+## every placed piece, and tube_key -> "Tom n" for each tube of tube toms.
 static func labels(doc: Dictionary, world: Dictionary) -> Dictionary:
 	return _scene(doc, world)["labels"]
+
+
+## labels()' key for the tube of tube toms `id` at strike point `point` (its id).
+static func tube_key(id: String, point: String) -> String:
+	return "%s/%s" % [id, point]
+
+
+## `ids` (placed pieces) in input order: nearest the throne first, by their
+## level distance from it, or in kit order with no throne. Pieces sharing a
+## short name are numbered in this order.
+static func nearest_throne_first(doc: Dictionary, world: Dictionary, ids: Array) -> Array:
+	return _nearest_first(doc, world, BodyDims.for_kit(doc, world), ids)
+
+
+## The toms high to low as labels() numbers them, as its keys: "Tom 1",
+## "Tom 2"…, then the floor toms.
+static func toms_high_to_low(doc: Dictionary, world: Dictionary) -> Array:
+	var both := _toms(doc, world, _frame_of(BodyDims.for_kit(doc, world)), MicCables.placed_ids(doc, world))
+	return both[0] + both[1]
 
 
 ## One row per mic and DI box that is placed: {"id", "input", "picks_up", "mic",
@@ -109,13 +129,14 @@ static func summary(doc: Dictionary) -> String:
 
 
 ## What pickups are worked out against, once for all the mics: {"doc", "world",
-## "labels" (id -> short name), "points" (where pieces are played, {"piece", "pos",
-## and for a head or cymbal "normal" and "radius"}),
+## "labels" (labels()'), "points" (where pieces are played, {"piece", "key" (its
+## label's: the piece's id, or a tube's tube_key), "pos", and for a head or
+## cymbal "normal" and "radius"}),
 ## "overhead_y" (an overhead's front is this high or higher), "frame" (world to the
 ## drummer's frame), "mouth" (world, or null with no throne)}.
 static func _scene(doc: Dictionary, world: Dictionary, placed: Dictionary = {}, strikes: Dictionary = {}) -> Dictionary:
 	var body := BodyDims.for_kit(doc, world)
-	var frame: Transform3D = Transform3D.IDENTITY if body.is_empty() else (body["xform"] as Transform3D).affine_inverse()
+	var frame := _frame_of(body)
 	var points: Array[Dictionary] = []
 	var cymbal_top := -INF
 	var top := -INF
@@ -129,7 +150,8 @@ static func _scene(doc: Dictionary, world: Dictionary, placed: Dictionary = {}, 
 		var xform: Transform3D = world["xforms"][it["id"]]
 		for local in _played(t, it["params"], struck):
 			var pos: Vector3 = xform * (local["pos"] as Vector3)
-			var point := {"piece": it["id"], "pos": pos}
+			var key: String = tube_key(it["id"], local["point"]) if it["type"] == _TUBES else it["id"]
+			var point := {"piece": it["id"], "key": key, "pos": pos}
 			if local.has("radius"):
 				point["normal"] = (xform.basis * (local["normal"] as Vector3)).normalized()
 				point["radius"] = local["radius"]
@@ -140,24 +162,26 @@ static func _scene(doc: Dictionary, world: Dictionary, placed: Dictionary = {}, 
 	# Above the cymbals, or above everything in a kit that has none.
 	var over := cymbal_top if cymbal_top > -INF else top
 	var overhead_y := INF if over == -INF else over + _OVERHEAD_RISE
-	return {"doc": doc, "world": world, "labels": _labels(doc, world, frame, placed), "points": points,
+	return {"doc": doc, "world": world, "labels": _labels(doc, world, body, placed), "points": points,
 		"overhead_y": overhead_y, "frame": frame, "mouth": null if body.is_empty() else _mouth(body)}
 
 
 ## Where piece `t` is played, in its own space: its strike points but for the
-## footboards, and the bass drum's batter head, as {"pos"}. A head or cymbal
-## played by hand is a disc: "normal" and "radius" as well.
+## footboards, and the bass drum's batter head, as {"pos", "point" (the strike
+## point's id, "" for the batter head)}. A head or cymbal played by hand is a
+## disc: "normal" and "radius" as well.
 static func _played(t: PartType, params: Dictionary, struck: Array) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	if t is KickDrum:
-		out.append({"pos": (t as KickDrum).batter_centre(params)})
+		out.append({"pos": (t as KickDrum).batter_centre(params), "point": ""})
 	for sp in struck:
 		if sp["limb"] == "foot":
 			continue
+		var at := {"pos": sp["pos"], "point": sp.get("id", "")}
 		if sp["limb"] == "hand" and float(sp.get("radius", 0.0)) > 0.0:
-			out.append({"pos": sp["pos"], "normal": sp.get("normal", Vector3.UP), "radius": float(sp["radius"])})
-		else:
-			out.append({"pos": sp["pos"]})
+			at["normal"] = sp.get("normal", Vector3.UP)
+			at["radius"] = float(sp["radius"])
+		out.append(at)
 	return out
 
 
@@ -179,7 +203,7 @@ static func _pickup(scene: Dictionary, id: String) -> Dictionary:
 		var source: String = it["params"]["source"]
 		return _found(source, scene["labels"][source]) if scene["labels"].has(source) else _found("", "nothing")
 	if it["type"] == "sub_kick":
-		return _found("", SHORT["sub_kick"])
+		return _found("", scene["labels"].get(id, SHORT["sub_kick"]))
 	if not Microphone.is_mic(it["type"]):
 		return _found("", "nothing")
 	var front: Dictionary = (PartRegistry.get_type(it["type"]) as Microphone).front(it["params"])
@@ -190,7 +214,7 @@ static func _pickup(scene: Dictionary, id: String) -> Dictionary:
 		return _found("", "Vocal")
 	if pos.y >= scene["overhead_y"] and dir.y < _OVERHEAD_DOWN:
 		return _found("", "Overhead L" if ((scene["frame"] as Transform3D) * pos).x < 0.0 else "Overhead R")
-	var best := ""
+	var best := {}
 	var best_off := INF
 	var best_far := INF
 	var nearest := INF
@@ -203,11 +227,11 @@ static func _pickup(scene: Dictionary, id: String) -> Dictionary:
 		# Lines through more than one head are a tie: the nearest is heard.
 		var nearer := off < best_off - _TIE or (off <= best_off + _TIE and to.length() < best_far)
 		if nearer and _hears(pos, dir, at, _NEAR):
-			best = point["piece"]
+			best = point
 			best_off = off
 			best_far = to.length()
-	if best != "":
-		return _found(best, scene["labels"][best])
+	if not best.is_empty():
+		return _found(best["piece"], scene["labels"][best["key"]])
 	return _found("", "Room" if nearest > _ROOM else "nothing")
 
 
@@ -282,27 +306,78 @@ static func _hears(pos: Vector3, dir: Vector3, point: Vector3, reach: float) -> 
 ## id -> short name for every placed piece. Toms are "Tom 1", "Tom 2"... by
 ## diameter, smallest first, equal ones left to right; floor toms the same way,
 ## numbered only when there is more than one.
-static func _labels(doc: Dictionary, world: Dictionary, frame: Transform3D, placed: Dictionary) -> Dictionary:
+## The short names of `placed`'s pieces (see labels()). A short name two or
+## more pieces share is numbered, nearest the throne first; toms are numbered
+## high to low (see _toms).
+static func _labels(doc: Dictionary, world: Dictionary, body: Dictionary, placed: Dictionary) -> Dictionary:
 	var display: String = doc.get("units", "in")
 	var out := {}
-	var toms: Array = []  # [diameter, x in the drummer's frame, id]
+	var named := {}  # short name -> the pieces with it, in kit order
+	for it in doc["items"]:
+		var type: String = it["type"]
+		if not placed.has(it["id"]) or type == _FLOOR_TOM or (_TOMS.has(type) and type != _TUBES):
+			continue
+		if SHORT.has(type):
+			named[SHORT[type]] = named.get(SHORT[type], []) + [it["id"]]
+		else:
+			# Tube toms too: their tubes are numbered with the toms.
+			out[it["id"]] = PartRegistry.get_type(type).parts_label(it["params"], display)
+	for name: String in named:
+		var ids: Array = named[name]
+		if ids.size() == 1:
+			out[ids[0]] = name
+			continue
+		ids = _nearest_first(doc, world, body, ids)
+		for i in ids.size():
+			out[ids[i]] = "%s %d" % [name, i + 1]
+	var toms := _toms(doc, world, _frame_of(body), placed)
+	for i in toms[0].size():
+		out[toms[0][i]] = "Tom %d" % (i + 1)
+	for i in toms[1].size():
+		out[toms[1][i]] = "Floor tom" if toms[1].size() == 1 else "Floor tom %d" % (i + 1)
+	return out
+
+
+## `placed`'s toms high to low, as labels()' keys: [the toms, the floor toms],
+## each by size, smallest first, then left to right in the drummer's `frame`
+## (world to it). Each tube of tube toms is a tom of its own.
+static func _toms(doc: Dictionary, world: Dictionary, frame: Transform3D, placed: Dictionary) -> Array:
+	var toms: Array = []  # [diameter, x in the drummer's frame, key]
 	var floor_toms: Array = []
 	for it in doc["items"]:
-		if not placed.has(it["id"]):
-			continue
 		var type: String = it["type"]
-		if _TOMS.has(type) or type == _FLOOR_TOM:
-			var x: float = (frame * (world["xforms"][it["id"]] as Transform3D).origin).x
-			(floor_toms if type == _FLOOR_TOM else toms).append([float(it["params"]["diameter"]), x, it["id"]])
+		if not placed.has(it["id"]) or not (_TOMS.has(type) or type == _FLOOR_TOM):
+			continue
+		var xform: Transform3D = world["xforms"][it["id"]]
+		var size := float(it["params"]["diameter"])
+		if type == _TUBES:
+			for sp in PartRegistry.get_type(type).strike_points(it["params"]):
+				toms.append([size, (frame * (xform * (sp["pos"] as Vector3))).x, tube_key(it["id"], sp["id"])])
 		else:
-			out[it["id"]] = SHORT[type] if SHORT.has(type) else PartRegistry.get_type(type).parts_label(it["params"], display)
+			(floor_toms if type == _FLOOR_TOM else toms).append([size, (frame * xform.origin).x, it["id"]])
 	toms.sort()
 	floor_toms.sort()
-	for i in toms.size():
-		out[toms[i][2]] = "Tom %d" % (i + 1)
-	for i in floor_toms.size():
-		out[floor_toms[i][2]] = "Floor tom" if floor_toms.size() == 1 else "Floor tom %d" % (i + 1)
-	return out
+	var key_of := func(t: Array) -> String: return t[2]
+	return [toms.map(key_of), floor_toms.map(key_of)]
+
+
+## nearest_throne_first() with the kit's `body` (BodyDims.for_kit's).
+static func _nearest_first(doc: Dictionary, world: Dictionary, body: Dictionary, ids: Array) -> Array:
+	var index := {}
+	for i in doc["items"].size():
+		index[doc["items"][i]["id"]] = i
+	var frame := _frame_of(body)
+	var keyed: Array = []  # [distance, place in the kit, id]
+	for id: String in ids:
+		var local := frame * (world["xforms"][id] as Transform3D).origin
+		keyed.append([0.0 if body.is_empty() else Vector2(local.x, local.z).length(), index[id], id])
+	keyed.sort()
+	return keyed.map(func(k: Array) -> String: return k[2])
+
+
+## World to the drummer's frame for the kit's `body`; the world's with none.
+static func _frame_of(body: Dictionary) -> Transform3D:
+	return Transform3D.IDENTITY if body.is_empty() else (body["xform"] as Transform3D).affine_inverse()
 
 
 static func _held_by(doc: Dictionary, item: Dictionary) -> String:

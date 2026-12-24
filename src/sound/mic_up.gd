@@ -14,7 +14,8 @@ class_name MicUp
 const EVERY := "every"
 const BASICS := "basics"
 
-const _BASIC_RULES := ["kick", "snare", "overhead_l", "overhead_r"]
+## The groups Basics mics; of the snares, only the one nearest the throne.
+const _BASICS := ["kick", "snare", "overhead_l", "overhead_r"]
 ## Input order, by group: a group is a rule, but side snares come after the
 ## snares, though they share theirs.
 const _ORDER := ["kick", "snare", "side_snare", "hihat", "tom", "overhead_l", "overhead_r", "hand"]
@@ -41,39 +42,44 @@ const _OFF_MIDDLE := 0.01  # a clip-on aimed this far off its hoop's middle star
 
 
 ## The pieces to mic, in input order, as {"piece": id ("" for an overhead),
-## "rule"}: pieces no mic picks up yet, and each overhead the kit hasn't got.
-## `choice` is EVERY or BASICS (kick, snare and the overheads).
+## "rule"} and, for a tube of tube toms, "tube" (its strike point's id): pieces
+## and tubes no mic picks up yet, and each overhead the kit hasn't got.
+## `choice` is EVERY or BASICS (the kicks, the main snare and the overheads).
 static func targets(doc: Dictionary, world: Dictionary, choice: String) -> Array[Dictionary]:
 	var heard := {}
 	var picks := InputList.pickups(doc, world, _sources(doc))
 	for id in picks:
 		heard[picks[id]["piece"]] = true
 		heard[picks[id]["label"]] = true
-	var labels := InputList.labels(doc, world)  # the placed pieces
-	var groups := {}
+	var labels := InputList.labels(doc, world)
+	var placed := MicCables.placed_ids(doc, world)
+	var groups := {}  # group -> its pieces, in kit order
 	for key in _ORDER:
 		groups[key] = []
 	var miked := false  # a drum or cymbal for the overheads to hear
-	for i in doc["items"].size():
-		var it: Dictionary = doc["items"][i]
-		if not labels.has(it["id"]):
+	for it in doc["items"]:
+		if not placed.has(it["id"]):
 			continue
 		var t := PartRegistry.get_type(it["type"])
 		miked = miked or t.category == "drums" or t.category == "cymbals"
 		var group := _group_of(doc, it)
-		if group != "" and not heard.has(it["id"]):
-			groups[group].append(_tom_rank(labels[it["id"]], i) + [it["id"]])
-	groups["tom"].sort()
+		if group != "":
+			groups[group].append(it["id"])
 	var out: Array[Dictionary] = []
 	for key in _ORDER:
+		if choice == BASICS and not _BASICS.has(key):
+			continue
 		if _OVERHEADS.has(key):
 			if miked and not heard.has(_OVERHEADS[key]):
 				out.append({"piece": "", "rule": key})
 			continue
-		for entry in groups[key]:
-			out.append({"piece": entry[-1], "rule": "snare" if key == "side_snare" else key})
-	if choice == BASICS:
-		out = out.filter(func(t: Dictionary) -> bool: return _BASIC_RULES.has(t["rule"]))
+		var group := _in_order(doc, world, key, groups[key])
+		if choice == BASICS and key == "snare":
+			group = group.slice(0, 1)  # the main snare, by the throne
+		for target in group:
+			var tube: String = target.get("tube", "")
+			if not heard.has(target["piece"] if tube == "" else labels[InputList.tube_key(target["piece"], tube)]):
+				out.append(target)
 	return out
 
 
@@ -83,8 +89,11 @@ static func targets(doc: Dictionary, world: Dictionary, choice: String) -> Array
 static func plan(store: KitStore, world: Dictionary, choice: String, _vocal: bool) -> Dictionary:
 	var ctx := _context(store, world)
 	var skipped := PackedStringArray()
+	var missed := {}  # pieces (or overheads) in skipped, named once
 	for target in targets(store.doc, world, choice):
-		if not _place(ctx, target):
+		var key: String = target["piece"] if target["piece"] != "" else target["rule"]
+		if not _place(ctx, target) and not missed.has(key):
+			missed[key] = true
 			skipped.append(_name_of(store.doc, target))
 	return {"work": ctx["work"], "placed": ctx["placed"], "skipped": skipped, "ids": PackedStringArray(ctx["ids"])}
 
@@ -142,14 +151,31 @@ static func _group_of(doc: Dictionary, it: Dictionary) -> String:
 	return ""
 
 
-## Where a piece goes among the toms, high to low as InputList numbers them:
-## "Tom 1", "Tom 2"…, then the floor toms, then the rest in kit order.
-static func _tom_rank(label: String, index: int) -> Array:
-	if label.begins_with("Tom "):
-		return [0, label.to_int()]
-	if label.begins_with("Floor tom"):
-		return [1, maxi(label.to_int(), 1)]
-	return [2, index]
+## Group `key`'s pieces `ids` (in kit order) as targets, in input order: toms
+## high to low as InputList numbers them, a target for each tube of tube toms,
+## then the rest in kit order; hand drums in kit order; the others nearest the
+## throne first, as InputList numbers pieces that share a short name.
+static func _in_order(doc: Dictionary, world: Dictionary, key: String, ids: Array) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if key == "tom":
+		var by_key := {}  # InputList.labels' key -> its target
+		for id: String in ids:
+			var it := KitDoc.find_item(doc, id)
+			if it["type"] != "tube_toms":
+				by_key[id] = {"piece": id, "rule": key}
+				continue
+			for sp in _discs_of(PartRegistry.get_type(it["type"]), it["params"]):
+				by_key[InputList.tube_key(id, sp["id"])] = {"piece": id, "rule": key, "tube": sp["id"]}
+		for k in InputList.toms_high_to_low(doc, world) + by_key.keys():
+			if by_key.has(k):
+				out.append(by_key[k])
+				by_key.erase(k)
+		return out
+	if key != "hand":
+		ids = InputList.nearest_throne_first(doc, world, ids)
+	for id: String in ids:
+		out.append({"piece": id, "rule": "snare" if key == "side_snare" else key})
+	return out
 
 
 static func _name_of(doc: Dictionary, target: Dictionary) -> String:
@@ -164,8 +190,9 @@ static func _name_of(doc: Dictionary, target: Dictionary) -> String:
 ## What every rule works from: {"store", "doc", "world" (the kit as it was),
 ## "work" (the copy so far), "warnings" (its stick, swing and room warnings),
 ## "frame" (the drummer's, world), "away" (from the drummer, level),
-## "footprint" (before Mic up), "for" (the piece, or the overhead's label, the
-## mic being placed must pick up), "placed" (mics so far), "ids" (new pieces)}.
+## "footprint" (before Mic up), "labels" (InputList's), "for" (the piece, or
+## the tube's or overhead's label, the mic being placed must pick up), "placed"
+## (mics so far), "ids" (new pieces)}.
 static func _context(store: KitStore, world: Dictionary) -> Dictionary:
 	var body := BodyDims.for_kit(store.doc, world)
 	var frame: Transform3D = Transform3D.IDENTITY if body.is_empty() else body["xform"]
@@ -173,20 +200,21 @@ static func _context(store: KitStore, world: Dictionary) -> Dictionary:
 	away = Vector3(away.x, 0, away.z).normalized()
 	return {"store": store, "doc": store.doc, "world": world, "work": store.doc,
 		"warnings": _warnings(store.doc, world), "frame": frame, "away": away,
-		"footprint": Footprint.compute(store.doc, world),
+		"footprint": Footprint.compute(store.doc, world), "labels": InputList.labels(store.doc, world),
 		"for": "", "placed": 0, "ids": []}
 
 
 static func _place(ctx: Dictionary, target: Dictionary) -> bool:
 	var id: String = target["piece"]
-	ctx["for"] = _OVERHEADS.get(target["rule"], id)
+	var tube: String = target.get("tube", "")
+	ctx["for"] = _OVERHEADS.get(target["rule"], id) if tube == "" else ctx["labels"][InputList.tube_key(id, tube)]
 	match target["rule"]:
 		"kick":
 			return _kick(ctx, id)
 		"snare":
 			return _snare(ctx, id)
 		"tom":
-			return _tom(ctx, id)
+			return _tom(ctx, id, tube)
 		"hihat":
 			return _hihat(ctx, id)
 		"overhead_l":
@@ -233,19 +261,19 @@ static func _snare(ctx: Dictionary, id: String) -> bool:
 		return false)
 
 
-## A clip-on drum mic on the hoop, aimed at the head's centre: one on each
-## tube of tube toms, and for timbales one on the first hoop, aimed at the
-## midpoint of their heads.
-static func _tom(ctx: Dictionary, id: String) -> bool:
+## A clip-on drum mic on the hoop, aimed at the head's centre: for `tube` (a
+## tube of tube toms, its strike point's id) on that tube's, and for timbales
+## on the first hoop, aimed at the midpoint of their heads.
+static func _tom(ctx: Dictionary, id: String, tube: String) -> bool:
 	var heads := _heads(ctx, id)
 	var hoops := _hoops(ctx, id)
 	if heads.is_empty() or hoops.size() < heads.size():
 		return false
-	if KitDoc.find_item(ctx["doc"], id)["type"] == "tube_toms":
-		var all := true
+	if tube != "":
 		for i in heads.size():
-			all = _clip_on(ctx, id, hoops[i], heads[i]["pos"]) and all
-		return all
+			if heads[i]["point"] == tube:
+				return _clip_on(ctx, id, hoops[i], heads[i]["pos"])
+		return false
 	return _clip_on(ctx, id, hoops[0], _middle(heads))
 
 
@@ -331,15 +359,19 @@ static func _played_extent(ctx: Dictionary) -> Dictionary:
 	return {"middle": (lo + hi) * 0.5, "size": hi - lo, "top": cymbal_top if cymbal_top > -INF else maxf(top, 0.0)}
 
 
-## The snare's centre that the overheads are measured from; without a snare,
-## the middle of what the kit plays (`played`, _played_extent's).
+## The centre of the snare the overheads are measured from, the one nearest
+## the throne; without a snare, the middle of what the kit plays (`played`,
+## _played_extent's).
 static func _overhead_centre(ctx: Dictionary, played: Dictionary) -> Vector3:
 	for type in _SNARES:
+		var ids := []
 		for it in ctx["doc"]["items"]:
 			if it["type"] == type and ctx["world"]["xforms"].has(it["id"]):
-				var heads := _heads(ctx, it["id"])
-				if not heads.is_empty():
-					return heads[0]["pos"]
+				ids.append(it["id"])
+		for id: String in InputList.nearest_throne_first(ctx["doc"], ctx["world"], ids):
+			var heads := _heads(ctx, id)
+			if not heads.is_empty():
+				return heads[0]["pos"]
 	var middle: Vector2 = played["middle"]
 	return (ctx["frame"] as Transform3D) * Vector3(middle.x, 0, middle.y)
 
@@ -506,13 +538,13 @@ static func _clip_specs(mic_type: String, r: Dictionary) -> Array:
 # --- geometry ------------------------------------------------------------
 
 ## Piece `id`'s heads (its hand strike points with a radius) in the world, in
-## order: {"pos", "normal", "radius"}.
+## order: {"pos", "normal", "radius", "point" (the strike point's id)}.
 static func _heads(ctx: Dictionary, id: String) -> Array[Dictionary]:
 	var it := KitDoc.find_item(ctx["doc"], id)
 	var xform: Transform3D = ctx["world"]["xforms"][id]
 	var out: Array[Dictionary] = []
 	for sp in _discs_of(PartRegistry.get_type(it["type"]), it["params"]):
-		out.append({"pos": xform * (sp["pos"] as Vector3), "radius": float(sp["radius"]),
+		out.append({"pos": xform * (sp["pos"] as Vector3), "radius": float(sp["radius"]), "point": sp["id"],
 			"normal": (xform.basis * (sp.get("normal", Vector3.UP) as Vector3)).normalized()})
 	return out
 
