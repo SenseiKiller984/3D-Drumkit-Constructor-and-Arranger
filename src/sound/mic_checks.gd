@@ -47,19 +47,19 @@ static func check(doc: Dictionary, world: Dictionary) -> Array[Dictionary]:
 		p["group"] = groups.get(p["item"]["id"], p["item"]["id"])
 	var strikes := {}
 	var hits: Array = []  # [zone, group id]
+	var found := {}  # [piece id, group id]: a piece has a zone for each head or cymbal
 	for zone in _zones(doc, world, placed, strikes):
 		var center: Vector3 = zone["center"]
 		var radius: float = zone["radius"]
-		var found := {}
 		for p in pieces:
 			# Most pieces are nowhere near: their spheres don't touch the zone's.
 			var reach: float = radius + float(p["radius"])
 			if center.distance_squared_to(p["center"]) > reach * reach:
 				continue
-			var group: String = p["group"]
-			if not found.has(group) and _in_zone(p, zone):
-				found[group] = true
-				hits.append([zone, group])
+			var key := [zone["item"]["id"], p["group"]]
+			if not found.has(key) and _in_zone(p, zone):
+				found[key] = true
+				hits.append([zone, p["group"]])
 	if hits.is_empty():
 		return out
 	# Pickups are only worked out for the mics that are in the way.

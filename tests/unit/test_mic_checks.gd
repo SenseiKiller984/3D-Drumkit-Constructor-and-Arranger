@@ -142,6 +142,53 @@ func test_a_mic_under_a_cymbal_edge_can_be_hit() -> void:
 	assert_eq(MicChecks.check(doc, world), [] as Array[Dictionary])
 
 
+## A stack has a zone for each cymbal, but it is one piece: one warning.
+func test_a_mic_by_the_cup_chimes_gives_one_warning() -> void:
+	var b := KitBuilder.new()
+	var chimes := b.on(b.on_floor("straight_cymbal_stand", 0, 0), "top", "cup_chimes")
+	var ids := _spare_mic(b)
+	var doc := b.doc("t")
+	var world := KitWorld.compute(doc)
+	assert_eq(MicChecks.check(doc, world), [] as Array[Dictionary], "setup")
+	var points: Array[Dictionary] = PartRegistry.get_type("cup_chimes").strike_points(KitDoc.find_item(doc, chimes)["params"])
+	assert_eq(points.size(), 3, "setup")
+	var middle: Vector3 = (world["xforms"][chimes] as Transform3D) * (points[1]["pos"] as Vector3)
+	# Facing away, so it hears nothing and goes by its type.
+	_aim(doc, world, ids[1], middle + Vector3(0.05, 0, 0), middle + Vector3(1, 0, 0))
+	var got := MicChecks.check(doc, world)
+	assert_eq(_messages(got), ["Cup chimes, 3 (6, 5.25 and 4.5 in) can swing into the Instrument mic."])
+
+
+## The mic in one bongo's zone and its stand in the other's: one warning.
+func test_a_mic_and_its_stand_over_two_heads_give_one_warning() -> void:
+	var b := KitBuilder.new()
+	var bongos := b.on_floor("bongos", 0, 0)
+	var ids := _spare_mic(b)
+	var doc := b.doc("t")
+	var world := KitWorld.compute(doc)
+	var points: Array[Dictionary] = PartRegistry.get_type("bongos").strike_points(KitDoc.find_item(doc, bongos)["params"])
+	assert_eq(points.size(), 2, "setup")
+	var xform: Transform3D = world["xforms"][bongos]
+	var small := xform * (points[0]["pos"] as Vector3)
+	var large := xform * (points[1]["pos"] as Vector3)
+	# The mic low over the small head, the stand's clip over the large one.
+	var out := (small - large).normalized()
+	_aim(doc, world, ids[1], small + Vector3(0, 0.03, 0), small - out + Vector3(0, 0.03, 0))
+	var clip: Vector3 = PartRegistry.get_type("boom_mic_stand").sockets(KitDoc.find_item(doc, ids[0])["params"])[0].pose(0.0).origin
+	world["xforms"][ids[0]] = Transform3D(Basis.IDENTITY, large + Vector3(0, 0.05, 0) - clip)
+	var stand_only := doc.duplicate(true)
+	stand_only["items"] = stand_only["items"].filter(func(it: Dictionary) -> bool: return it["id"] != ids[1])
+	assert_eq(MicChecks.check(stand_only, world).size(), 1, "setup: the stand is in a zone")
+	var mic_only := doc.duplicate(true)
+	KitDoc.find_item(mic_only, ids[1])["placement"] = KitDoc.floor_placement(0.0, 0.0, 0.0)
+	mic_only["items"] = mic_only["items"].filter(func(it: Dictionary) -> bool: return it["id"] != ids[0])
+	assert_eq(MicChecks.check(mic_only, world).size(), 1, "setup: the mic is in a zone")
+	var got := MicChecks.check(doc, world)
+	assert_eq(got.size(), 1, str(_messages(got)))
+	if got.size() == 1:
+		assert_eq([got[0]["kind"], got[0]["ids"]], ["stick_zone", PackedStringArray([bongos, ids[0], ids[1]])])
+
+
 func test_consoles_and_boxes_are_not_checked() -> void:
 	for type_id in ["mixing_console", "stage_box", "di_box"]:
 		assert_false(MicChecks.is_mic_piece(PartRegistry.get_type(type_id)), type_id)
