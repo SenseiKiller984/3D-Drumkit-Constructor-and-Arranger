@@ -210,7 +210,7 @@ func test_sound_sits_between_electronics_and_room() -> void:
   - Settings:
     - Clip-held mics have "tilt" (deg, −90 to 90, 0 to start). Their `mount_offset` turns them about local X by the tilt, so tilt 0 points the front along the clip's axis.
     - The pencil condenser adds "length" (cm, 12–21.5, 16 to start).
-    - The clip-on drum mic has "tilt" (deg, 0–90, 45 to start): how far its head aims down from level, toward the drum's centre.
+    - The clip-on drum mic has "tilt" (deg, 0–90, 30 to start; pre-flight said 45, see ledger): how far its head aims down from level, toward the drum's centre.
     - Every mic adds `SoundCommon.plug_params()`.
   - `func front(p: Dictionary) -> Dictionary` returns `{"pos": Vector3, "dir": Vector3}` in the item's own space, `dir` a unit vector:
     - end-address clip-held mics: pos on +Y at the grille's tip, dir +Y;
@@ -248,10 +248,10 @@ func test_front_is_a_unit_direction_at_the_grille() -> void:
 	# For each mic at defaults: front().dir is unit length; front().pos is on the
 	# model's AABB surface within 1 cm; end-address dir is +Y, the large-diaphragm +Z.
 
-func test_clip_on_aims_down_toward_the_centre() -> void:
-	# A clip_on_drum_mic on the Rock kit's snare "hoop" at along 0.5, tilt 45:
-	# its world front dir points within 20° of the head centre (the snare's
-	# batter strike point) from its front pos.
+func test_clip_on_at_its_default_tilt_aims_near_the_head_centre() -> void:
+	# A clip_on_drum_mic at default params on the "hoop" of the Rock kit's snare,
+	# each rack tom and the floor tom, at along 0.5: the angle between its world
+	# front dir and (head centre − front pos) is under 25°.
 ```
 
 - [ ] **Step 2: Run them and see them fail.**
