@@ -83,6 +83,42 @@ func test_a_hihat_mic_over_the_only_cymbal_reads_hihat() -> void:
 	assert_eq(InputList.pickup(doc, world, mic), {"piece": hats, "label": "Hi-hat"})
 
 
+## A head or cymbal is a disc: a mic hears it where its line meets the disc,
+## or at the disc's nearest point to that line, not only at its middle.
+func test_a_mic_aimed_at_the_edge_of_a_head_picks_it_up() -> void:
+	var b := KitBuilder.new()
+	var snare := _snare(b, 0, 0)
+	var hats := b.on(b.on_floor("hihat_stand", -30, 0), "top", "hihat_cymbals")
+	var mic := _mic(b, -150, 0, {}, "pencil_condenser")
+	var doc := b.doc("t")
+	var world := KitWorld.compute(doc)
+	var top := _strike(doc, world, hats)
+	var hat_r: float = PartRegistry.get_type("hihat_cymbals").strike_points(KitDoc.find_item(doc, hats)["params"])[0]["radius"]
+	# Straight down from 12 cm over the hi-hat's far half, at 0.6 of its
+	# radius: its middle is 40° off the mic's line.
+	var at := top + Vector3(0, 0.12, -0.6 * hat_r)
+	_aim(doc, world, mic, at, at + Vector3.DOWN)
+	assert_eq(InputList.pickup(doc, world, mic), {"piece": hats, "label": "Hi-hat"})
+	var head := _strike(doc, world, snare)
+	var r: float = PartRegistry.get_type("snare_drum").strike_points(KitDoc.find_item(doc, snare)["params"])[0]["radius"]
+	# Straight down over the snare's far edge, its middle 70° off the line.
+	at = head + Vector3(0.1, 0.05, -0.1)
+	_aim(doc, world, mic, at, at + Vector3.DOWN)
+	assert_eq(_picks(doc, world, mic), "Snare")
+	# Just past the rim: the nearest of the head is the rim, 11° off.
+	at = head + Vector3(r + 0.02, 0.1, 0)
+	_aim(doc, world, mic, at, at + Vector3.DOWN)
+	assert_eq(_picks(doc, world, mic), "Snare")
+	# Down through the hi-hat and the snare's edge below it: the nearer one.
+	var x := (maxf(top.x - hat_r, head.x - r) + minf(top.x + hat_r, head.x + r)) * 0.5
+	at = Vector3(x, top.y + 0.1, head.z)
+	_aim(doc, world, mic, at, at + Vector3.DOWN)
+	assert_eq(_picks(doc, world, mic), "Hi-hat")
+	at.y = (top.y + head.y) * 0.5
+	_aim(doc, world, mic, at, at + Vector3.DOWN)
+	assert_eq(_picks(doc, world, mic), "Snare")
+
+
 func test_toms_are_numbered_high_to_low() -> void:
 	# The Rock kit's toms are 10, 12 and 16 in.
 	var doc := StarterKits.build("Rock 5-piece")
