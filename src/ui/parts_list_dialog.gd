@@ -1,12 +1,13 @@
 class_name PartsListDialog
 extends AcceptDialog
 ## The kit's parts list as a table, grouped by category, with Copy, Save CSV…
-## and Save text… buttons.
+## and Save text… buttons. What they give also has the input list.
 
 signal toast_requested(text: String)
 
 var table: Tree
 var _rows: Array[Dictionary] = []
+var _inputs: Array[Dictionary] = []
 var _kit_name := ""
 
 
@@ -48,7 +49,9 @@ func show_for(doc: Dictionary) -> void:
 
 
 func fill(doc: Dictionary) -> void:
-	_rows = PartsList.rows(doc)
+	var world := KitWorld.compute(doc)
+	_rows = PartsList.rows(doc, world)
+	_inputs = InputList.rows(doc, world)
 	_kit_name = str(doc.get("name", "Kit"))
 	title = "Parts list — %s" % _kit_name
 	table.clear()
@@ -74,18 +77,18 @@ func rows() -> Array[Dictionary]:
 
 
 func copy_to_clipboard() -> void:
-	DisplayServer.clipboard_set(PartsList.to_text(_rows, _kit_name))
+	DisplayServer.clipboard_set(PartsList.to_text(_rows, _kit_name, _inputs))
 	toast_requested.emit("Parts list copied.")
 
 
 ## UTF-8 with a byte-order mark, so spreadsheet apps (Excel on Windows) read
 ## "×" and other non-ASCII labels correctly.
 func save_csv(path: String) -> Error:
-	return _write(FilePaths.with_extension(path, ".csv"), PartsList.to_csv(_rows), true)
+	return _write(FilePaths.with_extension(path, ".csv"), PartsList.to_csv(_rows, _inputs), true)
 
 
 func save_text(path: String) -> Error:
-	return _write(FilePaths.with_extension(path, ".txt"), PartsList.to_text(_rows, _kit_name))
+	return _write(FilePaths.with_extension(path, ".txt"), PartsList.to_text(_rows, _kit_name, _inputs))
 
 
 ## Writes straight to the path or picker URI.

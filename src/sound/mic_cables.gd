@@ -79,7 +79,7 @@ static func length_label(value: float, display: String) -> String:
 ## Empty when the piece isn't placed or has no cable.
 static func down_path(doc: Dictionary, world: Dictionary, id: String, toward: Variant = null, drums: Dictionary = {}) -> PackedVector3Array:
 	var it := KitDoc.find_item(doc, id)
-	if not _placed(doc, world, it):
+	if not is_placed(doc, world, it):
 		return PackedVector3Array()
 	var anchor: Variant = PartRegistry.get_type(it["type"]).cable_anchor(it["params"])
 	if anchor == null:
@@ -127,7 +127,7 @@ static func build(run: Dictionary) -> Node3D:
 static func _add(out: Array[Dictionary], kind: String, doc: Dictionary, world: Dictionary, from: String, to: String,
 		drums: Dictionary) -> void:
 	var target := KitDoc.find_item(doc, to)
-	if not _placed(doc, world, target):
+	if not is_placed(doc, world, target):
 		return
 	var t := PartRegistry.get_type(target["type"])
 	var end: Vector3 = (world["xforms"][to] as Transform3D) * (t.cable_anchor(target["params"]) as Vector3)
@@ -301,7 +301,7 @@ static func _drape(pts: PackedVector3Array, drum: Dictionary, env: Dictionary, t
 
 ## Whether `item` and everything it is mounted on is a known piece that sits
 ## where the kit puts it (no orphan in the chain).
-static func _placed(doc: Dictionary, world: Dictionary, item: Dictionary) -> bool:
+static func is_placed(doc: Dictionary, world: Dictionary, item: Dictionary) -> bool:
 	var it := item
 	while true:
 		if it.is_empty() or PartRegistry.get_type(it["type"]) == null:

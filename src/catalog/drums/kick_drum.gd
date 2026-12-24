@@ -39,6 +39,12 @@ func _centre_y(p: Dictionary) -> float:
 	return _radius(p) + _hoop_extra(p)
 
 
+## The middle of the batter head, where the beater lands. Not a strike point:
+## those are the pedal's footboards.
+func batter_centre(p: Dictionary) -> Vector3:
+	return Vector3(0, _centre_y(p), _depth(p) * 0.5)
+
+
 func sockets(p: Dictionary) -> Array[Socket]:
 	var r := _radius(p)
 	var h := _depth(p)

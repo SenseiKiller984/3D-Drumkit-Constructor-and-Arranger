@@ -6,6 +6,7 @@ const CATEGORY_NAMES := {
 	"drums": "Drums", "cymbals": "Cymbals", "hardware": "Hardware",
 	"percussion": "Percussion", "electronic": "Electronics", "sound": "Sound", "room": "Room",
 }
+const _INPUT_HEADERS: Array[String] = ["In", "Picks up", "Mic", "Held by", "Cable"]
 
 
 ## Rows `{category, label, qty}`: categories in catalog order, pieces in the
@@ -61,14 +62,19 @@ static func _cable_labels(doc: Dictionary, world: Dictionary) -> PackedStringArr
 	return PackedStringArray(cables.map(func(c: Array) -> String: return c[2]))
 
 
-static func to_csv(list: Array) -> String:
+## `inputs` (InputList.rows), when given, follows the parts as "Input list".
+static func to_csv(list: Array, inputs: Array = []) -> String:
 	var s := "Category,Item,Qty\n"
 	for r in list:
 		s += "%s,%s,%d\n" % [_csv_field(str(r["category"])), _csv_field(str(r["label"])), int(r["qty"])]
+	if not inputs.is_empty():
+		s += "\nInput list\n%s\n" % ",".join(_INPUT_HEADERS)
+		for r in inputs:
+			s += ",".join(_input_fields(r).map(_csv_field)) + "\n"
 	return s
 
 
-static func to_text(list: Array, kit_name: String) -> String:
+static func to_text(list: Array, kit_name: String, inputs: Array = []) -> String:
 	var s := "%s — parts list\n" % kit_name
 	var cat := ""
 	for r in list:
@@ -76,7 +82,15 @@ static func to_text(list: Array, kit_name: String) -> String:
 			cat = r["category"]
 			s += "\n%s\n" % cat
 		s += "  %d × %s\n" % [int(r["qty"]), r["label"]]
+	if not inputs.is_empty():
+		s += "\nInput list\n  %s\n" % " · ".join(_INPUT_HEADERS)
+		for r in inputs:
+			s += "  %s\n" % " · ".join(_input_fields(r))
 	return s
+
+
+static func _input_fields(row: Dictionary) -> Array:
+	return [row["input"], row["picks_up"], row["mic"], row["held_by"], row["cable"]]
 
 
 static func _csv_field(v: String) -> String:
