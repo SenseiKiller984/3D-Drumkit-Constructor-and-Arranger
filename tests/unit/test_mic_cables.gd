@@ -312,3 +312,30 @@ func test_a_snake_leaves_by_the_side_nearest_the_console() -> void:
 		assert_vec_near(pts[edge + 1], Vector3(pts[edge].x, 0.01, pts[edge].z))
 	for p in pts:
 		assert_true(p.z >= -1e-5, "never back toward the front: %s" % p)
+
+
+func test_the_kick_drape_drops_close_to_the_shell() -> void:
+	var kit := _rock_with_clip_on("rack_tom")
+	var doc: Dictionary = kit["doc"]
+	var world := KitWorld.compute(doc)
+	var kick: Dictionary = doc["items"].filter(func(it: Dictionary) -> bool: return it["type"] == "kick_drum")[0]
+	var into := (world["xforms"][kick["id"]] as Transform3D).affine_inverse()
+	var r := Units.to_m(kick["params"]["diameter"], "in") * 0.5
+	var half := Units.to_m(kick["params"]["depth"], "in") * 0.5
+	var runs := MicCables.runs(doc, world)
+	assert_eq(runs.size(), 1)
+	if runs.size() != 1:
+		return
+	# The drop is the first fall below the level run over the kick's top.
+	var pts: PackedVector3Array = runs[0]["points"]
+	var drop := -1
+	for i in range(1, pts.size() - 1):
+		if drop < 0 and absf(pts[i].y - pts[i - 1].y) < 1e-5 and pts[i + 1].y < pts[i].y - 0.1:
+			drop = i
+	assert_true(drop > 0, "a level run, then a drop")
+	if drop < 0:
+		return
+	# How far outside the shell, seen from above, the cable falls.
+	var q: Vector3 = into * pts[drop]
+	var out := Vector2(maxf(absf(q.x) - r, 0.0), maxf(absf(q.z) - half, 0.0)).length()
+	assert_true(out <= 0.08, "drops %.3f m out from the shell" % out)

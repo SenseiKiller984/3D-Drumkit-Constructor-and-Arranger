@@ -22,7 +22,8 @@ const _BEND := 0.04  # how far from a corner High detail starts to round it
 const _THROUGH := 0.01  # a drop this deep into a shape goes through it; less only skims it
 const _SAMPLE := 0.005
 const _OVER_TOP := 0.005  # the level run above the drum's highest point
-const _PAST_SIDE := 0.02  # how far clear of the drum's footprint it drops
+const _STEP := 0.02  # how often the level run tries to drop
+const _PAST_SIDE := 0.02  # the level run gives up this far past the drum's footprint
 const _NAMES := {"xlr": "XLR mic cable", "snake": "Digital snake (Cat5 / fibre reel)"}
 
 
@@ -70,7 +71,7 @@ static func length_label(value: float, display: String) -> String:
 ## Piece `id`'s cable from where it leaves the piece down to the floor: through
 ## each socket it is mounted by, then down the stand it all stands on. When that
 ## stands on a drum the drop would go through, the cable first runs level over
-## it, toward `toward` (x, z; else by the nearest side), until clear of it.
+## it, toward `toward` (x, z; else by the nearest side), until a drop clears it.
 ## Empty when the piece isn't placed or has no cable.
 static func down_path(doc: Dictionary, world: Dictionary, id: String, toward: Variant = null) -> PackedVector3Array:
 	var it := KitDoc.find_item(doc, id)
@@ -146,11 +147,14 @@ static func _add(out: Array[Dictionary], kind: String, doc: Dictionary, world: D
 
 
 ## Where the straight drop from the last of `pts` would go through the drum
-## `item` it stands on, adds the level run over the drum to clear of it.
+## `item` it stands on, adds the level run over the drum to the first step from
+## which a drop clears it (at most to the edge of its box).
 static func _drape(pts: PackedVector3Array, t: PartType, item: Dictionary, xform: Transform3D, env: Dictionary, toward: Variant) -> void:
 	var shapes := ModelShapes.of(t, item["params"])
+	var cores: Array = shapes.map(func(s: Dictionary) -> Dictionary: return Overlap.shrunk(s, _THROUGH))
+	var into := xform.affine_inverse()
 	var from := pts[pts.size() - 1]
-	if not _goes_through(shapes, xform.affine_inverse(), from, _floor_y(env, from.x, from.z)):
+	if not _goes_through(cores, into, from, _floor_y(env, from.x, from.z)):
 		return
 	# The drum's local box.
 	var low := Vector3.ONE * INF
@@ -160,13 +164,13 @@ static func _drape(pts: PackedVector3Array, t: PartType, item: Dictionary, xform
 			low = low.min(q)
 			high = high.max(q)
 	var level := maxf(from.y, (xform * high).y + _OVER_TOP)
-	var here3 := xform.affine_inverse() * from
+	var here3 := into * from
 	var here := Vector2(here3.x, here3.z)
 	var min_side := Vector2(low.x, low.z) - Vector2.ONE * _PAST_SIDE
 	var max_side := Vector2(high.x, high.z) + Vector2.ONE * _PAST_SIDE
 	var dir := Vector2.ZERO
 	if toward != null:
-		var aim: Vector3 = xform.affine_inverse() * Vector3((toward as Vector2).x, from.y, (toward as Vector2).y)
+		var aim: Vector3 = into * Vector3((toward as Vector2).x, from.y, (toward as Vector2).y)
 		dir = (Vector2(aim.x, aim.z) - here).normalized()
 	if dir == Vector2.ZERO:
 		var nearest := INF
@@ -180,14 +184,26 @@ static func _drape(pts: PackedVector3Array, t: PartType, item: Dictionary, xform
 	for axis in 2:
 		if not is_zero_approx(dir[axis]):
 			run = minf(run, ((max_side[axis] if dir[axis] > 0.0 else min_side[axis]) - here[axis]) / dir[axis])
-	var out := here + dir * maxf(run, 0.0)
-	var exit: Vector3 = xform * Vector3(out.x, here3.y, out.y)
+	# The point `gone` along, up on the level run.
+	var along := func(gone: float) -> Vector3:
+		var at := here + dir * gone
+		var p: Vector3 = xform * Vector3(at.x, here3.y, at.y)
+		return Vector3(p.x, level, p.z)
+	var gone := 0.0
+	while gone < run:
+		gone = minf(gone + _STEP, run)
+		var p: Vector3 = along.call(gone)
+		if not _goes_through(cores, into, p, _floor_y(env, p.x, p.z)):
+			break
+	# A drop that passes the check may still be that margin deep in the shell.
+	var exit: Vector3 = along.call(minf(gone + _THROUGH, run))
 	pts.append(Vector3(from.x, level, from.z))
 	pts.append(Vector3(exit.x, level, exit.z))
 
 
-static func _goes_through(shapes: Array[Dictionary], into: Transform3D, from: Vector3, floor_y: float) -> bool:
-	var cores := shapes.map(func(s: Dictionary) -> Dictionary: return Overlap.shrunk(s, _THROUGH))
+## Whether a straight drop from `from` enters any of `cores`, shapes in the
+## space `into` brings it to.
+static func _goes_through(cores: Array, into: Transform3D, from: Vector3, floor_y: float) -> bool:
 	var y := from.y
 	while y > floor_y:
 		var q := into * Vector3(from.x, y, from.z)
