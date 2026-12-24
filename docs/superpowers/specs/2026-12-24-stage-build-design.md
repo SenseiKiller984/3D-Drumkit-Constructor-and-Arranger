@@ -33,7 +33,7 @@ Each of these is marked *My call* where it comes up below. The user saw and agre
 - **Outdoors:** a grass field under the sky; a **Day / Night** choice that starts at Night; how far back the crowd reaches is a setting. There are no walls to switch off, so the sound is always worked out.
 - **The roof canopy is outdoor-only**, because the hall has its own roof.
 - **A deck set is chosen once per kit**: metric (2 × 1 m) or imperial (4 × 8 ft), starting from the kit's units. Switching cm and inches afterwards only changes how sizes are shown; it never re-lays the stage. Both sets are in the catalog either way.
-- **Sizes snap to the deck set's grid**: 0.5 m for metric and 2 ft for imperial, for the stage and the riser alike, with a 1 × 0.5 m and a 2 × 4 ft fill deck so every size tiles without cutting.
+- **Sizes snap to the deck set's grid**: 1 m for metric and 4 ft for imperial, for the stage and the riser alike, so every size tiles without cutting. (A 0.5 m or 2 ft grid leaves sizes such as 7.5 × 5.5 m that no set of these decks can cover.)
 - **The drum riser goes with the kit**, as today: one riser for every setting, mirrored with the kit. On a stage it's built from decks; in the practice room it stays a plain box.
 - **Built for you and Deck by deck each keep their own layout.** Deck by deck starts from the Built-for-you stage the first time, and after that brings back your own layout. "Start again from the sliders" replaces it with the current Built-for-you stage, in one undo step.
 - **Indoors, hoists hang at the hall's ceiling height** whether the walls show or not. Turning the walls on or off never moves the rig.
@@ -128,7 +128,7 @@ The stage's sliders on the Kit tab gain a choice: **Built for you** or **Deck by
 
 **Built for you:**
 
-- You size the stage with the width, depth and height sliders, as today. Width and depth snap to the deck set's grid, 0.5 m or 2 ft (*My call*, so decks tile without cutting).
+- You size the stage with the width, depth and height sliders, as today. Width and depth snap to the deck set's grid, 1 m or 4 ft (*My call*, so decks tile without cutting).
 - The app lays out the decks, legs and cross braces to fit: full decks, plus fill decks where the size needs them, with joins staggered as crews lay them.
 - The drum riser keeps today's settings and is built from decks on short legs standing on the stage decks (see The drum riser).
 - Switches: **Stairs** (on by default, at stage left), **Loading ramp**, **PA wings** and, outdoors, **Roof canopy** (which brings its back and side walls). Each switch places or removes those pieces.
@@ -150,8 +150,9 @@ The stage's sliders on the Kit tab gain a choice: **Built for you** or **Deck by
 
 All true to scale, from common rental stage systems:
 
-- **Metric set:** 2 × 1 m, with 1 × 1 m, 2 × 0.5 m and 1 × 0.5 m fill decks; sizes snap to 0.5 m.
-- **Imperial set:** 4 × 8 ft, with 4 × 4 ft, 2 × 8 ft and 2 × 4 ft fill decks; sizes snap to 2 ft.
+- **Metric set:** 2 × 1 m, with 1 × 1 m, 2 × 0.5 m and 1 × 0.5 m fill decks; stage and riser sizes snap to 1 m.
+- **Imperial set:** 4 × 8 ft, with 4 × 4 ft, 2 × 8 ft and 2 × 4 ft fill decks; stage and riser sizes snap to 4 ft.
+- The narrow fill decks are for building deck by deck; Built for you needs only the full and square decks.
 - **The deck set** is one choice for the kit, on the Kit tab with the stage's sliders (*My call*). It starts from the kit's units: imperial for inches, metric for cm. Switching units later only changes how sizes are shown. Changing the deck set itself lays a Built-for-you stage out again in the other set, in one undo step; a custom layout keeps the decks it has.
 - **Build:** extruded aluminium frame, 18–21 mm birch plywood (21 mm by default).
 - **Tops** (a choice on each deck, and for the whole stage in Built for you): **phenolic hexa** (dark, anti-slip, weatherproof), **black paint** or **carpet**. *My call:* these are the user's "tiles" and "weatherproof surfaces". Outdoors the default is phenolic hexa; indoors, black paint.
