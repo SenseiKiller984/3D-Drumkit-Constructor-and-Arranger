@@ -397,3 +397,17 @@ func test_unknown_importance_and_keys_on_stands_are_dropped() -> void:
 	assert_eq(Importance.of(r["doc"], _item_of(r["doc"], "snare_drum")), "every_bar")
 	assert_false(_item_of(r["doc"], "snare_drum").has("importance"))
 	assert_false(_item_of(r["doc"], "snare_stand").has("importance"))
+
+
+## The pieces a saved room keeps are cleaned like the kit's own: a piece that
+## isn't a room piece, or has no valid place, is dropped with a note.
+func test_bad_saved_room_pieces_are_dropped() -> void:
+	var panel := {"id": "p1", "type": "wall_panel", "params": {}, "placement": {"kind": "surface", "surface": "back", "u": 9.0, "v": 3.0}}
+	var nowhere := {"id": "p2", "type": "bass_trap", "params": {}, "placement": {"kind": "surface", "surface": "back", "u": 1.0, "v": 1.0}}
+	var drum := {"id": "d1", "type": "snare_drum", "params": {}, "placement": {"kind": "floor", "x": 0.0, "z": 0.0, "rot_y": 0.0}}
+	var r := KitFile.parse(JSON.stringify({"format": "drumkit", "version": 4, "environment": {"mode": "floor", "room": {"saved": {
+		"stage": {"length": 20.0, "pieces": [panel, nowhere, drum, "junk"]}}}}}))
+	var pieces: Array = r["doc"]["environment"]["room"]["saved"]["stage"].get("pieces", [])
+	assert_eq(pieces.map(func(it: Dictionary) -> String: return it["id"]), ["p1"], "only the panel with a place is kept")
+	assert_eq(r["doc"]["items"], [], "nothing from the saved room lands in the kit")
+	assert_true("Removed 2 room pieces that had no valid place." in r["notes"], str(r["notes"]))

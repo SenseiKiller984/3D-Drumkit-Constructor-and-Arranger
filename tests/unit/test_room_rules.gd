@@ -193,3 +193,67 @@ func test_room_settings_reject_bad_values() -> void:
 	assert_eq(KitStore.coerce_setting("environment.room.height", 50), 30.0)
 	assert_eq(KitStore.coerce_setting("environment.room.audience", "crowd"), null)
 	assert_eq(KitStore.coerce_setting("environment.room.playing", "loud"), "loud")
+
+
+func _room_pieces(s: KitStore) -> Array:
+	return s.doc["items"].filter(func(it: Dictionary) -> bool: return RoomPieces.is_room_piece(it))
+
+
+## Each setting keeps its own room pieces: a hall panelled on the stage puts
+## nothing in the practice room, and its panels and traps come back exactly
+## where they were, not crammed into the practice room's walls.
+func test_each_setting_keeps_its_own_room_pieces() -> void:
+	var s := _walled_stage()
+	var ids := PackedStringArray()
+	ids.append(s.add_item("wall_panel", KitDoc.surface_placement("back", 9.0, 3.0)))
+	ids.append(s.add_item("wall_panel", KitDoc.surface_placement("left", 12.0, 2.5)))
+	ids.append(s.add_item("ceiling_panel", KitDoc.surface_placement("ceiling", 6.0, 10.0)))
+	ids.append(s.add_item("bass_trap", KitDoc.corner_placement("front_left")))
+	assert_false(ids.has(""), "all four added on the stage: %s" % ids)
+	var stage_pieces := _room_pieces(s).duplicate(true)
+	assert_eq(stage_pieces.size(), 4)
+	s.set_setting("environment.mode", "floor")
+	assert_eq(_room_pieces(s), [], "the practice room has none of the hall's pieces")
+	assert_eq(_room(s)["hidden_pieces"], [])
+	var practice_id := s.add_item("wall_panel", KitDoc.surface_placement("back", 1.5, 1.4))
+	assert_true(practice_id != "", "a panel added in the practice room")
+	var practice_pieces := _room_pieces(s).duplicate(true)
+	s.set_setting("environment.mode", "stage")
+	assert_eq(_room_pieces(s), stage_pieces, "the hall's pieces are back where they were")
+	s.set_setting("environment.mode", "floor")
+	assert_eq(_room_pieces(s), practice_pieces, "and the practice room's panel is back")
+	s.set_setting("environment.mode", "stage")
+	assert_true(s.undo())
+	assert_eq(_room_pieces(s), practice_pieces, "one undo takes back a switch, pieces and all")
+
+
+## With the walls off the pieces put away go with their own room too.
+func test_put_away_pieces_go_with_their_own_room() -> void:
+	var s := _walled_stage()
+	var id := s.add_item("wall_panel", KitDoc.surface_placement("back", 9.0, 3.0))
+	assert_true(id != "")
+	var panel: Dictionary = KitDoc.find_item(s.doc, id).duplicate(true)
+	s.set_setting("environment.room.enabled", false)
+	assert_eq(_room(s)["hidden_pieces"], [panel])
+	s.set_setting("environment.mode", "floor")
+	assert_eq(_room(s)["hidden_pieces"], [], "the practice room has nothing put away")
+	s.set_setting("environment.room.enabled", true)
+	assert_eq(_room_pieces(s), [], "nor on its walls")
+	s.set_setting("environment.mode", "stage")
+	assert_eq(_room_pieces(s), [panel], "the hall's panel is back on its wall, where it was")
+
+
+## A kit saved in one setting keeps the other setting's pieces.
+func test_the_other_settings_pieces_are_saved_in_the_file() -> void:
+	var s := _walled_stage()
+	var id := s.add_item("wall_panel", KitDoc.surface_placement("back", 9.0, 3.0))
+	assert_true(id != "")
+	var panel: Dictionary = KitDoc.find_item(s.doc, id).duplicate(true)
+	s.set_setting("environment.mode", "floor")
+	var r := KitFile.parse(KitFile.serialize(s.doc))
+	assert_eq(r.get("error", ""), "")
+	var t := KitStore.new()
+	t.replace_doc(r["doc"])
+	assert_eq(_room_pieces(t), [], "opened in the practice room")
+	t.set_setting("environment.mode", "stage")
+	assert_eq(_room_pieces(t), [panel], "the hall's panel comes back from the file")

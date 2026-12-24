@@ -80,12 +80,22 @@ static func parse(text: String) -> Dictionary:
 	var seen_ids := {}
 	var resized := 0
 	# The room pieces put away while the walls are off are cleaned like the
-	# rest, then go back where the walls say (RoomRules.place_pieces).
+	# rest, then go back where the walls say (RoomRules.place_pieces). So are
+	# the pieces each setting keeps with its saved room ("" is the kit's own).
 	var raw_items: Array = []
-	for list: Variant in [raw.get("items", []), _dig(raw, "environment.room.hidden_pieces")]:
-		if typeof(list) == TYPE_ARRAY:
-			raw_items.append_array(list)
-	for r in raw_items:
+	var raw_where: Array[String] = []
+	var lists := {"": [raw.get("items", []), _dig(raw, "environment.room.hidden_pieces")]}
+	for setting: String in doc["environment"]["room"]["saved"]:
+		lists[setting] = [_dig(raw, "environment.room.saved.%s.pieces" % setting)]
+	for where: String in lists:
+		for list: Variant in lists[where]:
+			if typeof(list) == TYPE_ARRAY:
+				raw_items.append_array(list)
+				for i in (list as Array).size():
+					raw_where.append(where)
+	var saved_pieces := {}
+	for n in raw_items.size():
+		var r: Variant = raw_items[n]
 		if typeof(r) != TYPE_DICTIONARY:
 			continue
 		var placement := _clean_placement(r.get("placement"))
@@ -114,7 +124,10 @@ static func parse(text: String) -> Dictionary:
 		var importance := Importance.clean(r.get("importance"))
 		if importance != "" and Importance.playable(type_id):
 			item["importance"] = importance
-		items.append(item)
+		if raw_where[n] != "":
+			(saved_pieces.get_or_add(raw_where[n], []) as Array).append(item)
+		else:
+			items.append(item)
 	if resized > 0:
 		notes.append("Adjusted 1 cymbal size to fit its new catalog entry." if resized == 1 else "Adjusted %d cymbal sizes to fit their new catalog entries." % resized)
 	if unknown.size() > 0:
@@ -133,6 +146,16 @@ static func parse(text: String) -> Dictionary:
 		else:
 			removed += 1
 	doc["items"] = items.filter(func(it): return accepted.has(it["id"]))
+	# A saved room keeps only room pieces with a valid place.
+	for setting: String in saved_pieces:
+		var keep: Array = []
+		for it: Dictionary in saved_pieces[setting]:
+			if RoomPieces.is_room_piece(it) and RoomPieces.fits(it["type"], it["placement"]):
+				keep.append(it)
+			else:
+				homeless += 1
+		if not keep.is_empty():
+			doc["environment"]["room"]["saved"][setting]["pieces"] = keep
 	if removed > 0:
 		notes.append("Removed 1 piece whose mount was missing." if removed == 1 else "Removed %d pieces whose mount was missing." % removed)
 	if homeless > 0:

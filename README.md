@@ -166,8 +166,10 @@ was.
 With the walls on, the **Practice room** and **Stage** buttons choose what the
 room is: a small practice room (4.5 × 3.5 × 2.6 m to start with) or a hall
 round the stage (20 × 12 × 6 m). Each setting keeps its own room: switching
-back brings back the size, the kit's place and the materials you gave it
-there. The hall still grows to fit round a bigger stage.
+back brings back the size, the kit's place, the materials and the panels and
+bass traps you gave it there, each where you left it. The hall's panels never
+land in the practice room, and the practice room's never go up in the hall.
+The hall still grows to fit round a bigger stage.
 
 ### The Room tab
 

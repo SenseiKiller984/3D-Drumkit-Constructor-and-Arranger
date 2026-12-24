@@ -18,9 +18,10 @@ const AUDIENCE_FLOOR := 2.0
 ## The settings (environment.mode) that each keep a room of their own.
 const MODES := ["floor", "stage"]
 ## What each setting keeps of its own room while the other is in use
-## (environment.room.saved): its size, the kit's spot and the materials.
-## Whether the walls are on, how hard you play, the audience and the pieces
-## put away stay with the room whichever setting it is.
+## (environment.room.saved): its size, the kit's spot and the materials. It
+## keeps its room pieces too, under "pieces" when it has any (switch_room).
+## Whether the walls are on, how hard you play and the audience stay with the
+## room whichever setting it is.
 const OWN := ["length", "width", "height", "from_back", "from_left", "materials"]
 
 
@@ -35,7 +36,7 @@ static func after_setting(doc: Dictionary, path: String) -> void:
 	var env: Dictionary = doc["environment"]
 	var room: Dictionary = env["room"]
 	if path == "environment.mode":
-		switch_room(room, env["mode"])
+		switch_room(doc, env["mode"])
 	elif path.begins_with("environment.stage.") and env["mode"] == "stage" and RoomGeometry.enabled(env):
 		var stage: Dictionary = env["stage"]
 		stage["width"] = minf(stage["width"], room["width"])
@@ -48,19 +49,39 @@ static func after_setting(doc: Dictionary, path: String) -> void:
 	sync_trap_heights(doc)
 
 
-## Keeps the room of the setting being left in `room.saved`, and gives the
-## room of setting `to`: the one it kept, or on a first visit its defaults.
-## The limits (enforce) come after. Only a change of setting comes here, and
-## there are two, so the one being left is the other.
-static func switch_room(room: Dictionary, to: String) -> void:
+## Keeps the room of the setting being left in `room.saved`, with its room
+## pieces (on the walls or put away), and gives `doc` the room of setting
+## `to`: the one it kept, pieces and all, or on a first visit its defaults
+## and no pieces. A hall's panels never land on a practice room's walls, and
+## come back where they were. The limits (enforce) come after. Only a change
+## of setting comes here, and there are two, so the one being left is the
+## other.
+static func switch_room(doc: Dictionary, to: String) -> void:
+	var room: Dictionary = doc["environment"]["room"]
 	var from := "floor" if to == "stage" else "stage"
 	var saved: Dictionary = room.get_or_add("saved", {})
 	var own := {}
 	for k in OWN:
 		own[k] = room[k].duplicate(true) if room[k] is Dictionary else room[k]
+	var pieces: Array = []
+	var kept: Array = []
+	for it in doc["items"]:
+		if RoomPieces.is_room_piece(it):
+			pieces.append(it)
+		else:
+			kept.append(it)
+	pieces.append_array(room.get("hidden_pieces", []))
+	if not pieces.is_empty():
+		own["pieces"] = pieces
+	var back: Dictionary = (saved[to] as Dictionary).duplicate(true) if saved.has(to) else defaults(to)
+	var back_pieces: Array = back.get("pieces", [])
+	back.erase("pieces")
 	saved[from] = own
-	room.merge((saved[to] as Dictionary).duplicate(true) if saved.has(to) else defaults(to), true)
+	room.merge(back, true)
 	saved.erase(to)
+	doc["items"] = kept
+	room["hidden_pieces"] = back_pieces
+	place_pieces(doc)
 
 
 ## `raw` (a file's environment.room.saved) made safe: only the settings there
