@@ -31,10 +31,16 @@ Each of these is marked *My call* where it comes up below. The user saw and agre
 
 - **Outdoors:** a grass field under the sky; a **Day / Night** choice that starts at Night; how far back the crowd reaches is a setting. There are no walls to switch off, so the sound is always worked out.
 - **The roof canopy is outdoor-only**, because the hall has its own roof.
-- **Deck sets follow the kit's units**: metric decks in cm, imperial decks in inches. Both sets are in the catalog either way.
+- **A deck set is chosen once per kit**: metric (2 × 1 m) or imperial (4 × 8 ft), starting from the kit's units. Switching cm and inches afterwards only changes how sizes are shown; it never re-lays the stage. Both sets are in the catalog either way.
+- **Sizes snap to the deck set's grid**: 0.5 m for metric and 2 ft for imperial, for the stage and the riser alike, with a 1 × 0.5 m and a 2 × 4 ft fill deck so every size tiles without cutting.
+- **The drum riser goes with the kit**, as today: one riser for every setting, mirrored with the kit. On a stage it's built from decks; in the practice room it stays a plain box.
+- **Built for you and Deck by deck each keep their own layout.** Deck by deck starts from the Built-for-you stage the first time, and after that brings back your own layout. "Start again from the sliders" replaces it with the current Built-for-you stage, in one undo step.
+- **Indoors, hoists hang at the hall's ceiling height** whether the walls show or not. Turning the walls on or off never moves the rig.
+- **Outdoors, the crowd isn't drawn**, as indoors, and Empty / Half / Full is hidden: in open air the crowd's density doesn't change the level.
+- **Lighting cables are worked out by the app**, in chains along each truss or stand, as mic cables follow their plugs. Lights have no patch setting.
 - **Stage height 0.2–2.0 m** (today 1.5 m at most).
 - **Each setting keeps its own stage**: the decks, truss, lights, canopy and lighting console stay with the indoor stage or the outdoor stage when you switch, the way each setting keeps its own room today. The kit, its mics and the mixing console come with you.
-- **Mirror flips the kit only**; the stage and its gear stay where they are.
+- **Mirror flips the kit and its riser**, as today; the stage and its gear stay where they are.
 - **The Stage section of the catalog shows only on the two stage settings**, as the Room section shows only with the walls on.
 - **Indoors, stage gear doesn't change how the hall sounds**, except the stage's top, as today.
 - **The deck load rating is shown, not checked.** Truss, tower and hoist loads are estimates from standard load tables.
@@ -97,7 +103,7 @@ The toolbar's setting buttons become **Floor**, **Stage** and **Outdoor**. With 
 
 - **The ground** is a grass field, large enough that its edge never shows from the default views, with a dirt or tarmac pad under the stage (left to the builder).
 - **Day or Night** (*My call*), starting at Night. Day uses today's daytime sky and sun. Night uses a dark sky with a little moonlight, so the stage lights carry the picture. In Day the lights still work but barely show, as in real daylight.
-- **The crowd** stands in front of the stage. *My call:* a **Crowd reaches** setting, how far back from the stage's front edge the crowd goes, 5–150 m, default 30 m, with today's Empty / Half / Full choosing how densely it stands. Indoors the hall's length sets this, as today.
+- **The crowd** stands in front of the stage. *My call:* a **Crowd reaches** setting, how far back from the stage's front edge the crowd goes, 5–150 m, default 30 m. Indoors the hall's length sets this, as today. The crowd isn't drawn, as it isn't indoors, and Empty / Half / Full is hidden outdoors (*My call*): it sets the hall's absorption indoors, but in open air the crowd's density doesn't change the level.
 - **Front of house** stands in the middle of the crowd, as Mic up already places the mixing console on a stage; outdoors it uses Crowd reaches where indoors it uses the hall.
 
 ### How it sounds outdoors
@@ -120,9 +126,9 @@ The stage's sliders on the Kit tab gain a choice: **Built for you** or **Deck by
 
 **Built for you:**
 
-- You size the stage with the width, depth and height sliders, as today. Width and depth snap to whole metres in metric and to whole feet in imperial (*My call*, so decks tile without cutting).
+- You size the stage with the width, depth and height sliders, as today. Width and depth snap to the deck set's grid, 0.5 m or 2 ft (*My call*, so decks tile without cutting).
 - The app lays out the decks, legs and cross braces to fit: full decks, plus fill decks where the size needs them, with joins staggered as crews lay them.
-- The drum riser keeps today's settings and is built from decks on short legs standing on the stage decks.
+- The drum riser keeps today's settings and is built from decks on short legs standing on the stage decks (see The drum riser).
 - Switches: **Stairs** (on by default, at stage left), **Loading ramp**, **PA wings** and, outdoors, **Roof canopy** (which brings its back and side walls). Each switch places or removes those pieces.
 - The decks it lays out are pieces like any other (in the parts list, the file and Edit), but they follow the sliders. Selecting one opens the stage's settings in Edit. To move a single deck, switch to Deck by deck.
 - Changing a slider lays the stage out again, in one undo step.
@@ -132,20 +138,32 @@ The stage's sliders on the Kit tab gain a choice: **Built for you** or **Deck by
 - Each deck is a piece you place from the catalog's Stage section, by click or drag, with the shadow preview.
 - A deck snaps edge to edge with its neighbours and turns in 90° steps. Each deck has its own height (0.2–2.0 m), and its legs follow it.
 - The stage can be any shape: a thrust, an L, side wings at another height, a drum riser of decks on the stage decks.
-- Switching from Built for you to Deck by deck keeps the stage exactly as it is: its decks, the riser's decks, stairs and ramp become pieces you can move, add or remove. The riser settings no longer apply.
-- Switching back to Built for you lays the stage out from the sliders again. The custom layout is kept, not lost (*My call*): switching to Deck by deck again brings it back, and undo works either way.
+- **The first switch** to Deck by deck starts from the Built-for-you stage exactly as it is: its decks, legs, braces, stairs, ramp, dock and PA wings become pieces you can move, add or remove.
+- **Each way keeps its own layout** (*My call*). Switching back to Built for you lays the stage out from the sliders again and keeps your custom layout aside; switching to Deck by deck again brings your custom layout back, not the sliders' stage. Each switch is one undo step.
+- **"Start again from the sliders"**, a button in Deck by deck, replaces your custom layout with the current Built-for-you stage, in one undo step.
+- **What swaps** is the stage's structure: decks, legs, braces, stairs, ramps, the dock and PA wings. Everything else stays through a switch: the canopy and scrim, truss, towers, hoists, lights, light stands and the lighting console. Anything standing on the stage, the kit included, stands on whatever deck is now under it, and gets the level or off-edge warning if that changed.
+- **The canopy** sizes itself round the stage in Built for you. In Deck by deck it keeps the size it had, and its own width, depth and height are settings in Edit.
 
 ### Decks
 
 All true to scale, from common rental stage systems:
 
-- **Metric set:** 2 × 1 m, with 1 × 1 m and 2 × 0.5 m fill decks.
-- **Imperial set:** 4 × 8 ft, with 4 × 4 ft and 2 × 8 ft fill decks.
+- **Metric set:** 2 × 1 m, with 1 × 1 m, 2 × 0.5 m and 1 × 0.5 m fill decks; sizes snap to 0.5 m.
+- **Imperial set:** 4 × 8 ft, with 4 × 4 ft, 2 × 8 ft and 2 × 4 ft fill decks; sizes snap to 2 ft.
+- **The deck set** is one choice for the kit, on the Kit tab with the stage's sliders (*My call*). It starts from the kit's units: imperial for inches, metric for cm. Switching units later only changes how sizes are shown. Changing the deck set itself lays a Built-for-you stage out again in the other set, in one undo step; a custom layout keeps the decks it has.
 - **Build:** extruded aluminium frame, 18–21 mm birch plywood (21 mm by default).
 - **Tops** (a choice on each deck, and for the whole stage in Built for you): **phenolic hexa** (dark, anti-slip, weatherproof), **black paint** or **carpet**. *My call:* these are the user's "tiles" and "weatherproof surfaces". Outdoors the default is phenolic hexa; indoors, black paint.
 - **Legs:** square aluminium legs at each deck corner, cut to height, with adjustable feet; from 1 m high, cross braces between legs. Above 1.5 m, legs become scaffold-style uprights with braces both ways.
 - **Rating:** each deck shows "Rated 750 kg/m²" in Edit. It isn't checked (*My call*).
 - **Edges:** the stage's front edge keeps today's gold marker line. The skirt (today's black cloth sides) is a switch, on by default indoors.
+
+### The drum riser
+
+- **It goes with the kit**, as today (*My call*): one riser shared by every setting, with today's settings (on or off, width, depth, height, where it stands), and Mirror flips it with the kit.
+- **Its width and depth snap to the deck set's grid**, like the stage.
+- **On a stage** it's built from decks of the deck set on short legs, standing on the decks under it, in either way of building. It counts in the parts list.
+- **In the practice room** it stays the plain carpeted box it is today.
+- In Deck by deck you can also build risers of your own from decks at a greater height, and turn the riser setting off.
 
 ### Getting on and off
 
@@ -167,7 +185,8 @@ Scaffold towers with a deck top, left and right of the stage, at stage height or
 
 - **Box truss**, 29 cm square, aluminium, in straight lengths of 0.5, 1, 2 and 3 m, plus 2-way, 3-way and 4-way corners. Truss ends snap to each other.
 - **Truss towers**: an upright truss with a base plate and four outriggers, ballast plates on the outriggers outdoors (the user's "stabilizers"). A tower can carry a sleeve block that a hoist lifts a truss beam on.
-- **Chain hoists**, rated 500 kg or 1 t, each with its chain drawn. Indoors a hoist hangs from the hall's ceiling; outdoors from the canopy's roof grid or a tower's sleeve block. The truss hangs at a trim height you set (*left to the builder:* whether trim height lives on the truss or on its hoists).
+- **Chain hoists**, rated 500 kg or 1 t, each with its chain drawn. Indoors a hoist hangs from the hall's ceiling; outdoors from the canopy's roof grid or a tower's sleeve block.
+- **Indoors with the walls off** (*My call*), hoists still hang at the hall's ceiling height (the Stage setting's own room height), their chains rising into the dark as in a real hall. Turning the walls on or off never moves the rig, and Light the stage works the same way with them off. The truss hangs at a trim height you set (*left to the builder:* whether trim height lives on the truss or on its hoists).
 - Truss can't go through the ceiling, the roof or the stage, and is checked against kit pieces and the drummer like any piece.
 
 ### The roof canopy (outdoors)
@@ -192,9 +211,10 @@ All true to scale, with each one's real weight:
 
 - A to-scale **lighting console** at front of house, next to the mixing console. Light the stage puts it there; by hand it can go anywhere.
 - **Lighting cables** run from the console to the first light, then light to light along the truss in chains, the way real rigs are cabled. They are drawn along the ground and up a tower or hoist to the truss, like the mic cables, and counted in the parts list by standard length.
+- **The app works out the chains** (*My call*): one chain per truss beam, light stand or group of lights standing near each other, in order along it, each starting from the console, at most 32 lights to a chain. Lights have no patch setting. Moving a light re-works its chain.
 - The console stores **looks**. A look gives each light a colour, a brightness and an aim, and has a name and a fade time (1 s by default, *My call*).
 - **Picking a look** fades the whole rig to it in 3D, so you see the kit lit the way the show will look.
-- A light with no lighting console, or not cabled to one, shows a warning and stays as its own settings say.
+- With no lighting console, a warning says the lights have nothing to run them, and each light stays as its own settings say.
 
 ### The Lights page
 
@@ -247,9 +267,9 @@ Today several parts of the app assume the stage is one rectangle. Each learns an
 - **Footprint:** stage gear doesn't count in the kit's footprint, as consoles don't today.
 - **Overlaps:** stage gear is checked against stage gear and against kit pieces with simple box shapes, kept quick. Light beams and cables aren't checked. Kit pieces standing on a deck don't overlap it.
 - **Arrangement tips:** unaffected; a Fix that moves a piece keeps it on a deck at the same level.
-- **Mirror:** flips the kit only (*My call*).
+- **Mirror:** flips the kit and its riser, as today, but not the stage or its gear (*My call*).
 - **Parts list:** every deck by size and top, legs by length, braces, stairs, ramp, dock, wings, truss by length and corner kind, towers, outriggers, ballast plates, hoists, chains, canopy, scrim by size and kind, lights, light stands, clamps, the lighting console, and lighting cables by standard length.
-- **The kit file:** version 5 (*My call*). New: the Outdoor setting and its own saved stage, each stage setting's build choice, Day / Night, Crowd reaches, the looks and which is chosen. Version 4 files open with Built for you, as today's stage. Unknown piece types in older apps are skipped with a note, as now.
+- **The kit file:** version 5 (*My call*). New: the Outdoor setting and its own saved stage, each stage setting's build choice, Day / Night, Crowd reaches, the looks and which is chosen. Version 4 files open with Built for you, as today's stage: the deck set comes from the file's units, and the stage's and riser's width and depth round up to the grid (never down, so the kit stays on them), within the sliders' limits. Unknown piece types in older apps are skipped with a note, as now.
 - **Speed:**
   - a kit on the largest Built-for-you stage with a full Light the stage rig still switches within 3 s;
   - dragging a drum on that stage is as quick as on today's stage (stage structure is worked out once per change, not per drag step);
