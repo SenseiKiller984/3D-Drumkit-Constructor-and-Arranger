@@ -29,8 +29,10 @@ static func pickup(doc: Dictionary, world: Dictionary, id: String) -> Dictionary
 
 
 ## pickup() for each of `ids`, as {id: its pickup}, working the kit out once.
-static func pickups(doc: Dictionary, world: Dictionary, ids: Array) -> Dictionary:
-	var scene := _scene(doc, world)
+## A caller that has them already can pass `placed` (MicCables.placed_ids) and
+## `strikes` (id -> that piece's strike_points).
+static func pickups(doc: Dictionary, world: Dictionary, ids: Array, placed: Dictionary = {}, strikes: Dictionary = {}) -> Dictionary:
+	var scene := _scene(doc, world, placed, strikes)
 	var out := {}
 	for id in ids:
 		out[id] = _pickup(scene, id)
@@ -102,18 +104,20 @@ static func summary(doc: Dictionary) -> String:
 ## "labels" (id -> short name), "points" (where pieces are played, {"piece", "pos"}),
 ## "overhead_y" (an overhead's front is this high or higher), "frame" (world to the
 ## drummer's frame), "mouth" (world, or null with no throne)}.
-static func _scene(doc: Dictionary, world: Dictionary) -> Dictionary:
+static func _scene(doc: Dictionary, world: Dictionary, placed: Dictionary = {}, strikes: Dictionary = {}) -> Dictionary:
 	var body := BodyDims.for_kit(doc, world)
 	var frame: Transform3D = Transform3D.IDENTITY if body.is_empty() else (body["xform"] as Transform3D).affine_inverse()
 	var points: Array[Dictionary] = []
 	var cymbal_top := -INF
 	var top := -INF
-	var placed := MicCables.placed_ids(doc, world)
+	if placed.is_empty():
+		placed = MicCables.placed_ids(doc, world)
 	for it in doc["items"]:
 		if not placed.has(it["id"]):
 			continue
 		var t := PartRegistry.get_type(it["type"])
-		for local in _played(t, it["params"]):
+		var struck: Array = strikes[it["id"]] if strikes.has(it["id"]) else t.strike_points(it["params"])
+		for local in _played(t, it["params"], struck):
 			var pos: Vector3 = (world["xforms"][it["id"]] as Transform3D) * local
 			points.append({"piece": it["id"], "pos": pos})
 			top = maxf(top, pos.y)
@@ -128,11 +132,11 @@ static func _scene(doc: Dictionary, world: Dictionary) -> Dictionary:
 
 ## Where piece `t` is played, in its own space: its strike points but for the
 ## footboards, and the bass drum's batter head.
-static func _played(t: PartType, params: Dictionary) -> PackedVector3Array:
+static func _played(t: PartType, params: Dictionary, struck: Array) -> PackedVector3Array:
 	var out := PackedVector3Array()
 	if t is KickDrum:
 		out.append((t as KickDrum).batter_centre(params))
-	for sp in t.strike_points(params):
+	for sp in struck:
 		if sp["limb"] != "foot":
 			out.append(sp["pos"])
 	return out

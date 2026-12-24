@@ -43,11 +43,20 @@ static func check(doc: Dictionary, world: Dictionary) -> Array[Dictionary]:
 	if pieces.is_empty():
 		return out
 	var groups := _groups(doc)
+	for p in pieces:
+		p["group"] = groups.get(p["item"]["id"], p["item"]["id"])
+	var strikes := {}
 	var hits: Array = []  # [zone, group id]
-	for zone in _zones(doc, world, placed):
+	for zone in _zones(doc, world, placed, strikes):
+		var center: Vector3 = zone["center"]
+		var radius: float = zone["radius"]
 		var found := {}
 		for p in pieces:
-			var group: String = groups.get(p["item"]["id"], p["item"]["id"])
+			# Most pieces are nowhere near: their spheres don't touch the zone's.
+			var reach: float = radius + float(p["radius"])
+			if center.distance_squared_to(p["center"]) > reach * reach:
+				continue
+			var group: String = p["group"]
 			if not found.has(group) and _in_zone(p, zone):
 				found[group] = true
 				hits.append([zone, group])
@@ -57,14 +66,14 @@ static func check(doc: Dictionary, world: Dictionary) -> Array[Dictionary]:
 	var in_way := {}
 	for hit in hits:
 		in_way[hit[1]] = true
-	var pickups := InputList.pickups(doc, world, in_way.keys())
+	var pickups := InputList.pickups(doc, world, in_way.keys(), placed, strikes)
 	var display: String = doc.get("units", "in")
 	for hit in hits:
 		var zone: Dictionary = hit[0]
 		var group: String = hit[1]
 		var ids := PackedStringArray([zone["item"]["id"]])
 		for p in pieces:
-			if groups.get(p["item"]["id"], p["item"]["id"]) == group:
+			if p["group"] == group:
 				ids.append(p["item"]["id"])
 		var label: String = pickups[group]["label"]
 		var subject := "%s mic" % label
@@ -101,8 +110,10 @@ static func _groups(doc: Dictionary) -> Dictionary:
 
 
 ## The stick zones of the drums and the swings of the cymbals:
-## {"kind", "item", "type", "shape" (a world cylinder)}.
-static func _zones(doc: Dictionary, world: Dictionary, placed: Dictionary) -> Array[Dictionary]:
+## {"kind", "item", "type", "shape" (a world cylinder), "center", "radius"
+## (the sphere round it)}. Each drum's and cymbal's strike points are left in
+## `strikes` by id.
+static func _zones(doc: Dictionary, world: Dictionary, placed: Dictionary, strikes: Dictionary) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for it in doc["items"]:
 		var t := PartRegistry.get_type(it["type"])
@@ -110,7 +121,8 @@ static func _zones(doc: Dictionary, world: Dictionary, placed: Dictionary) -> Ar
 			continue
 		var drum := t.category == "drums"
 		var xform: Transform3D = world["xforms"][it["id"]]
-		for sp in t.strike_points(it["params"]):
+		strikes[it["id"]] = t.strike_points(it["params"])
+		for sp in strikes[it["id"]]:
 			if sp["limb"] != "hand" or float(sp.get("radius", 0.0)) <= 0.0:
 				continue
 			var normal: Vector3 = (xform.basis * (sp.get("normal", Vector3.UP) as Vector3)).normalized()
@@ -122,7 +134,8 @@ static func _zones(doc: Dictionary, world: Dictionary, placed: Dictionary) -> Ar
 				half = STICK_HEIGHT * 0.5
 				center += normal * half
 			out.append({"kind": "stick_zone" if drum else "cymbal_swing", "item": it, "type": t,
-				"shape": ModelShapes.cylinder(center, normal, radius, half)})
+				"shape": ModelShapes.cylinder(center, normal, radius, half),
+				"center": center, "radius": sqrt(radius * radius + half * half)})
 	return out
 
 

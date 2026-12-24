@@ -327,8 +327,12 @@ static func placed_ids(doc: Dictionary, world: Dictionary) -> Dictionary:
 	for item in doc["items"]:
 		var it: Dictionary = item
 		var seen := {}
-		while not it.is_empty() and not seen.has(it["id"]) and PartRegistry.get_type(it["type"]) != null \
-				and world["xforms"].has(it["id"]) and not orphans.has(it["id"]):
+		while not it.is_empty() and not seen.has(it["id"]):
+			if out.has(it["id"]):  # a parent already found placed
+				out[item["id"]] = true
+				break
+			if PartRegistry.get_type(it["type"]) == null or not world["xforms"].has(it["id"]) or orphans.has(it["id"]):
+				break
 			if it["placement"]["kind"] != "mount":
 				out[item["id"]] = true
 				break
