@@ -290,6 +290,31 @@ func test_floor_button_reads_practice_room_with_walls() -> void:
 	_free()
 
 
+## Only the chosen setting's button and units button are lit, however the
+## choice was made: by the button, by undo or from the Edit page.
+func test_the_toolbar_lights_only_the_chosen_setting_and_units() -> void:
+	var tb := Toolbar.new()
+	_keep(tb)
+	var store := KitStore.new(StarterKits.build("Rock 5-piece"))
+	tb.bind(store)
+	assert_true(tb.floor_btn.button_pressed and not tb.stage_btn.button_pressed)
+	store.set_setting("environment.mode", "stage")
+	tb.refresh()
+	assert_true(tb.stage_btn.button_pressed, "Stage is lit")
+	assert_false(tb.floor_btn.button_pressed, "and Floor is not")
+	store.undo()
+	tb.refresh()
+	assert_true(tb.floor_btn.button_pressed, "undo lights Floor again")
+	assert_false(tb.stage_btn.button_pressed, "and not Stage")
+	store.set_setting("units", "cm")
+	tb.refresh()
+	assert_true(tb.cm_btn.button_pressed and not tb.in_btn.button_pressed, "cm alone")
+	store.undo()
+	tb.refresh()
+	assert_true(tb.in_btn.button_pressed and not tb.cm_btn.button_pressed, "in alone")
+	_free()
+
+
 func test_the_toolbar_fits_the_smallest_window_with_walls_on() -> void:
 	var tb := Toolbar.new()
 	tb.theme = UiTheme.build()

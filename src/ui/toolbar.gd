@@ -89,11 +89,16 @@ func refresh() -> void:
 	var doc := store.doc
 	if not name_edit.has_focus():
 		name_edit.text = doc["name"]
-	(stage_btn if doc["environment"]["mode"] == "stage" else floor_btn).set_pressed_no_signal(true)
+	# Both of each pair: a group only lets go of the other on a click, not
+	# when undo or the Edit page made the choice.
+	var stage: bool = doc["environment"]["mode"] == "stage"
+	stage_btn.set_pressed_no_signal(stage)
+	floor_btn.set_pressed_no_signal(not stage)
 	var walls := RoomGeometry.enabled(doc["environment"])
 	walls_btn.set_pressed_no_signal(walls)
 	floor_btn.text = "Practice room" if walls else "Floor"
-	(cm_btn if doc["units"] == "cm" else in_btn).set_pressed_no_signal(true)
+	cm_btn.set_pressed_no_signal(doc["units"] == "cm")
+	in_btn.set_pressed_no_signal(doc["units"] != "cm")
 	undo_btn.disabled = not store.can_undo()
 	redo_btn.disabled = not store.can_redo()
 	drummer_btn.set_pressed_no_signal(doc["drummer"]["visible"])
