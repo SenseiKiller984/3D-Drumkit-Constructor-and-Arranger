@@ -40,6 +40,9 @@ to know how the room sounds.
   pads with a bell and an edge zone, hi-hat pads with their motion sensor, kick
   triggers, drum modules, cowbells, jam blocks, tambourines, triangles and
   bar chimes.
+- **Sound:** dynamic and condenser mics, mic stands, a drum rim clip, mixing
+  consoles from 6 to 64 channels, stage boxes and DI boxes (see
+  [Mics](#mics)).
 
 Pieces mount onto each other the way real ones do: a cymbal onto a stand or
 an arm, an arm onto a clamp, a clamp onto any tube. A life-size drummer
@@ -122,10 +125,11 @@ permissions.
 
 Phones (and tablets held upright) have a tab bar along the bottom, or a rail
 on the right when held sideways, with **Parts**, **Edit**, **Kit**,
-**Tools**, **Room** and **Tips**: a tab slides its panel over the 3D view, and
+**Tools**, **Room** and **Tips** (the **Room** tab has a **Room** | **Mics**
+switch at its top): a tab slides its panel over the 3D view, and
 tapping it again, or Back, closes it. Drag the panel's handle to make it
 taller or shorter. Tablets held sideways keep the parts list on the left and
-Edit, Kit, Tools, Room and Tips on the right. The top bar has the file menu (☰), Undo, Redo,
+Edit, Kit, Tools, Room, Mics and Tips on the right. The top bar has the file menu (☰), Undo, Redo,
 View, Settings (⚙) and the warnings (⚠).
 
 | Action | Touch |
@@ -148,7 +152,7 @@ View, Settings (⚙) and the warnings (⚠).
 A keyboard and mouse plugged into a tablet work as on a computer.
 
 Edit a selected piece's sizes, heights and angles in the properties panel on
-the right (under **Edit**, beside **Room** and **Tips**). With nothing selected, the same
+the right (under **Edit**, beside **Room**, **Mics** and **Tips**). With nothing selected, the same
 panel holds the kit's settings: floor or stage, drum riser, rug, the
 drummer's height, and free sizes (which allow values beyond what is sold and
 flags them in red).
@@ -275,6 +279,108 @@ and not right against a wall, where they boom. Its **Fix** moves the room
 round the kit, when that leaves every piece inside the walls; otherwise the
 tip is advice only.
 
+## Mics
+
+Mic the kit for a gig or a recording: see which mic goes where, how each is
+held, what it plugs into and what to buy. The app doesn't simulate sound.
+
+### The Sound catalog
+
+The catalog's **Sound** section has three groups, all true to size:
+
+- **Microphones:** **Kick drum mic**, **Instrument mic**, **Clip-on drum mic**,
+  **Vocal mic**, **Pencil condenser** (12–21.5 cm long) and
+  **Large-diaphragm condenser**.
+- **Mic stands & clips:** **Mic stand, round base**, **Boom mic stand**,
+  **Short boom mic stand**, **Overhead boom stand** and **Drum rim clip**,
+  which clamps a mic to a drum's hoop. Congas, bongos and drums with a
+  counter-hoop or rim take a clip; drums with tacked or roped heads, or none,
+  take only stands.
+- **Consoles, stage boxes & DI:** **Mixing console** (6, 8, 12, 16, 24, 32, 48
+  or 64 channels, or tracks: a small desk on an X-stand up to 16, a digital
+  console on a road case from 24), **Stage box** (8, 16, 32 or 48 inputs) and
+  **DI box** (mono or stereo, for the drum module or multi-pad).
+
+### Plugging in
+
+Every mic, DI box and sub-kick has **Plugged into** (a stage box, a console or
+**Not plugged in**) and **Input** in its **Edit** panel. A stage box has
+**Console**, the console it feeds, and a DI box has **Source**, the piece it
+takes its line from. A mic added by hand plugs itself into the first free
+input of the nearest stage box, or of the nearest console if there is no
+stage box with room.
+
+Cables are drawn from each mic down its stand or drum and along the floor to
+its input, and from a stage box along the floor to its console (the digital
+snake).
+
+### Mic up the kit
+
+Open the **Mics** page with **Mics** above the properties panel, the **Mics**
+tab on a tablet, or the **Room** tab's **Room** | **Mics** switch on a phone.
+The Room tab's verdict also has a **Mic up the kit** button that opens it,
+when it says mics are needed.
+
+Choose **Every drum** or **Basics: kick, snare and two overheads**, tick
+**Vocal mic for the drummer** if you want one, and press **Mic up the kit**.
+It places the mics with their stands and clips, plugs them in and reports
+"Placed 11 mics.", for example. One Undo takes it all back.
+
+- **Bass drum:** a kick drum mic on a short boom stand outside the front head.
+- **Snare and side snare:** an instrument mic on a rim clip.
+- **Toms,** roto toms, timbales (one mic for the pair), the cocktail and gong
+  drums: a clip-on drum mic on the hoop.
+- **Hi-hat:** a pencil condenser on a boom mic stand.
+- **Two overheads:** pencil condensers on overhead boom stands, above the
+  cymbals, the same distance from the snare. They also cover cymbals, chimes
+  and small percussion.
+- **Hand, world and orchestral drums:** an instrument mic on a short boom
+  stand, or a taller one for a high head.
+- **The drum module and multi-pad:** a stereo DI box each. Pads get no mic.
+- **A sub-kick** already on the floor is plugged in.
+- **Basics** places the kick mics, one snare mic, the overheads, the DI boxes
+  and, if ticked, the vocal mic.
+
+It keeps the mics that already pick something up, so pressing it again only
+fills gaps, and it never changes a locked piece. A spot is used only if it
+passes the same checks as a change made by hand, with nothing where the sticks
+come down or a cymbal swings. A piece with no such spot is left out and named:
+"No clean spot for: …".
+
+In a practice room or on the floor, the mics plug into a console beside the
+kit. On a stage they plug into a stage box at the side of the stage, and a
+digital snake runs to a console out in the audience, at front of house. A
+console or stage box already in the kit is reused, and made bigger if needed.
+
+### The input list
+
+The page shows what is used, such as "12 of 16 console channels · 12 of 16
+stage box inputs", and one row per mic and DI box under the headers **In**,
+**Picks up**, **Mic**, **Held by** and **Cable**. What a mic picks up follows
+from where it points, so it changes if you move things. A row that isn't
+plugged in shows "—" and "not plugged in". Press a row to select that mic and
+open it in **Edit**.
+
+### Cables in the parts list
+
+The parts list counts the mics, stands and consoles like any other piece, and
+the cables by kind and standard length: "XLR mic cable, 5 m", "Digital snake
+(Cat5 / fibre reel), 30 m" and "Instrument cable, 3 m" (in feet for a kit in
+inches). The copied, CSV and text versions also have the **Input list**.
+
+### Mic warnings
+
+These join the other warnings:
+
+- "14 inputs, but the console has 12 channels."
+- "Two cables in input 5 of the stage box." (or "of the console")
+- "Input 20 isn't on the 16-input stage box." (or "… the 16-channel console.")
+- "Snare mic is where the sticks come down."
+- "Ride cymbal 20 in can swing into the Hi-hat mic."
+
+Mics and their stands count in the kit's footprint; consoles, stage boxes and
+DI boxes don't.
+
 ## Quality settings
 
 **Settings → Quality** in the toolbar chooses how the 3D view looks.
@@ -351,7 +457,9 @@ editor: **Editor → Manage Export Templates**).
   --touch-layouts` saves a picture of each layout in `build/shots/`
 - One picture: `GODOT=/path/to/godot tools/shot.sh out.png --kit="Rock 5-piece"
   --view=front`, with `--stage` for the stage, `--walls` for the room's walls,
-  or `--walls=tips` to also add the pieces of the first two tips
+  or `--walls=tips` to also add the pieces of the first two tips. `--micup` or
+  `--micup=basics` presses **Mic up the kit** first, and `--mics` opens the
+  Mics page
 
 ### The Android APK
 

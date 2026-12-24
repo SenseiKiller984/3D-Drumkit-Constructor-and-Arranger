@@ -73,6 +73,8 @@ static func run(main: Node) -> bool:
 	await _tips(main)
 	await _warnings(main)
 	await _measure_and_lists(main)
+	await _mics(main)
+	await _mics_walls(main)
 	await _quality(main)
 	return _report()
 
@@ -562,6 +564,162 @@ static func _measure_and_lists(main: Node) -> void:
 	check(img != null and img.get_size() == size * 2, "screenshot is twice the view (%s vs %s)" % [str(img.get_size() if img != null else Vector2i.ZERO), str(size)])
 	await frames(main, 1)
 	check(main.viewport.size == size, "the view returns to its size")
+
+
+## The Mics page: Mic up the kit on the Rock kit, its rows and result line,
+## the cables in the parts list, undo, save and reopen, and when the page
+## works its list out. Ends on the Rock kit and the Edit page.
+static func _mics(main: Node) -> void:
+	var store: KitStore = main.store
+	var panel: MicsPanel = main.mics_panel
+	main.catalog.set_query("")
+	main.apply_starter("Rock 5-piece")
+	main.select(PackedStringArray())
+	main.set_view("front", true)
+	await frames(main, 2)
+	var page := _page_button(main, "Mics")
+	check(page != null, "the right panel has a Mics button")
+	if page == null:
+		return
+	await _click(main, page)
+	check(main.mics_shown() and panel.is_visible_in_tree(), "the Mics button opens the Mics page")
+	check(mic_choice(panel).get_item_text(mic_choice(panel).selected) == "Every drum", "Every drum is chosen")
+	var mic_up := button_reading(panel, "Mic up the kit")
+	check(mic_up != null, "the page has Mic up the kit")
+	if mic_up == null:
+		return
+	await _click(main, mic_up)
+	# Kick, snare, hi-hat, three toms and two overheads.
+	check(mic_rows(panel).size() == 8, "the input list has the Rock kit's 8 rows (%d)" % mic_rows(panel).size())
+	check(mic_result(panel).begins_with("Placed "), "the result line outlasts the kit's refresh ('%s')" % mic_result(panel))
+	var rows := InputList.rows(store.doc, main.kit_view.latest_world())
+	check(rows.size() == mic_rows(panel).size(), "a row for each input (%d, %d)" % [rows.size(), mic_rows(panel).size()])
+	# The parts list dialog, and what it saves.
+	main.open_parts_list()
+	await frames(main, 1)
+	check(main.parts_dialog.visible and main.parts_dialog.rows().any(func(r: Dictionary) -> bool: return (r["label"] as String).begins_with("XLR mic cable, ")), "the parts list has an XLR mic cable row")
+	main.parts_dialog.hide()
+	var csv := "user://smoke_mics.csv"
+	check(main.export_parts_csv(csv) == OK, "parts list with mics saved")
+	check(FileAccess.get_file_as_string(csv).contains("\nInput list\n"), "and it has the input list")
+	# Save, undo (every Sound piece goes), reopen: the same rows.
+	var path := "user://smoke_mics.drumkit.json"
+	check(main.file_actions.save_path(path) == "", "saved " + path)
+	store.undo()
+	await frames(main, 2)
+	check(_sound_pieces(store) == 0, "one undo removes every Sound piece (%d left)" % _sound_pieces(store))
+	check(mic_rows(panel).is_empty(), "and empties the input list")
+	check(main.file_actions.open_path(path) == "", "reopened " + path)
+	await frames(main, 2)
+	check(InputList.rows(store.doc, main.kit_view.latest_world()) == rows, "the reopened kit has the same input list")
+	check(mic_rows(panel).size() == rows.size(), "and the page shows it (%d)" % mic_rows(panel).size())
+	# A hand edit clears the result line.
+	main.apply_starter("Rock 5-piece")
+	await frames(main, 2)
+	await _click(main, mic_up)
+	check(mic_result(panel) != "", "Mic up says what it did again")
+	var snare := _first(store, "snare_drum")
+	store.update_params(snare, {"depth": 6.5})
+	await frames(main, 2)
+	check(mic_result(panel) == "", "a hand edit clears the result line ('%s')" % mic_result(panel))
+	store.undo()
+	await frames(main, 2)
+	# While the page is hidden an edit doesn't work the list out.
+	var before: int = main.mics_refreshes
+	await _click(main, _page_button(main, "Edit"))
+	store.update_params(snare, {"depth": 6.5})
+	await frames(main, 2)
+	store.undo()
+	await frames(main, 2)
+	check(main.mics_refreshes == before, "a hidden Mics page isn't refreshed (%d)" % (main.mics_refreshes - before))
+	await _click(main, page)
+	check(main.mics_refreshes == before + 1, "and is once shown again (%d)" % (main.mics_refreshes - before))
+	# A row selects its piece and opens Edit.
+	rows = InputList.rows(store.doc, main.kit_view.latest_world())
+	if rows.is_empty():
+		check(false, "there is a row to press")
+		return
+	await _click(main, panel.row_button(0))
+	check(main.selection == PackedStringArray([rows[0]["id"]]), "a row selects its mic (%s)" % main.selection)
+	check(main.right_panel.current() == "edit" and main.properties.is_visible_in_tree(), "and opens Edit")
+	main.apply_starter("Rock 5-piece")
+	main.select(PackedStringArray())
+	await frames(main, 2)
+
+
+## Mic up with the walls on: in a practice room a console inside the room and
+## no stage box; on a stage, a stage box on it and the console out on the
+## audience floor. Undone at the end.
+static func _mics_walls(main: Node) -> void:
+	var store: KitStore = main.store
+	main.apply_starter("Rock 5-piece")
+	main.select(PackedStringArray())
+	await frames(main, 2)
+	var doc0 := KitFile.serialize(store.doc)
+	store.set_setting("environment.room.enabled", true)
+	await frames(main, 2)
+	check(store.doc["environment"]["mode"] != "stage", "a practice room")
+	main.mic_up(MicUp.EVERY, false)
+	await frames(main, 2)
+	check(_count(store, "stage_box") == 0, "no stage box in a practice room")
+	check(_count(store, "mixing_console") == 1, "one console in a practice room")
+	if _count(store, "mixing_console") == 1:
+		var at := _origin_of(main, _first(store, "mixing_console"))
+		var room := RoomGeometry.bounds(store.doc["environment"])
+		check(room.grow(0.001).has_point(at), "the console is inside the room (%s in %s)" % [at, room])
+	store.undo()
+	store.set_setting("environment.mode", "stage")
+	await frames(main, 2)
+	main.mic_up(MicUp.EVERY, false)
+	await frames(main, 2)
+	var stage: Dictionary = store.doc["environment"]["stage"]
+	var half := Vector2(float(stage["width"]), float(stage["depth"])) * 0.5
+	check(_count(store, "stage_box") == 1 and _count(store, "mixing_console") == 1, "a stage box and a console on a stage")
+	if _count(store, "stage_box") == 1 and _count(store, "mixing_console") == 1:
+		var box := _origin_of(main, _first(store, "stage_box"))
+		check(absf(box.x) <= half.x and absf(box.z) <= half.y and absf(box.y - float(stage["height"])) < 0.01, "the stage box is on the stage (%s)" % box)
+		var desk := _origin_of(main, _first(store, "mixing_console"))
+		check(desk.z < -half.y and absf(desk.y) < 0.01, "the console is on the audience floor (%s)" % desk)
+		check(RoomGeometry.bounds(store.doc["environment"]).grow(0.001).has_point(desk), "and in the hall")
+	store.undo()
+	store.undo()
+	store.undo()
+	await frames(main, 2)
+	check(KitFile.serialize(store.doc) == doc0, "the Rock kit as it was")
+
+
+static func _sound_pieces(store: KitStore) -> int:
+	return store.doc["items"].filter(func(it): return PartRegistry.get_type(it["type"]).category == "sound").size()
+
+
+static func _origin_of(main: Node, id: String) -> Vector3:
+	return (main.kit_view.latest_world()["xforms"][id] as Transform3D).origin
+
+
+## The Mics page's choice of what to mic.
+static func mic_choice(panel: MicsPanel) -> OptionButton:
+	return panel.find_children("*", "OptionButton", true, false)[0]
+
+
+static func button_reading(root: Node, text: String) -> Button:
+	for b in root.find_children("*", "Button", true, false):
+		if (b as Button).text == text:
+			return b
+	return null
+
+
+## The input list's row buttons (they have no text of their own).
+static func mic_rows(panel: MicsPanel) -> Array:
+	return panel.find_children("*", "Button", true, false).filter(func(b: Node) -> bool: return b.get_class() == "Button" and (b as Button).text == "")
+
+
+## What the page says Mic up did; "" when it says nothing.
+static func mic_result(panel: MicsPanel) -> String:
+	for l in panel.find_children("*", "Label", true, false):
+		var text := (l as Label).text
+		if (l as Label).visible and (text.begins_with("Placed ") or text == "Every piece already has a mic."):
+			return text
+	return ""
 
 
 ## Settings ▸ Quality: switching detail keeps the kit, undo and selection;

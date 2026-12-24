@@ -41,6 +41,7 @@ static func run(main: Node) -> bool:
 		await _screenshot(main)
 		await _room(main)
 		await _tips(main)
+		await _mics(main)
 		await _quality(main)
 	if _failures.is_empty():
 		print("SMOKE OK")
@@ -746,6 +747,61 @@ static func _tips(main: Node) -> void:
 	await frames(main, 2)
 	check(KitFile.serialize(store.doc) == doc0, "two more undos: the ride as it was")
 	main.set_view("front", true)
+
+
+## The phone's Room | Mics switch's button reading `text`, or null.
+static func _switch_half(shell: TouchShell, text: String) -> Button:
+	for b in shell.find_children("*", "Button", true, false):
+		if (b as Button).text == text and b.get_parent().name == "RoomMicsSwitch":
+			return b
+	return null
+
+
+## The Mics page with fingers: a phone's Room tab switched to Mics, or a
+## tablet's Mics tab; on a phone Mic up the kit and a row. Undone at the end.
+static func _mics(main: Node) -> void:
+	var store: KitStore = main.store
+	var shell: TouchShell = main.touch_shell
+	var panel: MicsPanel = main.mics_panel
+	main.apply_starter("Rock 5-piece")
+	main.select(PackedStringArray())
+	main.set_view("front", true)
+	await frames(main, 2)
+	var doc0 := KitFile.serialize(store.doc)
+	if not _phone(main):
+		await _open(main, "mics")
+		check(main.mics_shown() and panel.is_visible_in_tree(), "the Mics tab opens the Mics page")
+		await _open(main, "edit")
+		return
+	await _open(main, "room")
+	var half := _switch_half(shell, "Mics")
+	check(half != null and half.is_visible_in_tree(), "the Room tab has a Mics half")
+	if half == null:
+		return
+	await _tap(main, _centre(half))
+	await _settle(main)
+	check(main.mics_shown() and panel.is_visible_in_tree(), "tapping Mics shows the Mics page")
+	var scroll := panel.scroll_container()
+	await _tap_in(main, scroll, SmokeRunner.button_reading(panel, "Mic up the kit"))
+	var rows := InputList.rows(store.doc, main.kit_view.latest_world())
+	check(SmokeRunner.mic_result(panel).begins_with("Placed "), "tapping Mic up the kit says what it did ('%s')" % SmokeRunner.mic_result(panel))
+	# The Rock kit's eight: kick, snare, hi-hat, three toms, two overheads.
+	check(rows.size() == 8 and SmokeRunner.mic_rows(panel).size() == rows.size(), "and lists the inputs (%d)" % rows.size())
+	var tabs: int = shell.strip.find_children("*", "Button", true, false).size()
+	check(tabs == 6, "the tab bar still has six tabs (%d)" % tabs)
+	if not rows.is_empty():
+		await _tap_in(main, scroll, panel.row_button(0))
+		check(main.selection == PackedStringArray([rows[0]["id"]]), "tapping a row selects its mic (%s)" % main.selection)
+		check(shell.current_tab() == "edit", "and opens Edit ('%s')" % shell.current_tab())
+	# Back on the Room half, as the next run of this tab expects.
+	await _open(main, "room")
+	await _tap(main, _centre(_switch_half(shell, "Room")))
+	await _settle(main)
+	await _close_panel(main)
+	main.select(PackedStringArray())
+	store.undo()
+	await frames(main, 2)
+	check(KitFile.serialize(store.doc) == doc0, "one undo takes the mics out")
 
 
 ## High detail says it is building, the effects a phone's renderer lacks are

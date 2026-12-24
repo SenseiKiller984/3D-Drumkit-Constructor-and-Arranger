@@ -5,7 +5,9 @@ extends Control
 ## all driven by one KitStore.
 ## Command line (after `--`): --screenshot=<png> --kit=<starter> --view=<preset>
 ## --stage --walls (the room's walls on; --walls=tips also adds the pieces of
-## the first two tips) --tips (opens the Tips page) --select=<part type>
+## the first two tips) --tips (opens the Tips page) --mics (opens the Mics
+## page) --micup or --micup=basics (presses Mic up the kit at the start)
+## --select=<part type>
 ## --drummer --reach --parts --measure=x1,y1,z1,x2,y2,z2 (metres) --smoke
 ## Quality for this run only (never saved): --quality=low (no effects)
 ## --detail=normal|high --effects=all|none|<comma list of AppSettings.EFFECTS>
@@ -68,6 +70,9 @@ var _tips_due := false
 var _mics_due := false
 ## What the Mics page was last given: [rows, summary].
 var _mics_view := []
+## How many times the Mics page has worked the input list out (the smoke run
+## checks a hidden page doesn't).
+var mics_refreshes := 0
 ## The kit's world and measure the shown tips come from.
 var _tips_world := {}
 var _tips_measured := {}
@@ -171,6 +176,9 @@ func _ready() -> void:
 	if not args.has("screenshot"):
 		autosave.attach(store)
 	await get_tree().process_frame
+	# Before the view is framed, so that it takes in the mics and their stands.
+	if args.has("micup"):
+		mic_up(MicUp.BASICS if str(args["micup"]) == "basics" else MicUp.EVERY, false)
 	set_view(String(args.get("view", "front")), true)
 	if args.has("select"):
 		for it in store.doc["items"]:
@@ -191,6 +199,8 @@ func _ready() -> void:
 			touch_shell.open_tab("tips")
 		else:
 			right_panel.show_page("tips")
+	if args.has("mics"):
+		open_mics()
 	if args.has("screenshot"):
 		await _screenshot(args["screenshot"])
 	elif args.has("smoke"):
@@ -654,6 +664,7 @@ func refresh_mics() -> void:
 	_mics_due = false
 	if not mics_shown():
 		return
+	mics_refreshes += 1
 	var view := [InputList.rows(store.doc, kit_view.latest_world()), InputList.summary(store.doc)]
 	if view == _mics_view:
 		return
