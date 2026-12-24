@@ -22,6 +22,7 @@ The person using this is a drummer, or the crew around them, planning a real sho
 - **Two ways to build the stage, and the user picks:** **Built for you** (sized with the sliders, the app lays out the decks) or **Deck by deck** (a custom shape, placing each deck).
 - **Decks are pieces**, like drums (see Approaches).
 - **The lighting console runs the lights**: each light has a colour, brightness and aim, and the console stores looks you switch between, shown lit in 3D.
+- **One aim per light.** Each light is aimed once, as these lights are when the rig goes up, and keeps that aim in every look. A look sets colour and brightness only.
 - **The load check covers truss and hoists**, not the decks.
 - They confirmed the stage parts as proposed: the deck sets, tops, heights, stairs, ramp and dock, PA wings, truss, hoists, towers, canopy and scrim, the switches of Built for you, and building it in two parts.
 
@@ -67,6 +68,7 @@ Each of these is marked *My call* where it comes up below. The user saw and agre
 - Speakers, amps, monitors and the rest of the sound system (project 3). PA wings are built empty, ready for them.
 - LED video walls, moving-head lights, hazers, lasers, strobes and effects.
 - Light shows timed to music: chases, cue timing, effects running by themselves. A look is a still picture; switching looks fades.
+- Lights that re-aim between looks. Aim is set once per light, as the user decided.
 - Power: generators, distros and power cables.
 - Wind, rain and weather loads; checking the decks' load; structural engineering. The app is a planner, not a rigger's sign-off.
 - Crowd barriers, tents, the front-of-house tent and other site gear.
@@ -212,8 +214,8 @@ All true to scale, with each one's real weight:
 - A to-scale **lighting console** at front of house, next to the mixing console. Light the stage puts it there; by hand it can go anywhere.
 - **Lighting cables** run from the console to the first light, then light to light along the truss in chains, the way real rigs are cabled. They are drawn along the ground and up a tower or hoist to the truss, like the mic cables, and counted in the parts list by standard length.
 - **The app works out the chains** (*My call*): one chain per truss beam, light stand or group of lights standing near each other, in order along it, each starting from the console, at most 32 lights to a chain. Lights have no patch setting. Moving a light re-works its chain.
-- The console stores **looks**. A look gives each light a colour, a brightness and an aim, and has a name and a fade time (1 s by default, *My call*).
-- **Picking a look** fades the whole rig to it in 3D, so you see the kit lit the way the show will look.
+- The console stores **looks**. A look gives each light a colour and a brightness, and has a name and a fade time (1 s by default, *My call*). A light's aim belongs to the light, not the look: it stays the same in every look, as the user decided.
+- **Picking a look** fades the whole rig's colours and brightness to it in 3D, so you see the kit lit the way the show will look. Nothing moves.
 - With no lighting console, a warning says the lights have nothing to run them, and each light stays as its own settings say.
 
 ### The Lights page
@@ -222,8 +224,8 @@ Like the Mics page: on desktop a **Lights** tab, on a tablet a tab, on a phone a
 
 - **The looks**, as buttons; the chosen one is lit. Add, rename, copy, delete and reorder looks.
 - **Every light**, one row each: its name and where it hangs ("Front truss, 3rd from left"), its colour (white lights: brightness only; RGB: a colour picker), brightness, and what it's aimed at.
-- **Aiming:** a light aims at a point. Drag the point in the 3D view, or pick a piece to aim at ("the snare", "the drummer", "centre stage").
-- **Changing a light changes the chosen look.** Undo covers every change.
+- **Aiming:** a light aims at a point, the same in every look. Drag the point in the 3D view, or pick a piece to aim at ("the snare", "the drummer", "centre stage").
+- **Changing a light's colour or brightness changes the chosen look;** changing its aim changes the light. Undo covers every change.
 - **A "Light the stage" button** (see below), with a line that says what it did.
 - Every row is a full touch target, as on the Mics page.
 
