@@ -157,7 +157,7 @@ static func shapes_overlap(a: Dictionary, b: Dictionary) -> bool:
 		return false
 	if a["type"] == "capsule" and b["type"] == "capsule":
 		return segment_distance(a["a"], a["b"], b["a"], b["b"]) < float(a["radius"]) + float(b["radius"]) - SLACK
-	return gjk(_shrunk(a, SLACK * 0.5), _shrunk(b, SLACK * 0.5))
+	return gjk(shrunk(a, SLACK * 0.5), shrunk(b, SLACK * 0.5))
 
 
 ## A local shape moved into world space (rigid `xf`).
@@ -213,7 +213,7 @@ static func contains(s: Dictionary, p: Vector3) -> bool:
 
 
 ## The shape made `m` smaller all round.
-static func _shrunk(s: Dictionary, m: float) -> Dictionary:
+static func shrunk(s: Dictionary, m: float) -> Dictionary:
 	var o := s.duplicate()
 	match s["type"]:
 		"capsule":

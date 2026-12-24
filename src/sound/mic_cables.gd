@@ -18,6 +18,11 @@ const _XLR_R := 0.003
 const _SNAKE_R := 0.0025
 const _SNAKE_COLOR := Color("#e07020")
 const _BEND := 0.04  # how far from a corner High detail starts to round it
+# Draping off a drum.
+const _THROUGH := 0.01  # a drop this deep into a shape goes through it; less only skims it
+const _SAMPLE := 0.005
+const _OVER_TOP := 0.005  # the level run above the drum's highest point
+const _PAST_SIDE := 0.02  # how far clear of the drum's footprint it drops
 const _NAMES := {"xlr": "XLR mic cable", "snake": "Digital snake (Cat5 / fibre reel)"}
 
 
@@ -63,9 +68,11 @@ static func length_label(value: float, display: String) -> String:
 
 
 ## Piece `id`'s cable from where it leaves the piece down to the floor: through
-## each socket it is mounted by, then down the stand it all stands on. Empty
-## when the piece isn't placed or has no cable.
-static func down_path(doc: Dictionary, world: Dictionary, id: String) -> PackedVector3Array:
+## each socket it is mounted by, then down the stand it all stands on. When that
+## stands on a drum the drop would go through, the cable first runs level over
+## it, toward `toward` (x, z; else by the nearest side), until clear of it.
+## Empty when the piece isn't placed or has no cable.
+static func down_path(doc: Dictionary, world: Dictionary, id: String, toward: Variant = null) -> PackedVector3Array:
 	var it := KitDoc.find_item(doc, id)
 	if not _placed(doc, world, it):
 		return PackedVector3Array()
@@ -85,6 +92,8 @@ static func down_path(doc: Dictionary, world: Dictionary, id: String) -> PackedV
 	var env: Dictionary = doc["environment"]
 	for i in range(1, pts.size()):
 		pts[i].y = maxf(pts[i].y, _floor_y(env, pts[i].x, pts[i].z))
+	if root.category == "drums":
+		_drape(pts, root, it, world["xforms"][it["id"]], env, toward)
 	var last := pts[pts.size() - 1]
 	pts.append(Vector3(last.x, _floor_y(env, last.x, last.z), last.z))
 	return _without_repeats(pts)
@@ -104,22 +113,25 @@ static func build(run: Dictionary) -> Node3D:
 
 
 static func _add(out: Array[Dictionary], kind: String, doc: Dictionary, world: Dictionary, from: String, to: String) -> void:
-	var points := down_path(doc, world, from)
 	var target := KitDoc.find_item(doc, to)
-	if points.is_empty() or not _placed(doc, world, target):
+	if not _placed(doc, world, target):
 		return
 	var t := PartRegistry.get_type(target["type"])
 	var end: Vector3 = (world["xforms"][to] as Transform3D) * (t.cable_anchor(target["params"]) as Vector3)
+	var points := down_path(doc, world, from, Vector2(end.x, end.z))
+	if points.is_empty():
+		return
 	var env: Dictionary = doc["environment"]
 	var at := points[points.size() - 1]
 	var here := Vector2(at.x, at.z)
 	var there := Vector2(end.x, end.z)
 	if kind == "snake" and env["mode"] == "stage" and _on_stage(env, here) and not _on_stage(env, there):
-		# Over the deck to the front edge (-Z, the audience's side) and down it.
-		var half_w: float = env["stage"]["width"] * 0.5
-		var edge := Vector2(clampf(there.x, -half_w, half_w), -env["stage"]["depth"] * 0.5)
+		# Over the deck to the edge nearest the console and down it.
+		var half := Vector2(env["stage"]["width"], env["stage"]["depth"]) * 0.5
+		var edge := there.clamp(-half, half)
 		points.append_array(_floor_leg(env, here, edge))
-		points.append(Vector3(edge.x, _floor_y(env, edge.x, edge.y - 0.001), edge.y))
+		var out_there := edge + (there - edge).normalized() * 0.001
+		points.append(Vector3(edge.x, _floor_y(env, out_there.x, out_there.y), edge.y))
 		here = edge
 	points.append_array(_floor_leg(env, here, there))
 	points.append(end)
@@ -131,6 +143,59 @@ static func _add(out: Array[Dictionary], kind: String, doc: Dictionary, world: D
 	var display: String = doc.get("units", "in")
 	out.append({"kind": kind, "from": from, "to": to, "points": points, "length": length,
 		"standard": standard(length, kind, display), "unit": "m" if display == Units.CM else "ft"})
+
+
+## Where the straight drop from the last of `pts` would go through the drum
+## `item` it stands on, adds the level run over the drum to clear of it.
+static func _drape(pts: PackedVector3Array, t: PartType, item: Dictionary, xform: Transform3D, env: Dictionary, toward: Variant) -> void:
+	var shapes := ModelShapes.of(t, item["params"])
+	var from := pts[pts.size() - 1]
+	if not _goes_through(shapes, xform.affine_inverse(), from, _floor_y(env, from.x, from.z)):
+		return
+	# The drum's local box.
+	var low := Vector3.ONE * INF
+	var high := -low
+	for s in shapes:
+		for q in ModelShapes.extremes(s):
+			low = low.min(q)
+			high = high.max(q)
+	var level := maxf(from.y, (xform * high).y + _OVER_TOP)
+	var here3 := xform.affine_inverse() * from
+	var here := Vector2(here3.x, here3.z)
+	var min_side := Vector2(low.x, low.z) - Vector2.ONE * _PAST_SIDE
+	var max_side := Vector2(high.x, high.z) + Vector2.ONE * _PAST_SIDE
+	var dir := Vector2.ZERO
+	if toward != null:
+		var aim: Vector3 = xform.affine_inverse() * Vector3((toward as Vector2).x, from.y, (toward as Vector2).y)
+		dir = (Vector2(aim.x, aim.z) - here).normalized()
+	if dir == Vector2.ZERO:
+		var nearest := INF
+		for side in [[Vector2.LEFT, here.x - min_side.x], [Vector2.RIGHT, max_side.x - here.x],
+				[Vector2.UP, here.y - min_side.y], [Vector2.DOWN, max_side.y - here.y]]:
+			if side[1] < nearest:
+				nearest = side[1]
+				dir = side[0]
+	# How far along `dir` the box ends.
+	var run := INF
+	for axis in 2:
+		if not is_zero_approx(dir[axis]):
+			run = minf(run, ((max_side[axis] if dir[axis] > 0.0 else min_side[axis]) - here[axis]) / dir[axis])
+	var out := here + dir * maxf(run, 0.0)
+	var exit: Vector3 = xform * Vector3(out.x, here3.y, out.y)
+	pts.append(Vector3(from.x, level, from.z))
+	pts.append(Vector3(exit.x, level, exit.z))
+
+
+static func _goes_through(shapes: Array[Dictionary], into: Transform3D, from: Vector3, floor_y: float) -> bool:
+	var cores := shapes.map(func(s: Dictionary) -> Dictionary: return Overlap.shrunk(s, _THROUGH))
+	var y := from.y
+	while y > floor_y:
+		var q := into * Vector3(from.x, y, from.z)
+		for s in cores:
+			if Overlap.contains(s, q):
+				return true
+		y -= _SAMPLE
+	return false
 
 
 ## Whether `item` and everything it is mounted on is a known piece that sits

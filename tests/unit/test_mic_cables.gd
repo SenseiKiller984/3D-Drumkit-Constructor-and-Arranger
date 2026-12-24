@@ -240,3 +240,75 @@ func test_high_detail_cables_have_a_connector_at_each_end() -> void:
 		assert_true(box.position.y > -0.001, "rounded corners stay above the floor")
 		node.free()
 	Detail.set_level("normal")
+
+
+## A Rock kit with a clip-on mic on its first `type` drum, plugged into a stage
+## box beside the kit: {"doc", "mic"}.
+func _rock_with_clip_on(type: String) -> Dictionary:
+	var doc := StarterKits.build("Rock 5-piece")
+	var drum: Dictionary = doc["items"].filter(func(it: Dictionary) -> bool: return it["type"] == type)[0]
+	var hoops := PartRegistry.get_type(type).sockets(drum["params"]).filter(func(s: Socket) -> bool: return s.kind == Socket.HOOP)
+	var b := KitBuilder.new()
+	var box := b.on_floor("stage_box", 200, 0)
+	var mic := b.on(drum["id"], hoops[0].id, "clip_on_drum_mic", {"plug": box, "input": 1})
+	doc["items"].append_array(b.doc("t")["items"])
+	return {"doc": doc, "mic": mic}
+
+
+func test_a_tom_mic_on_the_kick_drapes_off_the_kick() -> void:
+	var kit := _rock_with_clip_on("rack_tom")
+	var doc: Dictionary = kit["doc"]
+	var world := KitWorld.compute(doc)
+	var kick: Dictionary = doc["items"].filter(func(it: Dictionary) -> bool: return it["type"] == "kick_drum")[0]
+	var into := (world["xforms"][kick["id"]] as Transform3D).affine_inverse()
+	var r := Units.to_m(kick["params"]["diameter"], "in") * 0.5
+	var half := Units.to_m(kick["params"]["depth"], "in") * 0.5
+	var cy := r + 0.008  # the shell rests on its wood hoops
+	var runs := MicCables.runs(doc, world)
+	assert_eq(runs.size(), 1)
+	if runs.size() != 1:
+		return
+	# The run, and the way down worked out with nowhere to head for.
+	for pts in [runs[0]["points"], MicCables.down_path(doc, world, kit["mic"])]:
+		var inside := 0
+		for i in range(1, pts.size()):
+			var steps := ceili(pts[i - 1].distance_to(pts[i]) / 0.01)
+			for k in steps + 1:
+				var q: Vector3 = into * pts[i - 1].lerp(pts[i], float(k) / maxi(steps, 1))
+				if absf(q.z) < half and Vector2(q.x, q.y - cy).length() < r:
+					inside += 1
+		assert_eq(inside, 0, "samples inside the kick's shell")
+
+
+func test_a_floor_tom_mic_drops_straight_down() -> void:
+	var kit := _rock_with_clip_on("floor_tom")
+	var pts := MicCables.down_path(kit["doc"], KitWorld.compute(kit["doc"]), kit["mic"], Vector2(2.0, 0.0))
+	assert_true(pts.size() >= 3)
+	var a := pts[pts.size() - 2]
+	var b := pts[pts.size() - 1]
+	assert_near(a.x, b.x, 1e-5)
+	assert_near(a.z, b.z, 1e-5)
+	assert_near(b.y, 0.01, 1e-5)
+
+
+func test_a_snake_leaves_by_the_side_nearest_the_console() -> void:
+	var b := KitBuilder.new()
+	var desk := b.on_floor("mixing_console", 100, 900)
+	b.on_floor("stage_box", 250, 0, 0, {"console": desk})
+	var doc := b.doc("t")
+	doc["environment"]["mode"] = "stage"
+	var runs := _runs(doc)
+	assert_eq(runs.size(), 1)
+	if runs.size() != 1:
+		return
+	var pts: PackedVector3Array = runs[0]["points"]
+	var edge := -1
+	for i in pts.size() - 1:
+		if absf(pts[i].y - 0.61) < 1e-5 and absf(pts[i + 1].y - 0.01) < 1e-5:
+			edge = i
+	assert_true(edge >= 0, "a step down off the deck")
+	if edge >= 0:
+		assert_near(pts[edge].z, 3.0, 1e-5, "by the back edge")
+		assert_vec_near(pts[edge + 1], Vector3(pts[edge].x, 0.01, pts[edge].z))
+	for p in pts:
+		assert_true(p.z >= -1e-5, "never back toward the front: %s" % p)
