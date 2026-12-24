@@ -6,11 +6,13 @@ class_name ArrangementFix
 ## piece where its importance asks.
 ## A fix keeps every piece on its side of the line, leaves no piece it moves
 ## worse off (no more effort, no new problem big enough for a tip) and passes
-## the store's checks, so it never collides or leaves the room. Locked pieces,
-## and pieces on or carrying locked ones, get no fix. The search is the
-## plan's (Task 4), within the spec's rules under Fixes. Each setting or
-## slide is a lever: when its nearest step is refused, it goes on to the
-## nearest step further out that is past whatever that step went through.
+## the store's checks, so it never collides or leaves the room. Nor does it put
+## a mic or its holder where the sticks come down or a cymbal swings
+## (MicChecks). Locked pieces, and pieces on or carrying locked ones, get no
+## fix. The search is the plan's (Task 4), within the spec's rules under
+## Fixes. Each setting or slide is a lever: when its nearest step is refused,
+## it goes on to the nearest step further out that is past whatever that step
+## went through.
 
 ## Holder settings a too_far fix may turn.
 const REACH_KEYS := ["height", "boom_length", "boom_angle", "boom_direction", "length", "angle", "reach", "out_angle"]
@@ -44,11 +46,14 @@ const EPS := 1e-6
 
 ## The changes that fix `tip` (from Arrangement.tips or ArrangementRoom.tip
 ## on the store's kit, `world` and `measured`), or [] when no clean fix
-## exists. The room tip's changes are its fix when the store passes them.
+## exists. The room tip's changes are its fix when the store passes them and
+## they put no mic in the way.
 static func find(store: KitStore, world: Dictionary, measured: Dictionary, tip: Dictionary) -> Array:
 	if tip.get("kind", "") == "room":
 		var changes: Array = tip.get("changes", [])
-		return changes if not changes.is_empty() and store.check_changes(changes) == "" else []
+		if changes.is_empty() or store.check_changes(changes) != "" or _adds_mic_warning(store.doc, world, changes, {}):
+			return []
+		return changes
 	var ids: PackedStringArray = tip.get("ids", PackedStringArray())
 	if tip.get("locked", false) or measured.is_empty() or ids.is_empty():
 		return []
@@ -85,7 +90,7 @@ static func find(store: KitStore, world: Dictionary, measured: Dictionary, tip: 
 				# The holders' heights are only tried when the plain swap fails.
 				var plain: Dictionary = swap["plain"]
 				if not plain.is_empty():
-					if store.check_changes(plain["changes"]) == "":
+					if store.check_changes(plain["changes"]) == "" and not _adds_mic_warning(store.doc, world, plain["changes"], ctx):
 						return plain["changes"]
 					checks += 1
 				cands = _refits(ctx, swap)
@@ -106,7 +111,7 @@ static func find(store: KitStore, world: Dictionary, measured: Dictionary, tip: 
 		# A lever's step that goes through something new is refused here,
 		# without the store's slower check, which would refuse it too.
 		var learned: bool = c.has("lever") and _learn_from(ctx, c)
-		if not learned and store.check_changes(c["changes"]) == "":
+		if not learned and store.check_changes(c["changes"]) == "" and not _adds_mic_warning(store.doc, world, c["changes"], ctx):
 			return c["changes"]
 		checks += 1
 		if c.has("lever"):
@@ -116,6 +121,23 @@ static func find(store: KitStore, world: Dictionary, measured: Dictionary, tip: 
 				order += 1
 				cands.append(more)
 	return []
+
+
+## Whether `changes` to `doc` would give a MicChecks warning, by kind and ids,
+## that it hasn't got as it is. `memo` keeps the ones it has, under
+## "mic_warnings", between calls on the same kit. A kit with no mics costs
+## only the look for one.
+static func _adds_mic_warning(doc: Dictionary, world: Dictionary, changes: Array, memo: Dictionary) -> bool:
+	if not MicChecks.has_mic_piece(doc):
+		return false
+	var key := func(w: Dictionary) -> String: return "%s|%s" % [w["kind"], "|".join(w["ids"])]
+	if not memo.has("mic_warnings"):
+		memo["mic_warnings"] = MicChecks.check(doc, world).map(key)
+	var after := KitStore.with_changes(doc, changes)
+	for w in MicChecks.check(after, KitWorld.compute(after)):
+		if not (memo["mic_warnings"] as Array).has(key.call(w)):
+			return true
+	return false
 
 
 ## The effort left once every tip's fix is made in order on a copy of the
@@ -140,7 +162,7 @@ static func _context(doc: Dictionary, world: Dictionary, measured: Dictionary) -
 	for e in measured["pieces"]:
 		entries[e["id"]] = e
 	return {"doc": doc, "world": world, "measured": measured, "body": measured["body"],
-		"by_id": by_id, "children": children, "entries": entries}
+		"by_id": by_id, "children": children, "entries": entries, "parents": Overlap.parents_of(doc)}
 
 
 ## Done when <= 0: how far `e` is from MARGIN inside what a tip of `kind` asks.
@@ -411,7 +433,7 @@ static func _clear(ctx: Dictionary, through: Dictionary, variant: Dictionary, w:
 	for it in variant["items"]:
 		if moved.has(it["id"]) or through.has(it["id"]):
 			items.append(it)
-	for pair in Overlap.pairs({"items": items}, w, moved):
+	for pair in Overlap.pairs({"items": items}, w, moved, Overlap.parents_of(variant)):
 		if not _overlapped(ctx, pair[0]["id"], pair[1]["id"]):
 			return false
 	return true
@@ -422,7 +444,8 @@ static func _overlapped(ctx: Dictionary, a: String, b: String) -> bool:
 	var known: Dictionary = ctx.get_or_add("overlapped", {})
 	var key := Overlap.key_of(a, b)
 	if not known.has(key):
-		known[key] = not Overlap.pairs({"items": [ctx["by_id"][a], ctx["by_id"][b]]}, ctx["world"]).is_empty()
+		var two := {"items": [ctx["by_id"][a], ctx["by_id"][b]]}
+		known[key] = not Overlap.pairs(two, ctx["world"], {}, ctx["parents"]).is_empty()
 	return known[key]
 
 

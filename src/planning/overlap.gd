@@ -42,10 +42,12 @@ static func check(doc: Dictionary, world: Dictionary, only: Dictionary = {}) -> 
 	return out
 
 
-## The overlapping pairs as [entry, entry] (each {id, item, type, ...}).
-static func pairs(doc: Dictionary, world: Dictionary, only: Dictionary = {}) -> Array:
+## The overlapping pairs as [entry, entry] (each {id, item, type, ...}). When
+## `doc` holds only some of a kit's pieces, `parents` is the whole kit's
+## (parents_of), so that a mount through a piece left out still counts.
+static func pairs(doc: Dictionary, world: Dictionary, only: Dictionary = {}, parents: Dictionary = {}) -> Array:
 	var out: Array = []
-	var entries := _entries(doc, world)
+	var entries := _entries(doc, world, parents if not parents.is_empty() else parents_of(doc))
 	for i in entries.size():
 		for j in range(i + 1, entries.size()):
 			var a: Dictionary = entries[i]
@@ -75,13 +77,18 @@ static func key_of(a: String, b: String) -> String:
 	return "%s|%s" % [a, b] if a < b else "%s|%s" % [b, a]
 
 
-static func _entries(doc: Dictionary, world: Dictionary) -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
-	var xforms: Dictionary = world["xforms"]
-	var parents := {}
+## id -> the id it is mounted on, for every mounted piece.
+static func parents_of(doc: Dictionary) -> Dictionary:
+	var out := {}
 	for it in doc["items"]:
 		if it["placement"].get("kind", "") == "mount":
-			parents[it["id"]] = it["placement"].get("parent", "")
+			out[it["id"]] = it["placement"].get("parent", "")
+	return out
+
+
+static func _entries(doc: Dictionary, world: Dictionary, parents: Dictionary) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var xforms: Dictionary = world["xforms"]
 	for it in doc["items"]:
 		var t := PartRegistry.get_type(it["type"])
 		if t == null or t.background or not xforms.has(it["id"]):
@@ -107,6 +114,12 @@ static func _carriers(id: String, parents: Dictionary) -> Dictionary:
 		out[cur] = true
 		cur = parents.get(cur, "")
 	return out
+
+
+## The world shapes of piece `item` (of type `t`, at `xform`), each with its
+## bounding sphere ("bc", "br"), kept with those of the last check.
+static func shapes_of(item: Dictionary, t: PartType, xform: Transform3D) -> Array:
+	return _world_shapes({"id": item["id"], "item": item, "type": t, "xform": xform})
 
 
 static func _world_shapes(e: Dictionary) -> Array:

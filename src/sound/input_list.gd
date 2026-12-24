@@ -28,6 +28,15 @@ static func pickup(doc: Dictionary, world: Dictionary, id: String) -> Dictionary
 	return _pickup(_scene(doc, world), id)
 
 
+## pickup() for each of `ids`, as {id: its pickup}, working the kit out once.
+static func pickups(doc: Dictionary, world: Dictionary, ids: Array) -> Dictionary:
+	var scene := _scene(doc, world)
+	var out := {}
+	for id in ids:
+		out[id] = _pickup(scene, id)
+	return out
+
+
 ## One row per mic and DI box that is placed: {"id", "input", "picks_up", "mic",
 ## "held_by", "cable"}. Plugged ones first, by what they are plugged into (in kit
 ## order) and input; unplugged ones last.
@@ -99,8 +108,9 @@ static func _scene(doc: Dictionary, world: Dictionary) -> Dictionary:
 	var points: Array[Dictionary] = []
 	var cymbal_top := -INF
 	var top := -INF
+	var placed := MicCables.placed_ids(doc, world)
 	for it in doc["items"]:
-		if not MicCables.is_placed(doc, world, it):
+		if not placed.has(it["id"]):
 			continue
 		var t := PartRegistry.get_type(it["type"])
 		for local in _played(t, it["params"]):
@@ -112,7 +122,7 @@ static func _scene(doc: Dictionary, world: Dictionary) -> Dictionary:
 	# Above the cymbals, or above everything in a kit that has none.
 	var over := cymbal_top if cymbal_top > -INF else top
 	var overhead_y := INF if over == -INF else over + _OVERHEAD_RISE
-	return {"doc": doc, "world": world, "labels": _labels(doc, world, frame), "points": points,
+	return {"doc": doc, "world": world, "labels": _labels(doc, world, frame, placed), "points": points,
 		"overhead_y": overhead_y, "frame": frame, "mouth": null if body.is_empty() else _mouth(body)}
 
 
@@ -185,13 +195,13 @@ static func _hears(pos: Vector3, dir: Vector3, point: Vector3, reach: float) -> 
 ## id -> short name for every placed piece. Toms are "Tom 1", "Tom 2"... by
 ## diameter, smallest first, equal ones left to right; floor toms the same way,
 ## numbered only when there is more than one.
-static func _labels(doc: Dictionary, world: Dictionary, frame: Transform3D) -> Dictionary:
+static func _labels(doc: Dictionary, world: Dictionary, frame: Transform3D, placed: Dictionary) -> Dictionary:
 	var display: String = doc.get("units", "in")
 	var out := {}
 	var toms: Array = []  # [diameter, x in the drummer's frame, id]
 	var floor_toms: Array = []
 	for it in doc["items"]:
-		if not MicCables.is_placed(doc, world, it):
+		if not placed.has(it["id"]):
 			continue
 		var type: String = it["type"]
 		if _TOMS.has(type) or type == _FLOOR_TOM:

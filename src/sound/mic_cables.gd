@@ -314,6 +314,29 @@ static func is_placed(doc: Dictionary, world: Dictionary, item: Dictionary) -> b
 	return false
 
 
+## {id: true} for every item that is_placed, in one pass over the kit, where
+## is_placed looks its parents up one at a time.
+static func placed_ids(doc: Dictionary, world: Dictionary) -> Dictionary:
+	var by_id := {}
+	for it in doc["items"]:
+		by_id[it["id"]] = it
+	var orphans := {}
+	for id in world["orphans"]:
+		orphans[id] = true
+	var out := {}
+	for item in doc["items"]:
+		var it: Dictionary = item
+		var seen := {}
+		while not it.is_empty() and not seen.has(it["id"]) and PartRegistry.get_type(it["type"]) != null \
+				and world["xforms"].has(it["id"]) and not orphans.has(it["id"]):
+			if it["placement"]["kind"] != "mount":
+				out[item["id"]] = true
+				break
+			seen[it["id"]] = true
+			it = by_id.get(it["placement"]["parent"], {})
+	return out
+
+
 ## Along the floor in a straight line from a to b (x, z), stepping up or down
 ## at each riser or stage edge on the way.
 static func _floor_leg(env: Dictionary, a: Vector2, b: Vector2) -> PackedVector3Array:
