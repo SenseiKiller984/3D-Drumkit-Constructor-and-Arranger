@@ -86,6 +86,17 @@ func mount_offset(_p: Dictionary) -> Transform3D:
 	return Transform3D.IDENTITY
 
 
+## The middle of the back panel, for the pieces that send their sound on.
+func cable_anchor(p: Dictionary) -> Variant:
+	match id:
+		"multi_pad":
+			return Vector3(0, SLAB * 0.5, -Units.to_m(p["depth"], "cm") * 0.5)
+		"drum_module":
+			var tilt := Transform3D(Basis(Vector3.RIGHT, -MODULE_TILT), Vector3(0, 0.02, 0))
+			return tilt * Vector3(0, Units.to_m(p["height"], "cm") * 0.5, -0.035)
+	return null
+
+
 func sockets(_p: Dictionary) -> Array[Socket]:
 	if id == "kick_trigger_pad":
 		return [Socket.at("pedal", Socket.PEDAL_HOOP, "Pedal clamp", Vector3(0, 0, 0.015), Vector3.UP)]
