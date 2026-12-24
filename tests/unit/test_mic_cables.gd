@@ -212,6 +212,47 @@ func test_a_di_box_source_counts_an_instrument_cable() -> void:
 	assert_eq(_cable_rows(doc), [{"category": "Sound", "label": "Instrument cable, 3 m", "qty": 1}])
 
 
+## A stereo DI box takes two inputs: two instrument cables go into it and two
+## XLR cables come out, though one of each is drawn.
+func test_a_stereo_di_box_counts_two_of_each_cable() -> void:
+	var b := KitBuilder.new()
+	var box := b.on_floor("stage_box", 300, 0)
+	var module := b.on_floor("drum_module", -100, 0)
+	b.on_floor("di_box", 0, 0, 0, {"style": "stereo", "source": module, "plug": box, "input": 1})
+	var doc := b.doc("t")
+	doc["units"] = "cm"
+	assert_eq(_cable_rows(doc), [
+		{"category": "Sound", "label": "XLR mic cable, 5 m", "qty": 2},
+		{"category": "Sound", "label": "Instrument cable, 3 m", "qty": 2},
+	])
+
+
+## Mic up gives the Hybrid kit a stereo DI box for its drum module and one for
+## its multi-pad: the list has an XLR cable per input and two instrument cables
+## per DI box.
+func test_the_miked_hybrid_kit_lists_a_cable_per_input() -> void:
+	var s := KitStore.new(StarterKits.build("Hybrid"))
+	MicUp.run(s, KitWorld.compute(s.doc), MicUp.EVERY, false)
+	var doc := s.doc
+	var dis: Array = doc["items"].filter(func(it: Dictionary) -> bool: return it["type"] == "di_box")
+	assert_eq(dis.map(func(it: Dictionary) -> String: return it["params"]["style"]), ["stereo", "stereo"], "setup")
+	var world := KitWorld.compute(doc)
+	var mics := 0
+	for run in MicCables.runs(doc, world):
+		if run["kind"] == "xlr" and KitDoc.find_item(doc, run["from"])["type"] != "di_box":
+			mics += 1
+	var xlr := 0
+	var instrument := 0
+	for r in _cable_rows(doc):
+		if (r["label"] as String).begins_with("XLR mic cable, "):
+			xlr += int(r["qty"])
+		elif (r["label"] as String).begins_with("Instrument cable, "):
+			instrument += int(r["qty"])
+	assert_true(mics > 0, "setup: mics plugged in")
+	assert_eq(xlr, mics + 4, "XLR cables: one per mic, two per stereo DI box")
+	assert_eq(instrument, 4, "instrument cables: two per stereo DI box")
+
+
 func test_mic_cables_are_drawn() -> void:
 	var b := KitBuilder.new()
 	var box := b.on_floor("stage_box", 300, 0)

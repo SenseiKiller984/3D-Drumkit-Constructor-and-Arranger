@@ -297,7 +297,7 @@ The catalog's **Sound** section has three groups, all true to size:
   **Short boom mic stand**, **Overhead boom stand** and **Drum rim clip**,
   which clamps a mic to a drum's hoop. A rim clip or a clip-on drum mic fits
   snares and side snares, toms (rack, floor, tube and roto), timbales, the
-  cocktail and gong bass drums, congas, bongos, the cuíca, caixa, repinique
+  cocktail and gong drums, congas, bongos, the cuíca, caixa, repinique
   and surdo, and marching drums. Other drums, the bass drum among them, take
   only stands.
 - **Consoles, stage boxes & DI:** **Mixing console**, **Stage box** (8, 16, 32
@@ -380,7 +380,9 @@ select that piece and open it in **Edit**.
 The parts list counts the mics, stands and consoles like any other piece, and
 the cables by kind and standard length: "XLR mic cable, 5 m", "Digital snake
 (Cat5 / fibre reel), 30 m" and "Instrument cable, 3 m" (in feet for a kit in
-inches). The copied, CSV and text versions also have the **Input list**.
+inches). A stereo DI box takes two inputs, so it counts two XLR mic cables and
+two instrument cables. The copied, CSV and text versions also have the **Input
+list**.
 
 ### Mic warnings
 

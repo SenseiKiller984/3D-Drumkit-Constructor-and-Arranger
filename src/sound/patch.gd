@@ -23,7 +23,7 @@ static func sources(doc: Dictionary) -> Array[Dictionary]:
 		if not p.has("plug"):
 			continue
 		var to: String = p["plug"]
-		out.append({"id": it["id"], "to": to if targets.has(to) else "", "input": int(p["input"]), "width": _width(it)})
+		out.append({"id": it["id"], "to": to if targets.has(to) else "", "input": int(p["input"]), "width": width(it)})
 	return out
 
 
@@ -49,8 +49,8 @@ static func console_inputs(doc: Dictionary, console_id: String) -> int:
 	return n
 
 
-## The first input of `target_id` with `width` free ones from it on, or 0.
-static func free_input(doc: Dictionary, target_id: String, width: int = 1) -> int:
+## The first input of `target_id` with `count` free ones from it on, or 0.
+static func free_input(doc: Dictionary, target_id: String, count: int = 1) -> int:
 	var used := {}
 	for src in sources(doc):
 		if src["to"] == target_id:
@@ -59,8 +59,8 @@ static func free_input(doc: Dictionary, target_id: String, width: int = 1) -> in
 	var run := 0
 	for n in range(1, size_of(doc, target_id) + 1):
 		run = 0 if used.has(n) else run + 1
-		if run == width:
-			return n - width + 1
+		if run == count:
+			return n - count + 1
 	return 0
 
 
@@ -68,7 +68,7 @@ static func free_input(doc: Dictionary, target_id: String, width: int = 1) -> in
 ## box that has one, else of the nearest console that has one; {"plug": ""}
 ## when there is nowhere to plug in.
 static func auto_plug(doc: Dictionary, world: Dictionary, id: String) -> Dictionary:
-	var width := _width(KitDoc.find_item(doc, id))
+	var count := width(KitDoc.find_item(doc, id))
 	var from := _point(doc, world, id)
 	for kind in [_BOX, _DESK]:
 		var best := {}
@@ -79,7 +79,7 @@ static func auto_plug(doc: Dictionary, world: Dictionary, id: String) -> Diction
 			var d := from.distance_squared_to(_point(doc, world, it["id"]))
 			if d >= best_d:
 				continue
-			var n := free_input(doc, it["id"], width)
+			var n := free_input(doc, it["id"], count)
 			if n > 0:
 				best = {"plug": it["id"], "input": n}
 				best_d = d
@@ -95,7 +95,7 @@ static func replug_copy(doc: Dictionary, item: Dictionary) -> void:
 	var p: Dictionary = item["params"]
 	if not p.has("plug") or p["plug"] == "":
 		return
-	var n := free_input(doc, p["plug"], _width(item))
+	var n := free_input(doc, p["plug"], width(item))
 	if n > 0:
 		p["input"] = float(n)
 	else:
@@ -168,7 +168,9 @@ static func _feeds(doc: Dictionary, id: String) -> Dictionary:
 	return out
 
 
-static func _width(item: Dictionary) -> int:
+## How many inputs piece `item` takes, from its "input" on: 2 for a stereo DI
+## box, which has two cables in and two out, else 1.
+static func width(item: Dictionary) -> int:
 	return DiBox.width(item["params"]) if item.get("type", "") == "di_box" else 1
 
 

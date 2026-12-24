@@ -47,17 +47,23 @@ static func _count(by_cat: Dictionary, cat: String, label: String) -> void:
 
 
 ## One label per cable to buy: mic cables, then snakes, then the instrument
-## cables to and from DI boxes (in XLR lengths), each shortest first.
+## cables to and from DI boxes (in XLR lengths), each shortest first. A stereo
+## DI box (Patch.width 2) has two of its XLR and two of its instrument cables.
 static func _cable_labels(doc: Dictionary, world: Dictionary) -> PackedStringArray:
 	var display: String = doc.get("units", "in")
 	var cables: Array = []  # [kind's place, length, label]
 	for run in MicCables.runs(doc, world):
-		cables.append([0 if run["kind"] == "xlr" else 1, run["standard"], MicCables.label(run, display)])
+		for i in Patch.width(KitDoc.find_item(doc, run["from"])):
+			cables.append([0 if run["kind"] == "xlr" else 1, run["standard"], MicCables.label(run, display)])
 	for link in Cables.links(doc, world["xforms"]):
-		var ends := [link["from"], link["to"]]
-		if ends.any(func(id: String) -> bool: return KitDoc.find_item(doc, id)["type"] == "di_box"):
+		for id in [link["from"], link["to"]]:
+			var di := KitDoc.find_item(doc, id)
+			if di["type"] != "di_box":
+				continue
 			var length := MicCables.standard(link["length"], "xlr", display)
-			cables.append([2, length, "Instrument cable, %s" % MicCables.length_label(length, display)])
+			for i in Patch.width(di):
+				cables.append([2, length, "Instrument cable, %s" % MicCables.length_label(length, display)])
+			break
 	cables.sort()
 	return PackedStringArray(cables.map(func(c: Array) -> String: return c[2]))
 
