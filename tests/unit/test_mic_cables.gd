@@ -413,3 +413,142 @@ func test_drum_mic_cables_rebuild_quickly() -> void:
 	for i in 3:
 		best = minf(best, KitStats.timed(work))
 	assert_true(best < 10.0, "%.2f ms at the reference speed (budget 10, best of 3)" % best)
+
+
+# --- redrawing the cables as the kit changes ----------------------------------
+
+## A starter kit miked up with Every drum, on a stage when `stage`, in a view:
+## {"store", "view", "placed"}.
+func _miked(kit: String, stage: bool = false) -> Dictionary:
+	var s := KitStore.new(StarterKits.build(kit))
+	if stage:
+		s.set_setting("environment.mode", "stage")
+	var r := MicUp.run(s, KitWorld.compute(s.doc), MicUp.EVERY, false)
+	var v := KitView.new()
+	v.bind(s)
+	return {"store": s, "view": v, "placed": int(r["placed"])}
+
+
+func _mic_cable_nodes(v: KitView) -> Array[Node]:
+	return v.get_node("Cables").get_children().filter(func(c: Node) -> bool: return c.has_meta("mic_cable"))
+
+
+## What view `v` draws for its mic cables, to compare with another view: each
+## one's kind, box and plugs, sorted.
+func _drawn(v: KitView) -> Array:
+	var out := []
+	for n in _mic_cable_nodes(v):
+		var box := MeshKit.aabb_of(n as Node3D)
+		out.append([n.get_meta("mic_cable"), box.position.snapped(Vector3.ONE * 1e-4), box.end.snapped(Vector3.ONE * 1e-4),
+			Detail.count(n, "cable_plug")])
+	out.sort()
+	return out
+
+
+## Checks that view `v` draws the same mic cables as a view made now.
+func _assert_drawn_as_new(v: KitView, s: KitStore, what: String) -> void:
+	var fresh := KitView.new()
+	fresh.bind(s)
+	assert_eq(_drawn(v), _drawn(fresh), what)
+	assert_eq(v.cable_count(), fresh.cable_count(), "%s: cables" % what)
+	fresh.free()
+
+
+## One step of a floor drag on a miked Metal kit: the store's edit and the 3D
+## view's redraw, as Interaction does it. It took about 25 ms while every cable
+## was worked out and built again at each step (6 ms without the mics); a phone
+## is several times slower. Times are at the reference speed, best of up to 7,
+## as in test_room_analysis.gd.
+func test_a_drag_step_on_a_miked_metal_kit_is_fast() -> void:
+	var kit := _miked("Metal double-kick")
+	var s: KitStore = kit["store"]
+	var v: KitView = kit["view"]
+	assert_true(int(kit["placed"]) >= 18, "setup: %d mics" % kit["placed"])
+	var ids := PackedStringArray([_first_of(s.doc, "snare_stand")["id"]])
+	var moves := [0]
+	s.changed.connect(func(_reason: String) -> void: moves[0] += 1)
+	# Back and forth by 5 mm: every step moves the snare and its mics.
+	var drag := {"want": Vector2.ZERO, "got": Vector2.ZERO, "way": 1.0}
+	var step := func() -> void:
+		drag["want"] += Vector2(0.005 * drag["way"], 0.0)
+		drag["way"] = -drag["way"]
+		drag["got"] = Interaction.drag_step(s, ids, drag["want"], drag["got"])
+	step.call()
+	var best := INF
+	var runs := 0
+	while runs < 3 or (best > 18.0 and runs < 7):
+		best = minf(best, KitStats.timed(step))
+		runs += 1
+	assert_eq(moves[0], runs + 1, "setup: every step moved the snare stand")
+	assert_true(best <= 18.0, "%.1f ms at the reference speed (budget 18, best of %d)" % [best, runs])
+	v.free()
+
+
+## A drag redraws the cables of what moved and keeps the others as they were;
+## what it draws is what a new view of the kit draws.
+func test_a_drag_redraws_only_the_cables_that_moved() -> void:
+	var kit := _miked("Rock 5-piece")
+	var s: KitStore = kit["store"]
+	var v: KitView = kit["view"]
+	var runs_before := MicCables.runs(s.doc, v.latest_world())
+	var before := _mic_cable_nodes(v)
+	assert_eq(before.size(), runs_before.size(), "setup: one node per run")
+	s.move_floor(PackedStringArray([_first_of(s.doc, "snare_stand")["id"]]), 0.05, 0.0)
+	var runs_after := MicCables.runs(s.doc, v.latest_world())
+	var moved := 0
+	for i in runs_after.size():
+		if runs_after[i]["points"] != runs_before[i]["points"]:
+			moved += 1
+	assert_true(moved > 0 and moved < runs_after.size(), "setup: %d of %d runs moved" % [moved, runs_after.size()])
+	var after := _mic_cable_nodes(v)
+	var kept := after.filter(func(n: Node) -> bool: return before.has(n))
+	assert_eq(kept.size(), runs_after.size() - moved, "cables kept")
+	_assert_drawn_as_new(v, s, "after the drag")
+	v.free()
+
+
+## Whatever a cable depends on, the view redraws it: the stand under a mic, the
+## stage box it runs to, the console its snake runs to, the stage it lies on,
+## the detail level, its plug.
+func test_kept_cables_follow_every_change() -> void:
+	var kit := _miked("Rock 5-piece", true)
+	var s: KitStore = kit["store"]
+	var v: KitView = kit["view"]
+	var box: String = _first_of(s.doc, "stage_box")["id"]
+	var stand := ""
+	for it in s.doc["items"]:
+		if it["type"] in ["boom_mic_stand", "short_boom_mic_stand"]:
+			stand = it["id"]
+			break
+	assert_true(stand != "", "setup: a mic stand")
+	s.update_params(stand, {"height": float(KitDoc.find_item(s.doc, stand)["params"]["height"]) + 10.0})
+	_assert_drawn_as_new(v, s, "a taller stand")
+	assert_eq(s.move_floor(PackedStringArray([box]), 0.0, 0.2), Vector2(0.0, 0.2), "setup: the stage box moves")
+	_assert_drawn_as_new(v, s, "the stage box moved")
+	var desk: String = _first_of(s.doc, "mixing_console")["id"]
+	assert_eq(s.move_floor(PackedStringArray([desk]), 0.5, 0.0), Vector2(0.5, 0.0), "setup: the console moves")
+	_assert_drawn_as_new(v, s, "the console moved")
+	# Only the stage's front edge moves, where the snake goes down it.
+	s.set_setting("environment.stage.depth", float(s.doc["environment"]["stage"]["depth"]) + 0.5)
+	_assert_drawn_as_new(v, s, "a deeper stage")
+	s.set_setting("environment.riser.enabled", true)
+	_assert_drawn_as_new(v, s, "on a riser")
+	Detail.set_level("high")
+	v.rebuild_all()
+	_assert_drawn_as_new(v, s, "High detail")
+	Detail.set_level("normal")
+	v.rebuild_all()
+	_assert_drawn_as_new(v, s, "Normal detail")
+	var mic := ""
+	for it in s.doc["items"]:
+		if it["params"].get("plug", "") == box:
+			mic = it["id"]
+			break
+	s.update_params(mic, {"plug": ""})
+	_assert_drawn_as_new(v, s, "a mic unplugged")
+	s.undo()
+	_assert_drawn_as_new(v, s, "undo")
+	s.remove(PackedStringArray([box]))
+	_assert_drawn_as_new(v, s, "the stage box removed")
+	assert_eq(_mic_cable_nodes(v).size(), 0, "nothing to plug into: no mic cable")
+	v.free()

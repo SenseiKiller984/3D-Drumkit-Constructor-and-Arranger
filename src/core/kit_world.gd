@@ -60,8 +60,8 @@ static func compute(doc: Dictionary) -> Dictionary:
 	var by_id := {}
 	for it in doc["items"]:
 		by_id[it["id"]] = it
-	var orphans := _find_orphans(by_id)
 	var socket_cache := {}
+	var orphans := _find_orphans(by_id, [], socket_cache)
 	var xforms := {}
 	var env: Dictionary = doc["environment"]
 	for id in by_id:
@@ -97,10 +97,10 @@ static func compute_subtree(doc: Dictionary, world: Dictionary, root_id: String)
 	for id in world["orphans"]:
 		if not subtree.has(id):
 			orphans[id] = true
-	orphans.merge(_find_orphans(by_id, ids))
+	var socket_cache := {}
+	orphans.merge(_find_orphans(by_id, ids, socket_cache))
 	for id in ids:
 		xforms.erase(id)
-	var socket_cache := {}
 	var env: Dictionary = doc["environment"]
 	for id in ids:
 		_resolve(id, by_id, orphans, socket_cache, xforms, env)
@@ -117,8 +117,9 @@ static func socket_world(doc: Dictionary, world: Dictionary, item_id: String, so
 	return base * s.pose(along) if s != null else base
 
 
-## The orphans among `ids` (default: every item of `by_id`).
-static func _find_orphans(by_id: Dictionary, ids: Array = []) -> Dictionary:
+## The orphans among `ids` (default: every item of `by_id`). `socket_cache`
+## keeps each parent's sockets (_sockets_of) for _resolve.
+static func _find_orphans(by_id: Dictionary, ids: Array = [], socket_cache: Dictionary = {}) -> Dictionary:
 	var orphans := {}
 	var check: Array = ids if not ids.is_empty() else by_id.keys()
 	for id in check:
@@ -147,11 +148,24 @@ static func _find_orphans(by_id: Dictionary, ids: Array = []) -> Dictionary:
 	for id in check:
 		var p: Dictionary = by_id[id]["placement"]
 		if p["kind"] == "mount" and not orphans.has(id) and by_id.has(p["parent"]):
-			var parent_item: Dictionary = by_id[p["parent"]]
-			var ptype := PartRegistry.get_type(parent_item["type"])
-			if ptype == null or ptype.socket(parent_item["params"], p["socket"]) == null:
+			if not _sockets_of(p["parent"], by_id, socket_cache).has(p["socket"]):
 				orphans[id] = true
 	return orphans
+
+
+## Piece `id`'s sockets by id ({} for an unknown type), worked out once per
+## piece and kept in `socket_cache`: a drum with mics on its hoop is asked for
+## each of them.
+static func _sockets_of(id: String, by_id: Dictionary, socket_cache: Dictionary) -> Dictionary:
+	if not socket_cache.has(id):
+		var it: Dictionary = by_id[id]
+		var t := PartRegistry.get_type(it["type"])
+		var by_sid := {}
+		if t != null:
+			for s in t.sockets(it["params"]):
+				by_sid[s.id] = s
+		socket_cache[id] = by_sid
+	return socket_cache[id]
 
 
 static func _resolve(id: String, by_id: Dictionary, orphans: Dictionary, socket_cache: Dictionary, xforms: Dictionary, env: Dictionary) -> Transform3D:
@@ -171,14 +185,7 @@ static func _resolve(id: String, by_id: Dictionary, orphans: Dictionary, socket_
 	else:
 		var parent_id: String = p["parent"]
 		var parent_t := _resolve(parent_id, by_id, orphans, socket_cache, xforms, env)
-		var parent_item: Dictionary = by_id[parent_id]
-		if not socket_cache.has(parent_id):
-			var ptype := PartRegistry.get_type(parent_item["type"])
-			var by_sid := {}
-			for s in ptype.sockets(parent_item["params"]):
-				by_sid[s.id] = s
-			socket_cache[parent_id] = by_sid
-		var socket: Socket = socket_cache[parent_id][p["socket"]]
+		var socket: Socket = _sockets_of(parent_id, by_id, socket_cache)[p["socket"]]
 		var ctype := PartRegistry.get_type(it["type"])
 		var offset := ctype.mount_offset(it["params"]) if ctype != null else Transform3D.IDENTITY
 		t = parent_t * socket.pose(float(p["along"])) * Transform3D(Basis(Vector3.UP, deg_to_rad(float(p["spin"]))), Vector3.ZERO) * offset

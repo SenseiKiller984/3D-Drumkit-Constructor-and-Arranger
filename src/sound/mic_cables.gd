@@ -30,20 +30,37 @@ const _NAMES := {"xlr": "XLR mic cable", "snake": "Digital snake (Cat5 / fibre r
 
 ## One "xlr" run per plugged mic or DI box, then one "snake" run per stage box
 ## with a console: {"kind", "from", "to", "points" (world), "length" (metres,
-## with slack), "standard", "unit" ("m" or "ft")}. A piece that isn't placed
-## (an orphan, or on one) has none.
-static func runs(doc: Dictionary, world: Dictionary) -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
-	var drums := {}  # id -> _drum, worked out once for all the runs
+## with slack), "standard", "unit" ("m" or "ft"), "key"}. A piece that isn't
+## placed (an orphan, or on one) has none. "key" holds all that the run is
+## worked out from (_key): a run whose key is in `known` ({key: run}, as an
+## earlier call gave them) is taken from there, not worked out again, so a
+## drag redoes only the runs of what moved.
+static func runs(doc: Dictionary, world: Dictionary, known: Dictionary = {}) -> Array[Dictionary]:
+	var by_id := {}
+	for it in doc["items"]:
+		by_id[it["id"]] = it
+	var wanted := []  # [kind, from, to]
 	for src in Patch.sources(doc):
 		if src["to"] != "":
-			_add(out, "xlr", doc, world, src["id"], src["to"], drums)
+			wanted.append(["xlr", src["id"], src["to"]])
 	for it in doc["items"]:
 		if it["type"] != "stage_box":
 			continue
-		var desk := KitDoc.find_item(doc, it["params"]["console"])
+		var desk: Dictionary = by_id.get(it["params"]["console"], {})
 		if desk.get("type", "") == "mixing_console":
-			_add(out, "snake", doc, world, it["id"], desk["id"], drums)
+			wanted.append(["snake", it["id"], desk["id"]])
+	var out: Array[Dictionary] = []
+	var drums := {}  # id -> _drum, worked out once for all the runs
+	var common := [doc.get("units", "in"), _floor_key(doc["environment"])]
+	for w in wanted:
+		var key := _key(w, by_id, world, common)
+		if known.has(key):
+			out.append(known[key])
+			continue
+		var run := _run(w[0], doc, world, w[1], w[2], drums)
+		if not run.is_empty():
+			run["key"] = key
+			out.append(run)
 	return out
 
 
@@ -124,16 +141,45 @@ static func build(run: Dictionary) -> Node3D:
 	return node
 
 
-static func _add(out: Array[Dictionary], kind: String, doc: Dictionary, world: Dictionary, from: String, to: String,
-		drums: Dictionary) -> void:
+## Everything run [kind, from, to] is worked out from, to compare with an
+## earlier one: `common` (the kit's units and _floor_key), and for each end and
+## everything it is mounted on, the piece's type, settings, placement and
+## transform and whether it is an orphan. Copies, so a later edit made in place
+## can't change it.
+static func _key(run: Array, by_id: Dictionary, world: Dictionary, common: Array) -> Array:
+	var key := run + common
+	var xforms: Dictionary = world["xforms"]
+	var orphans: PackedStringArray = world["orphans"]
+	for id in [run[1], run[2]]:
+		var it: Dictionary = by_id.get(id, {})
+		var seen := {}
+		while not it.is_empty() and not seen.has(it["id"]):
+			seen[it["id"]] = true
+			key.append([it["id"], it["type"], it["params"].duplicate(true), it["placement"].duplicate(true),
+				xforms.get(it["id"]), orphans.has(it["id"])])
+			if it["placement"]["kind"] != "mount":
+				break
+			it = by_id.get(it["placement"]["parent"], {})
+	return key
+
+
+## What the floor's height comes from (KitWorld.surface_height): the stage, if
+## it is on, and the riser.
+static func _floor_key(env: Dictionary) -> Array:
+	return [env["mode"], (env["stage"] as Dictionary).duplicate(true), (env["riser"] as Dictionary).duplicate(true)]
+
+
+## Run `kind` from piece `from` to `to`, or {} when either isn't placed or
+## `from` has no cable.
+static func _run(kind: String, doc: Dictionary, world: Dictionary, from: String, to: String, drums: Dictionary) -> Dictionary:
 	var target := KitDoc.find_item(doc, to)
 	if not is_placed(doc, world, target):
-		return
+		return {}
 	var t := PartRegistry.get_type(target["type"])
 	var end: Vector3 = (world["xforms"][to] as Transform3D) * (t.cable_anchor(target["params"]) as Vector3)
 	var points := down_path(doc, world, from, Vector2(end.x, end.z), drums)
 	if points.is_empty():
-		return
+		return {}
 	var env: Dictionary = doc["environment"]
 	var at := points[points.size() - 1]
 	var here := Vector2(at.x, at.z)
@@ -154,8 +200,8 @@ static func _add(out: Array[Dictionary], kind: String, doc: Dictionary, world: D
 		length += points[i - 1].distance_to(points[i])
 	length = length * (1.0 + SLACK) + EXTRA_M
 	var display: String = doc.get("units", "in")
-	out.append({"kind": kind, "from": from, "to": to, "points": points, "length": length,
-		"standard": standard(length, kind, display), "unit": "m" if display == Units.CM else "ft"})
+	return {"kind": kind, "from": from, "to": to, "points": points, "length": length,
+		"standard": standard(length, kind, display), "unit": "m" if display == Units.CM else "ft"}
 
 
 ## Drum `item`'s shapes as the cables need them, kept in `drums`: {"xform",

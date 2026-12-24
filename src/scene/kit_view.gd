@@ -73,6 +73,9 @@ func _on_changed(_reason: String) -> void:
 
 
 var _cables: Node3D
+var _mic_runs := {}  # MicCables run key -> the run drawn for it
+var _mic_nodes := {}  # run key -> that run's cable
+var _mic_level := ""  # the detail level the mic cables were built at
 var drummer: DrummerView
 
 
@@ -162,9 +165,11 @@ func _gone(p: Dictionary) -> bool:
 	return false
 
 
-## Rebuilds every piece (after the detail level changes).
+## Rebuilds every piece and cable (after the detail level changes).
 func rebuild_all() -> void:
 	_hashes.clear()
+	_mic_runs.clear()
+	_drop_mic_cables()
 	sync()
 
 
@@ -176,23 +181,48 @@ func cable_count() -> int:
 ## One sagging cable per `ref` parameter that names an existing piece, between
 ## the two pieces' cable anchors. Its length is a `cable_length` parameter on
 ## either piece, or what the run needs. Then the mic cables and snakes, which
-## follow their stands and the floor (MicCables).
+## follow their stands and the floor (MicCables). Those are worked out and
+## built again only where what they depend on changed (their run keys): a drag
+## redraws the cables of what moved and keeps the rest.
 func _sync_cables(doc: Dictionary) -> void:
 	if _cables == null:
 		_cables = Node3D.new()
 		_cables.name = "Cables"
 		add_child(_cables)
 	for c in _cables.get_children():
-		_cables.remove_child(c)
-		c.free()
+		if not c.has_meta("mic_cable"):
+			_cables.remove_child(c)
+			c.free()
 	for link in Cables.links(doc, _world["xforms"]):
 		var a: Vector3 = link["a"]
 		var b: Vector3 = link["b"]
 		var low := a if a.y < b.y else b
 		var floor_y := KitWorld.surface_height(doc["environment"], low.x, low.z) + 0.01
 		_cables.add_child(Cables.build(Cables.curve(a, b, link["length"], floor_y)))
-	for run in MicCables.runs(doc, _world):
-		_cables.add_child(MicCables.build(run))
+	if _mic_level != Detail.level:
+		_drop_mic_cables()
+		_mic_level = Detail.level
+	var runs := {}
+	var nodes := {}
+	for run in MicCables.runs(doc, _world, _mic_runs):
+		var key: Array = run["key"]
+		runs[key] = run
+		if _mic_nodes.has(key):
+			nodes[key] = _mic_nodes[key]
+			_mic_nodes.erase(key)
+		else:
+			nodes[key] = MicCables.build(run)
+			_cables.add_child(nodes[key])
+	_drop_mic_cables()  # those whose runs changed or went
+	_mic_runs = runs
+	_mic_nodes = nodes
+
+
+func _drop_mic_cables() -> void:
+	for n: Node in _mic_nodes.values():
+		_cables.remove_child(n)
+		n.free()
+	_mic_nodes.clear()
 
 
 func _rebuild(id: String, it: Dictionary) -> void:
