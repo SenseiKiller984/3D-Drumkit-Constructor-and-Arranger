@@ -29,6 +29,7 @@ func _init() -> void:
 		ParamDef.number("centre_height", "Centre height", "cm", 20, 45, 30),
 	]
 	params.append_array(DrumCommon.single_head_params("lacquer", "coated", "#1c1c1c"))
+	params.append_array(SoundCommon.plug_params())
 
 
 func _radius(p: Dictionary) -> float:
@@ -39,6 +40,11 @@ func _radius(p: Dictionary) -> float:
 ## leave room for the cradle's feet under it.
 func centre_y(p: Dictionary) -> float:
 	return maxf(Units.to_m(p["centre_height"], "cm"), _radius(p) + FOOT_ROOM)
+
+
+## The back of the shell, on the head's side.
+func cable_anchor(p: Dictionary) -> Variant:
+	return Vector3(0, centre_y(p), -Units.to_m(p["depth"], "in") * 0.5)
 
 
 func parts_label(p: Dictionary, display: String) -> String:

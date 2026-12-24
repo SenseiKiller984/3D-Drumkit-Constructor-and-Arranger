@@ -30,6 +30,8 @@ static func _types() -> Array[PartType]:
 		ElectronicPad.new("mesh_pad"), ElectronicPad.new("cymbal_pad"), ElectronicPad.new("ride_pad"), ElectronicPad.new("hihat_pad"),
 		ElectronicPad.new("kick_trigger_pad"),
 		ElectronicPad.new("multi_pad"), ElectronicPad.new("drum_module"),
+		Microphone.new("kick_mic"), Microphone.new("instrument_mic"), Microphone.new("clip_on_drum_mic"),
+		Microphone.new("vocal_mic"), Microphone.new("pencil_condenser"), Microphone.new("large_diaphragm_condenser"),
 		DrumRug.new(),
 		AcousticPanel.new("wall_panel"), AcousticPanel.new("ceiling_panel"), BassTrap.new(),
 	]
