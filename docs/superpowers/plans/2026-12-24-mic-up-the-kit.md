@@ -109,7 +109,8 @@
 
 **Files:**
 - Modify:
-  - `src/core/socket.gd`, `src/core/part_registry.gd`, `src/ui/catalog_panel.gd`, `src/planning/parts_list.gd`;
+  - `src/core/socket.gd`, `src/core/part_registry.gd`, `src/core/kit_mirror.gd`, `src/ui/catalog_panel.gd`, `src/ui/properties_panel.gd`, `src/planning/parts_list.gd`;
+  - `tests/unit/test_catalog_conformance.gd` (the centre-plane rule, below);
   - `src/catalog/drums/drum_common.gd`, and the drums listed below;
   - `src/catalog/cymbals/*.gd`, for the strike point radius.
 - Test: `tests/unit/test_sound_hoops.gd` (new)
@@ -119,7 +120,11 @@
   - `const HOOP := "drum-hoop"` and `const MIC_CLIP := "mic-clip"`, both added to `KINDS`.
   - `static func hoop(p_id: String, p_label: String, centre: Vector3, radius: float, up: Vector3 = Vector3.UP) -> Socket`: capacity −1, and `length()` is TAU × radius.
   - `pose(along)` for a hoop: the point at angle θ = along × TAU round the ring. θ = 0 is on the frame's +Z, and θ grows toward its +X, where the frame is `Socket.frame(centre, up)`. The basis has Y = `up`, Z pointing out from the centre, and X = Y × Z.
-  - `is_tube()` is true for `TUBE` and `HOOP`.
+  - `pose` is worked out from the angle, not from a polyline. `points()` gives the ring as 48 points, closed, for the markers that draw tubes.
+  - `is_tube()` is true for `TUBE` and `HOOP`. `along` is 0..1 round the ring, as it is 0..1 along a tube.
+- Produces, in `KitMirror`: an item on a HOOP socket gets `along` → `fposmod(1.0 - along, 1.0)`, as well as today's spin and socket-pair swap.
+- Produces, in the Edit panel: an item on a HOOP socket shows "Around the hoop" in degrees, 0–360 (along × 360), in place of "Position on tube".
+- Produces, in `test_catalog_conformance.gd`'s `test_sockets_lie_on_the_centre_plane_or_have_a_mirror`: a HOOP socket counts as on the plane when its centre (pose(0) origin − radius × basis.z) and its up (basis.y) have |x| < 1e-5. A hoop on the plane is mirror-symmetric even though its points are not on it.
 - Produces, on strike points: every hand strike point of a "drums" or "cymbals" type has `"radius"`, the radius of the head or cymbal it is on. For a flat face such as the cajon, it is half the face's width.
   - `DrumCommon.batter_strike` sets it.
   - `DrumCommon.strike` gains a last argument `radius := 0.0`.
@@ -152,6 +157,11 @@ func test_hooped_drums_have_a_hoop_at_each_batter_head() -> void:
 
 func test_other_types_have_no_hoop() -> void:
 	# Every other registered type has no HOOP socket.
+
+func test_mirroring_a_hoop_mount_goes_round_the_other_way() -> void:
+	# Rock 5-piece's snare with a drum_rim_clip on "hoop" at along 0.25: after
+	# KitMirror.mirrored, the clip's along is 0.75 and its world origin is the
+	# old one with x negated (within 1 mm).
 
 func test_hand_strike_points_of_drums_and_cymbals_have_a_radius() -> void:
 	for t in PartRegistry.all():
@@ -196,11 +206,7 @@ func test_sound_sits_between_electronics_and_room() -> void:
   - Mounting:
     - `clip_on_drum_mic` has `mounts_on [Socket.HOOP]`.
     - The rest have `[Socket.MIC_CLIP]`.
-  - Default holders:
-    - `kick_mic` comes on a `short_boom_mic_stand`.
-    - `vocal_mic` comes on a `round_base_mic_stand`.
-    - `instrument_mic`, `pencil_condenser` and `large_diaphragm_condenser` come on a `boom_mic_stand`.
-    - `clip_on_drum_mic` has none.
+  - Default holders are left empty here. Task 3 sets them once the stands exist, because the conformance suite requires a mic's holder type to be registered.
   - Settings:
     - Clip-held mics have "tilt" (deg, −90 to 90, 0 to start). Their `mount_offset` turns them about local X by the tilt, so tilt 0 points the front along the clip's axis.
     - The pencil condenser adds "length" (cm, 12–21.5, 16 to start).
@@ -209,7 +215,7 @@ func test_sound_sits_between_electronics_and_room() -> void:
   - `func front(p: Dictionary) -> Dictionary` returns `{"pos": Vector3, "dir": Vector3}` in the item's own space, `dir` a unit vector:
     - end-address clip-held mics: pos on +Y at the grille's tip, dir +Y;
     - the large-diaphragm condenser (side-address): dir +Z at the body's middle;
-    - the clip-on: its head on the built-in arm, 0.045 up and 0.08 in (−Z), with dir (0, −sin tilt, −cos tilt).
+    - the clip-on: its head centre on the built-in arm, 0.05 up and 0.03 out (+Z) from the hoop point, so the mic stays clear of the stick zone on toms down to 6 in. The front is that centre moved half the body's length along dir, with dir = (0, −sin tilt, −cos tilt), down and in toward the drum.
   - `func cable_anchor(p)` returns the mic's tail.
   - `static func is_mic(type_id: String) -> bool`: the six ids and `"sub_kick"`.
 - Produces, on `SubKick`: `SoundCommon.plug_params()` and a cable anchor at the back of its shell. `Microphone.is_mic("sub_kick")` is true.
@@ -246,12 +252,6 @@ func test_clip_on_aims_down_toward_the_centre() -> void:
 	# A clip_on_drum_mic on the Rock kit's snare "hoop" at along 0.5, tilt 45:
 	# its world front dir points within 20° of the head centre (the snare's
 	# batter strike point) from its front pos.
-
-func test_default_holders() -> void:
-	assert_eq(PartRegistry.get_type("kick_mic").default_holder, "short_boom_mic_stand")
-	assert_eq(PartRegistry.get_type("vocal_mic").default_holder, "round_base_mic_stand")
-	assert_eq(PartRegistry.get_type("instrument_mic").default_holder, "boom_mic_stand")
-	assert_eq(PartRegistry.get_type("clip_on_drum_mic").default_holder, "")
 ```
 
 - [ ] **Step 2: Run them and see them fail.**
@@ -270,7 +270,7 @@ func test_default_holders() -> void:
 
 **Files:**
 - Create: `src/catalog/sound/mic_stands.gd`, `src/catalog/sound/rim_clip.gd`
-- Modify: `src/catalog/catalog.gd`, `src/planning/overlap.gd`
+- Modify: `src/catalog/catalog.gd`, `src/catalog/sound/microphones.gd` (default holders), `src/planning/overlap.gd`
 - Test: `tests/unit/test_mic_holders.gd` (new)
 
 **Interfaces:**
@@ -286,8 +286,14 @@ func test_default_holders() -> void:
 - Produces, in `class_name RimClip extends PartType`, id `drum_rim_clip`, "Drum rim clip":
   - It mounts on `[Socket.HOOP]`.
   - Settings: "arm_length" (cm, 8–15, 10) and "arm_lean" (deg, 0–90, 45; 0 = upright, 90 = flat over the head).
-  - Its "clip" `MIC_CLIP` socket is at the arm's end. The arm starts 0.01 up from the hoop and runs along (0, cos lean, −sin lean), which is inward. The socket's axis is that direction.
+  - The arm starts 0.01 up from the hoop point and runs along (0, cos lean, +sin lean) in the hoop frame: up, and out away from the drum.
+  - Its "clip" `MIC_CLIP` socket is at the arm's end, on a swivel. Its basis has Y pointing horizontally in toward the drum's centre (−Z of the hoop frame), Z up and X = Y × Z. So a mic at tilt 0 points level at the centre, and the mic's tilt and spin aim it down.
   - `func cable_path(p) -> PackedVector3Array`: the clip, then the clamp.
+- Produces, in `Microphone`, the default holders:
+  - `kick_mic` comes on a `short_boom_mic_stand`.
+  - `vocal_mic` comes on a `round_base_mic_stand`.
+  - `instrument_mic`, `pencil_condenser` and `large_diaphragm_condenser` come on a `boom_mic_stand`.
+  - `clip_on_drum_mic` has none.
 - Produces, in `Overlap.pairs`: a pair is skipped when one piece is a Sound piece mounted, through any chain of mounts, on the other. So a mic on a rim clip is never "through" its drum.
 
 - [ ] **Step 1: Write the failing tests** in `tests/unit/test_mic_holders.gd`:
@@ -308,10 +314,10 @@ func test_cable_path_runs_down_to_the_floor() -> void:
 	# For each stand at defaults: cable_path starts at the clip's origin, ends at
 	# y = 0, and no point is higher than the one before it.
 
-func test_rim_clip_on_a_snare_reaches_in_over_the_rim() -> void:
+func test_rim_clip_on_a_snare_holds_the_mic_over_the_rim() -> void:
 	# Rock 5-piece's snare with a drum_rim_clip on "hoop" at along 0.5 (KitBuilder):
-	# the clip socket's world point is above the hoop's height and horizontally
-	# inside the head radius.
+	# the clip socket's world point is above the hoop's height and outside the
+	# hoop radius; its axis is level (|y| < 1e-4) and points at the drum's centre.
 
 func test_mics_on_rim_clips_do_not_count_as_through_their_drum() -> void:
 	# The snare from above with a rim clip and an instrument mic on it: no
@@ -320,6 +326,12 @@ func test_mics_on_rim_clips_do_not_count_as_through_their_drum() -> void:
 func test_adding_a_mic_from_the_catalog_brings_its_stand() -> void:
 	# Through PlanAdd as the catalog does: "instrument_mic" on an empty floor adds
 	# a boom_mic_stand with the mic on its "clip".
+
+func test_default_holders() -> void:
+	assert_eq(PartRegistry.get_type("kick_mic").default_holder, "short_boom_mic_stand")
+	assert_eq(PartRegistry.get_type("vocal_mic").default_holder, "round_base_mic_stand")
+	assert_eq(PartRegistry.get_type("instrument_mic").default_holder, "boom_mic_stand")
+	assert_eq(PartRegistry.get_type("clip_on_drum_mic").default_holder, "")
 
 func test_tilt_turns_the_front_about_the_clip() -> void:
 	# A boom mic stand with an instrument mic mounted (KitBuilder): tilt 0 → the
@@ -717,8 +729,8 @@ func test_checks_are_quick() -> void:
       - take the first angle with both in range and a valid `spin_tilt`.
   - `static func on_rim(doc: Dictionary, world: Dictionary, drum_id: String, socket_id: String, along: float, mic_type: String, aim_at: Vector3) -> Dictionary`:
     - for the clip-on: `{"mic": {"placement", "params"}}`, with the tilt that best aims at `aim_at`, clamped to 0–90;
-    - otherwise: `{"clip": {"placement", "params"}, "mic": {"params", "spin"}}`, with the rim clip at its default lean and the mic's `spin_tilt` toward `aim_at`.
-    - `{}` when the tilt is out of range.
+    - otherwise: `{"clip": {"placement", "params"}, "mic": {"params", "spin"}}`. The caller gives the front's spot as `front_at` (a new last argument, `front_at := Vector3.INF`, used only for clip-held mics). The clip point is C = front_at − dir × the front's distance from the clip, with dir toward `aim_at`. In the hoop frame at `along`, C's outward and upward offsets from the arm's start give arm_length = |(out, up)| and arm_lean = atan2(out, up). The mic's spin and tilt come from `spin_tilt`.
+    - `{}` when arm_length is outside 8–15 cm, arm_lean outside 0–90°, or the tilt out of range.
 - Produces, in `KitStore`:
   - `func try_add(specs: Array, updates: Dictionary = {}, find_room: bool = false, base: Dictionary = {}) -> Dictionary`: as today, but working on `base` when it isn't empty.
   - `func commit(work: Dictionary) -> void`: one undo step that makes `work` the kit and emits `changed("items")`. Only for a copy built from the current kit through `try_add` or `with_changes`. It does nothing when `work == doc`.
@@ -741,8 +753,10 @@ func test_on_boom_out_of_reach_is_empty() -> void:
 	# A target 3 m from the foot: {}.
 
 func test_on_rim_aims_at_the_head_centre() -> void:
-	# The Rock snare, "hoop", along 0.5, instrument_mic, aim_at = batter centre:
-	# after adding clip and mic, the mic front's dir points at the centre within 2°.
+	# The Rock snare, "hoop", along 0.5, instrument_mic, aim_at = batter centre,
+	# front_at = 0.04 above the head at 0.9 × radius on that side: after adding
+	# clip and mic, the mic's front is within 5 mm of front_at and its dir points
+	# at the centre within 2°.
 
 # tests/unit/test_kit_store.gd
 func test_try_add_on_a_base_and_commit_is_one_undo_step() -> void:
@@ -779,12 +793,14 @@ func test_try_add_on_a_base_and_commit_is_one_undo_step() -> void:
 - **Rules** (spec, What goes where), each solved with `MicAim`:
   - **kick:** a `kick_mic` on a `short_boom_mic_stand`, front 0.05 out from the front head's centre on the drum's axis, aimed at it.
   - **snare** (also `side_snare`): an `instrument_mic` on a `drum_rim_clip`, front 0.04 above the head at 0.9 × radius, aimed at the centre.
-  - **tom** (every hooped drum in Task 1's list except the snares and the hand drums): a `clip_on_drum_mic` on the hoop, front over the rim, aimed at the centre. Timbales and bongos get one mic, on the first hoop, aimed at the midpoint of their heads.
+  - **tom** (`rack_tom`, `floor_tom`, `tube_toms`, `roto_tom`, `timbales`, `cocktail_drum`, `gong_drum`): a `clip_on_drum_mic` on the hoop, aimed at the centre. Timbales get one mic, on the first hoop, aimed at the midpoint of their two heads. Tube toms get one per tube.
   - **hihat:** a `pencil_condenser` on a `boom_mic_stand`, front 0.12 above the top cymbal at 0.6 × its radius, on the half away from the drummer, aimed straight down.
   - **overhead_l/r:** a `pencil_condenser` each on an `overhead_boom_stand`, front 0.70 above the highest cymbal strike point (0.60–0.80 allowed), over the left and right halves, aimed down at the kit.
     - The two fronts' distances to the snare's batter centre differ by under 0.02.
     - The stands' feet are outside `Footprint` as it was before Mic up.
-  - **hand** (hand, world and orchestral drums, every "drums" type not covered above): an `instrument_mic` on a `short_boom_mic_stand` when the head is under 0.9 m high, else a `boom_mic_stand`, front 0.10 out along the head's normal, aimed at its centre.
+  - **hand** (hand, world and orchestral drums: every "drums" type not covered above, bongos and congas included): an `instrument_mic` on a `short_boom_mic_stand` when the head is under 0.9 m high, else a `boom_mic_stand`, aimed at the head's centre.
+    - The front is at the head's rim (1.0 × radius from its centre, on the side the stand is on) and 0.10 out along the head's normal. That keeps it out of the stick zone.
+    - A piece with two heads (bongos) gets one mic: the front 0.10 out along the normal from the midpoint between the two heads' centres, aimed at that midpoint.
   - Cymbals, gongs, chimes and the percussion category get nothing (the overheads cover them).
   - **basics** is only kick, snare, overhead_l and overhead_r, plus "di" (Task 11).
 - **Spots:**
@@ -840,7 +856,8 @@ func test_mic_up_is_quick() -> void:
 - [ ] **Step 2: Run them and see them fail.**
   - Run: `GODOT=/opt/godot/godot tools/test.sh mic_up`
   - Expected: FAIL. `MicUp` is not declared.
-- [ ] **Step 3: Implement** the rules and spots above. The mics stay unplugged in this task; Task 11 plugs them in.
+- [ ] **Step 3: Implement** the rules and spots above.
+  - Every mic spec sets `"plug": ""` in its params, so `try_add` doesn't auto-plug it (Task 5). The mics stay unplugged in this task; Task 11 plugs them in input order.
 - [ ] **Step 4: Run the tests.**
   - Run: `GODOT=/opt/godot/godot tools/test.sh mic_up`, then the whole suite.
   - Expected: ALL TESTS PASSED.
