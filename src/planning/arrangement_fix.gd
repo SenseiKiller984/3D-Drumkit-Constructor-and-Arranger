@@ -425,7 +425,8 @@ static func _learn_from(ctx: Dictionary, c: Dictionary) -> bool:
 ## none of the pieces in `through` that they weren't through already: those
 ## an earlier refused step of the same lever went through. Checking only
 ## those few is quick, and a step that fails would fail the store's check
-## as well.
+## as well. `variant` comes from a lever, which leaves every mount as it is,
+## so the kit's parents are its parents too.
 static func _clear(ctx: Dictionary, through: Dictionary, variant: Dictionary, w: Dictionary, moved: Dictionary) -> bool:
 	if through.is_empty():
 		return true
@@ -433,7 +434,7 @@ static func _clear(ctx: Dictionary, through: Dictionary, variant: Dictionary, w:
 	for it in variant["items"]:
 		if moved.has(it["id"]) or through.has(it["id"]):
 			items.append(it)
-	for pair in Overlap.pairs({"items": items}, w, moved, Overlap.parents_of(variant)):
+	for pair in Overlap.pairs({"items": items}, w, moved, ctx["parents"]):
 		if not _overlapped(ctx, pair[0]["id"], pair[1]["id"]):
 			return false
 	return true
