@@ -8,7 +8,9 @@ class_name MicUpGear
 
 const _BOX := "stage_box"
 const _DESK := "mixing_console"
-const _SIDE_OUT := 1.0  # a console's middle out from the kit's side or back
+## How far a console's middle stands out from the kit's footprint: the first
+## and, where that is through a wall, the nearer.
+const _CONSOLE_OUT: Array[float] = [1.0, 0.5]
 const _FOH_SHARE := 2.0 / 3.0  # of the way from the stage's front edge to the front wall
 const _FOH_OUT := 15.0  # from the stage's front edge, with the walls off
 const _BOX_IN := 0.4  # a stage box's middle in from the stage's side edge
@@ -32,9 +34,11 @@ static func gear_sizes(inputs: int, stage: bool) -> Dictionary:
 ## Floor placements for a new console, in the order to try them. On a stage:
 ## front of house, centred on the stage, on the audience floor and facing the
 ## stage, two-thirds of the way from the stage's front edge to the front wall
-## (15 m out with the walls off). Anywhere else: 1 m out from the side of the
-## kit's footprint, beside the throne and facing the kit, on the drummer's
-## left, then the right, then behind the kit. Sides are the drummer's.
+## (15 m out with the walls off). Anywhere else, facing the kit: 1 m out from
+## the side of the kit's footprint, beside the throne, on the drummer's left,
+## then the right, then 1 m behind the kit; the same three 0.5 m out; then in
+## front of the kit, centred on it, 1 m out and then 0.5 m out, where a
+## practice room has its open floor. Sides are the drummer's.
 static func console_spot(doc: Dictionary, world: Dictionary) -> Array[Dictionary]:
 	var env: Dictionary = doc["environment"]
 	var out: Array[Dictionary] = []
@@ -51,11 +55,15 @@ static func console_spot(doc: Dictionary, world: Dictionary) -> Array[Dictionary
 	var kit := _in_frame(Footprint.compute(doc, world), frame.affine_inverse())
 	# Beside the throne, or with none the kit's +Z edge, where the drummer is.
 	var beside := Vector2.ZERO if not body.is_empty() else Vector2(kit.get_center().x, kit.end.y)
-	var spots := [
-		[Vector2(kit.position.x - _SIDE_OUT, beside.y), Vector2.RIGHT],
-		[Vector2(kit.end.x + _SIDE_OUT, beside.y), Vector2.LEFT],
-		[Vector2(beside.x, kit.end.y + _SIDE_OUT), Vector2.UP],
-	]
+	var spots := []  # [(x, z) in the drummer's frame, the way to face]
+	for d in _CONSOLE_OUT:
+		spots.append_array([
+			[Vector2(kit.position.x - d, beside.y), Vector2.RIGHT],
+			[Vector2(kit.end.x + d, beside.y), Vector2.LEFT],
+			[Vector2(beside.x, kit.end.y + d), Vector2.UP],
+		])
+	for d in _CONSOLE_OUT:
+		spots.append([Vector2(kit.get_center().x, kit.position.y - d), Vector2.DOWN])
 	for spot in spots:
 		var at := frame * Vector3(spot[0].x, 0, spot[0].y)
 		var facing := frame.basis * Vector3(spot[1].x, 0, spot[1].y)

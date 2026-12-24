@@ -753,11 +753,34 @@ func test_console_finds_a_spot_inside_a_small_room() -> void:
 		var at: Vector3 = (world["xforms"][consoles[0]["id"]] as Transform3D).origin
 		assert_true(at.x > rect.end.x or at.z > rect.end.y, "on the right or behind: %s, the kit %s" % [at, rect])
 		assert_eq(RoomFit.warnings(after, world), [] as Array[Dictionary])
-	# A practice room too small for any spot.
-	var small := _mic_up("Rock 5-piece", MicUp.EVERY, true)
+	# A practice room too small for any spot: as wide as the default, with the
+	# front and back walls closer, so that no console fits beside, behind or
+	# in front of the kit.
+	var small := _mic_up_with("Rock 5-piece", [["environment.room.enabled", true],
+		["environment.room.length", 3.2], ["environment.room.from_back", 0.8]])
 	assert_eq(_all(small["after"], "mixing_console"), [])
 	assert_eq(small["result"]["skipped"], PackedStringArray(["Mixing console"]))
 	assert_true(small["result"]["message"].ends_with(" No clean spot for: Mixing console."), small["result"]["message"])
+
+
+## A practice room has no room beside the miked kit, but it has some nearer
+## or in front of it.
+func test_every_starter_kit_gets_a_console_in_the_default_practice_room() -> void:
+	for kit in StarterKits.names():
+		var run := _mic_up(kit, MicUp.EVERY, true)
+		var before: Dictionary = run["before"]
+		var after: Dictionary = run["after"]
+		var world := KitWorld.compute(after)
+		var consoles := _all(after, "mixing_console")
+		assert_eq(consoles.size(), 1, kit)
+		assert_false(run["result"]["skipped"].has("Mixing console"), "%s: %s" % [kit, run["result"]["message"]])
+		if consoles.size() != 1:
+			continue
+		var mics := _mic_ids(after).filter(func(id: String) -> bool: return KitDoc.find_item(before, id).is_empty())
+		assert_true(not mics.is_empty(), "%s: setup" % kit)
+		for id: String in mics:
+			assert_eq(_source_of(after, id).get("to"), consoles[0]["id"], "%s: %s plugged in" % [kit, id])
+		assert_eq(RoomFit.warnings(after, world), RoomFit.warnings(before, KitWorld.compute(before)), kit)
 
 
 func test_mirrored_mic_up_stays_clean() -> void:
