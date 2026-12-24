@@ -465,7 +465,14 @@ func test_it_keeps_the_mics_already_there() -> void:
 	assert_eq(InputList.pickup(store.doc, world, mic["id"])["label"], "Snare", "setup")
 	MicUp.run(store, world, MicUp.EVERY, false)
 	world = KitWorld.compute(store.doc)
-	assert_eq(KitDoc.find_item(store.doc, mic["id"]), mic, "kept as it was")
+	# Kept as it was, and now plugged in.
+	var kept := KitDoc.find_item(store.doc, mic["id"]).duplicate(true)
+	var plug: String = kept["params"].get("plug", "")
+	for it: Dictionary in [kept, mic]:
+		it["params"].erase("plug")
+		it["params"].erase("input")
+	assert_eq(kept, mic, "kept as it was")
+	assert_eq(KitDoc.find_item(store.doc, plug).get("type"), "mixing_console", "and now plugged in")
 	var picks := _pickups(store.doc, world)
 	var on_snare := picks.keys().filter(func(id: String) -> bool: return picks[id]["piece"] == snare["id"])
 	assert_eq(on_snare, [mic["id"]], "no second snare mic")
@@ -781,6 +788,60 @@ func test_every_starter_kit_gets_a_console_in_the_default_practice_room() -> voi
 		for id: String in mics:
 			assert_eq(_source_of(after, id).get("to"), consoles[0]["id"], "%s: %s plugged in" % [kit, id])
 		assert_eq(RoomFit.warnings(after, world), RoomFit.warnings(before, KitWorld.compute(before)), kit)
+
+
+## A vocal mic put up by hand before there was a console: [the store, its id].
+func _rock_with_a_hand_placed_vocal_mic(settings: Array) -> Array:
+	var store := KitStore.new(StarterKits.build("Rock 5-piece"))
+	for x in settings:
+		store.set_setting(x[0], x[1])
+	var ids := store.add_items([
+		{"ref": "h", "type": "round_base_mic_stand", "params": {}, "placement": KitDoc.floor_placement(2.6, -2.2)},
+		{"type": "vocal_mic", "params": {"plug": ""}, "placement": {"kind": "mount", "parent_ref": "h", "socket": "clip"}},
+	])
+	assert_eq(ids.size(), 2, "setup")
+	return [store, ids[1] if ids.size() == 2 else ""]
+
+
+func test_mic_up_plugs_in_mics_already_there() -> void:
+	var made := _rock_with_a_hand_placed_vocal_mic(_ROOMY_PRACTICE)
+	var store: KitStore = made[0]
+	var id: String = made[1]
+	var mic := KitDoc.find_item(store.doc, id).duplicate(true)
+	assert_eq(mic.get("params", {}).get("plug"), "", "setup: not plugged in")
+	MicUp.run(store, KitWorld.compute(store.doc), MicUp.EVERY, false)
+	var consoles := _all(store.doc, "mixing_console")
+	assert_eq(consoles.size(), 1)
+	var now := KitDoc.find_item(store.doc, id)
+	assert_eq(now.get("placement"), mic.get("placement"), "the same mic, where it was")
+	assert_eq(_all(store.doc, "vocal_mic").size(), 1, "no second vocal mic")
+	if consoles.size() == 1 and not now.is_empty():
+		assert_eq(now["params"]["plug"], consoles[0]["id"], "plugged into the console")
+		assert_true(int(now["params"]["input"]) >= 1, "on an input")
+	assert_eq(Patch.warnings(store.doc), [] as Array[Dictionary])
+
+
+func test_a_second_press_plugs_into_the_console_it_now_finds_room_for() -> void:
+	var store := KitStore.new(StarterKits.build("Rock 5-piece"))
+	store.set_setting("environment.room.enabled", true)
+	store.set_setting("environment.room.length", 3.2)
+	store.set_setting("environment.room.from_back", 0.8)
+	var first := MicUp.run(store, KitWorld.compute(store.doc), MicUp.EVERY, false)
+	assert_eq(first["skipped"], PackedStringArray(["Mixing console"]), "setup: too small")
+	store.set_setting("environment.room.length", 4.5)
+	store.set_setting("environment.room.from_back", 1.2)
+	assert_near(RoomGeometry.bounds(store.doc["environment"]).end.z, 1.55, 1e-4, "setup: the walls moved")
+	var again := MicUp.run(store, KitWorld.compute(store.doc), MicUp.EVERY, false)
+	assert_eq([again["placed"], again["skipped"]], [0, PackedStringArray()])
+	var consoles := _all(store.doc, "mixing_console")
+	assert_eq(consoles.size(), 1)
+	if consoles.size() != 1:
+		return
+	var mics := _mic_ids(store.doc)
+	assert_eq(mics.size(), 8)
+	for mic: String in mics:
+		assert_eq(_source_of(store.doc, mic).get("to"), consoles[0]["id"], mic)
+	assert_eq(Patch.warnings(store.doc), [] as Array[Dictionary])
 
 
 func test_mirrored_mic_up_stays_clean() -> void:

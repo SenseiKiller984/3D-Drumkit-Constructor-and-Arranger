@@ -71,19 +71,9 @@ static func targets(doc: Dictionary, world: Dictionary, choice: String, vocal :=
 		heard[picks[id]["piece"]] = true
 		heard[picks[id]["label"]] = true
 	var labels := InputList.labels(doc, world)
-	var placed := MicCables.placed_ids(doc, world)
-	var groups := {}  # group -> its pieces, in kit order
-	for key in _ORDER:
-		groups[key] = []
-	var miked := false  # a drum or cymbal for the overheads to hear
-	for it in doc["items"]:
-		if not placed.has(it["id"]):
-			continue
-		var t := PartRegistry.get_type(it["type"])
-		miked = miked or t.category == "drums" or t.category == "cymbals"
-		var group := _group_of(doc, it)
-		if group != "":
-			groups[group].append(it["id"])
+	var grouped := _grouped(doc, world)
+	var groups: Dictionary = grouped["groups"]
+	var miked: bool = grouped["miked"]
 	var out: Array[Dictionary] = []
 	for key in _ORDER:
 		if choice == BASICS and not _BASICS.has(key):
@@ -112,16 +102,13 @@ static func plan(store: KitStore, world: Dictionary, choice: String, vocal: bool
 	var ctx := _context(store, world)
 	var skipped := PackedStringArray()
 	var missed := {}  # pieces (or piece-less rules) in skipped, named once
-	var placed := []  # [rule, id] of each new mic and DI box, in input order
 	for target in targets(store.doc, world, choice, vocal):
 		var key: String = target["piece"] if target["piece"] != "" else target["rule"]
-		if _place(ctx, target):
-			placed.append([target["rule"], ctx["ids"][-1]])
-		elif not missed.has(key):
+		if not _place(ctx, target) and not missed.has(key):
 			missed[key] = true
 			skipped.append(_name_of(store.doc, target))
 	ctx["for"] = ""  # the stage box and the console pick nothing up
-	skipped.append_array(MicUpGear.fit(ctx, _to_plug(ctx, placed), func(specs: Array) -> bool: return _try(ctx, specs) == ""))
+	skipped.append_array(MicUpGear.fit(ctx, _to_plug(ctx["work"]), func(specs: Array) -> bool: return _try(ctx, specs) == ""))
 	return {"work": ctx["work"], "placed": ctx["placed"], "skipped": skipped, "ids": PackedStringArray(ctx["ids"])}
 
 
@@ -223,31 +210,62 @@ static func _in_order(doc: Dictionary, world: Dictionary, key: String, ids: Arra
 	return out
 
 
-## What Mic up plugs in, in input order: each new mic and DI box (`placed`,
-## [rule, id] in the order they went in, which is input order), and the kit's
-## sub-kicks and DI boxes that aren't plugged into anything, but for locked
-## ones. A sub-kick follows the kick mics, and the DI boxes go in kit order.
-static func _to_plug(ctx: Dictionary, placed: Array) -> Array:
-	var work: Dictionary = ctx["work"]
-	var on := MicCables.placed_ids(work, KitWorld.compute(work))
-	var index := {}
-	for i in work["items"].size():
-		index[work["items"][i]["id"]] = i
-	var keyed := []  # [rank, after the kick mics, place in the kit, id]
-	var new := {}
-	for p in placed:
-		keyed.append([_ORDER.find(p[0]), 0, index[p[1]], p[1]])
-		new[p[1]] = true
-	for src in Patch.sources(work):
-		var it := KitDoc.find_item(work, src["id"])
-		if src["to"] != "" or new.has(it["id"]) or it.get("locked", false) or not on.has(it["id"]):
+## The kit's placed pieces by input-order group: {"groups": group -> its
+## pieces, in kit order, "miked": whether there is a drum or cymbal for the
+## overheads to hear}.
+static func _grouped(doc: Dictionary, world: Dictionary) -> Dictionary:
+	var placed := MicCables.placed_ids(doc, world)
+	var groups := {}
+	for key in _ORDER:
+		groups[key] = []
+	var miked := false
+	for it in doc["items"]:
+		if not placed.has(it["id"]):
 			continue
-		if it["type"] == "sub_kick":
-			keyed.append([_ORDER.find("kick"), 1, index[it["id"]], it["id"]])
-		elif it["type"] == "di_box":
-			keyed.append([_ORDER.find("di"), 0, index[it["id"]], it["id"]])
+		var t := PartRegistry.get_type(it["type"])
+		miked = miked or t.category == "drums" or t.category == "cymbals"
+		var group := _group_of(doc, it)
+		if group != "":
+			groups[group].append(it["id"])
+	return {"groups": groups, "miked": miked}
+
+
+## What Mic up plugs in, in input order: every placed mic, DI box and
+## sub-kick in `doc` that isn't plugged into anything, old or new, but for
+## locked ones. Each goes where what it picks up comes in targets()' order;
+## a sub-kick after the kicks; one that picks up nothing with a place there
+## (the room, a cymbal), last, in kit order.
+static func _to_plug(doc: Dictionary) -> Array:
+	var world := KitWorld.compute(doc)
+	var placed := MicCables.placed_ids(doc, world)
+	var labels := InputList.labels(doc, world)
+	var groups: Dictionary = _grouped(doc, world)["groups"]
+	var place := {}  # a piece's id, or a tube's or piece-less rule's label -> [rank, place in its group]
+	for rank in _ORDER.size():
+		var key: String = _ORDER[rank]
+		if _PIECELESS.has(key):
+			place[_PIECELESS[key]["label"]] = [rank, 0]
+			continue
+		var group := _in_order(doc, world, key, groups[key])
+		for i in group.size():
+			var tube: String = group[i].get("tube", "")
+			place[group[i]["piece"] if tube == "" else labels[InputList.tube_key(group[i]["piece"], tube)]] = [rank, i]
+	var ids := []
+	for src in Patch.sources(doc):
+		var it := KitDoc.find_item(doc, src["id"])
+		if src["to"] == "" and not it.get("locked", false) and placed.has(it["id"]):
+			ids.append(it["id"])
+	var picks := InputList.pickups(doc, world, ids, placed)
+	var keyed := []  # [rank, after the kicks, place in its group, place in the kit, id]
+	for id: String in ids:
+		var heard: Dictionary = picks[id]
+		var at: Array = place.get(heard["label"], place.get(heard["piece"], [_ORDER.size(), 0]))
+		var sub_kick: bool = KitDoc.find_item(doc, id)["type"] == "sub_kick"
+		if sub_kick:
+			at = [_ORDER.find("kick"), 0]
+		keyed.append([at[0], 1 if sub_kick else 0, at[1], KitDoc.index_of(doc, id), id])
 	keyed.sort()
-	return keyed.map(func(k: Array) -> String: return k[3])
+	return keyed.map(func(k: Array) -> String: return k[4])
 
 
 static func _name_of(doc: Dictionary, target: Dictionary) -> String:
