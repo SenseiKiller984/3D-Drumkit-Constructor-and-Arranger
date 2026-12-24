@@ -20,6 +20,8 @@ static func compute(height_cm: float, seat_height_m: float) -> Dictionary:
 		# At eye height, beside and a little behind the eyes.
 		"ear_l": Vector3(-0.0435 * h, eye.y, eye.z + 0.046 * h),
 		"ear_r": Vector3(0.0435 * h, eye.y, eye.z + 0.046 * h),
+		# Below the eyes and a little in front of them: where a vocal mic aims.
+		"mouth": Vector3(0.0, seat + 0.405 * h, -0.07 * h),
 		"upper_arm": 0.186 * h,
 		"forearm": 0.146 * h,
 		"thigh": 0.245 * h,

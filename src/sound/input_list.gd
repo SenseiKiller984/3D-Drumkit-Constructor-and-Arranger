@@ -163,7 +163,7 @@ static func _scene(doc: Dictionary, world: Dictionary, placed: Dictionary = {}, 
 	var over := cymbal_top if cymbal_top > -INF else top
 	var overhead_y := INF if over == -INF else over + _OVERHEAD_RISE
 	return {"doc": doc, "world": world, "labels": _labels(doc, world, body, placed), "points": points,
-		"overhead_y": overhead_y, "frame": frame, "mouth": null if body.is_empty() else _mouth(body)}
+		"overhead_y": overhead_y, "frame": frame, "mouth": null if body.is_empty() else body["mouth"]}
 
 
 ## Where piece `t` is played, in its own space: its strike points but for the
@@ -183,14 +183,6 @@ static func _played(t: PartType, params: Dictionary, struck: Array) -> Array[Dic
 			at["radius"] = float(sp["radius"])
 		out.append(at)
 	return out
-
-
-## The drummer's mouth in the world, until BodyDims gives it.
-static func _mouth(body: Dictionary) -> Vector3:
-	var xform: Transform3D = body["xform"]
-	var h: float = body["height_cm"] / 100.0
-	var seat: float = body["seat_y"] - xform.origin.y
-	return xform * Vector3(0, seat + 0.405 * h, -0.07 * h)
 
 
 static func _pickup(scene: Dictionary, id: String) -> Dictionary:

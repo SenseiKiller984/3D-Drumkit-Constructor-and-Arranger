@@ -10,18 +10,29 @@ class_name MicUp
 ## every check a change by hand must pass: the store's overlaps, walls and
 ## mounts, then no new stick-zone, cymbal-swing or room warning. The mic must
 ## also pick up what it is for, so that pressing the button again adds none.
+##
+## After the mics come a stereo DI box for each drum module and multi-pad,
+## the drummer's vocal mic when asked for, then the stage box and console
+## (MicUpGear), and everything new is plugged in, in input order.
 
 const EVERY := "every"
 const BASICS := "basics"
 
 ## The groups Basics mics; of the snares, only the one nearest the throne.
-const _BASICS := ["kick", "snare", "overhead_l", "overhead_r"]
+## The DI boxes too, and the vocal mic when it is asked for.
+const _BASICS := ["kick", "snare", "overhead_l", "overhead_r", "di", "vocal"]
 ## Input order, by group: a group is a rule, but side snares come after the
-## snares, though they share theirs.
-const _ORDER := ["kick", "snare", "side_snare", "hihat", "tom", "overhead_l", "overhead_r", "hand"]
+## snares, though they share theirs. A sub-kick is plugged in after the kicks.
+const _ORDER := ["kick", "snare", "side_snare", "hihat", "tom", "overhead_l", "overhead_r", "hand", "di", "vocal"]
 const _SNARES := ["snare_drum", "side_snare"]
 const _TOMS := ["rack_tom", "floor_tom", "tube_toms", "roto_tom", "timbales", "cocktail_drum", "gong_drum"]
-const _OVERHEADS := {"overhead_l": "Overhead L", "overhead_r": "Overhead R"}
+## The rules with no piece of their own: "label", what their mic picks up,
+## and "name", what the message calls one with no clean spot.
+const _PIECELESS := {
+	"overhead_l": {"label": "Overhead L", "name": "Overhead L"},
+	"overhead_r": {"label": "Overhead R", "name": "Overhead R"},
+	"vocal": {"label": "Vocal", "name": "Vocal mic"},
+}
 ## A hi-hat held closed on one of these (an X-hat) is a cymbal like the rest:
 ## the overheads cover it. The hi-hat mic is for those played with a pedal.
 const _X_HAT_HOLDERS := ["closed_hihat_arm"]
@@ -39,13 +50,21 @@ const _HAND_OUT := 0.10  # along the head's normal
 const _TALL_HEAD := 0.9  # a head this high gets a full-size boom stand
 const _SAME_WAY := 0.7  # heads whose normals agree this well are miked as one
 const _OFF_MIDDLE := 0.01  # a clip-on aimed this far off its hoop's middle starts in line
+const _DI_OUT := 0.3  # a DI box's middle from what its source stands on
+const _VOCAL_OUT := 0.05  # the vocal mic's front in front of the mouth
+## A vocal stand's turns (degrees) from straight out at the drummer's side
+## toward the front. From behind the side its mic couldn't turn back to face
+## the mouth; further to the front its boom would come in over the kit.
+const _SIDE_TURNS: Array[float] = [0.0, 15.0, 30.0, 45.0]
 
 
-## The pieces to mic, in input order, as {"piece": id ("" for an overhead),
-## "rule"} and, for a tube of tube toms, "tube" (its strike point's id): pieces
-## and tubes no mic picks up yet, and each overhead the kit hasn't got.
-## `choice` is EVERY or BASICS (the kicks, the main snare and the overheads).
-static func targets(doc: Dictionary, world: Dictionary, choice: String) -> Array[Dictionary]:
+## The pieces to mic, in input order, as {"piece": id ("" for an overhead or
+## the vocal mic), "rule"} and, for a tube of tube toms, "tube" (its strike
+## point's id): pieces and tubes no mic picks up yet, drum modules and
+## multi-pads no DI box takes a line from, each overhead the kit hasn't got,
+## and with `vocal` a vocal mic if it hasn't one. `choice` is EVERY or BASICS
+## (the kicks, the main snare, the overheads and the DI boxes).
+static func targets(doc: Dictionary, world: Dictionary, choice: String, vocal := false) -> Array[Dictionary]:
 	var heard := {}
 	var picks := InputList.pickups(doc, world, _sources(doc))
 	for id in picks:
@@ -69,8 +88,9 @@ static func targets(doc: Dictionary, world: Dictionary, choice: String) -> Array
 	for key in _ORDER:
 		if choice == BASICS and not _BASICS.has(key):
 			continue
-		if _OVERHEADS.has(key):
-			if miked and not heard.has(_OVERHEADS[key]):
+		if _PIECELESS.has(key):
+			var wanted := vocal if key == "vocal" else miked
+			if wanted and not heard.has(_PIECELESS[key]["label"]):
 				out.append({"piece": "", "rule": key})
 			continue
 		var group := _in_order(doc, world, key, groups[key])
@@ -85,16 +105,23 @@ static func targets(doc: Dictionary, world: Dictionary, choice: String) -> Array
 
 ## Mics up a copy of `store`'s kit (`world` is its world) without changing the
 ## store: {"work": the copy, "placed": how many mics, "skipped": the parts
-## labels of the pieces with no clean spot, "ids": the new pieces}.
-static func plan(store: KitStore, world: Dictionary, choice: String, _vocal: bool) -> Dictionary:
+## labels of the pieces with no clean spot ("Overhead L", "Vocal mic", "Stage
+## box", "Mixing console" for those), "ids": the new pieces}. `vocal` adds a
+## vocal mic for the drummer.
+static func plan(store: KitStore, world: Dictionary, choice: String, vocal: bool) -> Dictionary:
 	var ctx := _context(store, world)
 	var skipped := PackedStringArray()
-	var missed := {}  # pieces (or overheads) in skipped, named once
-	for target in targets(store.doc, world, choice):
+	var missed := {}  # pieces (or piece-less rules) in skipped, named once
+	var placed := []  # [rule, id] of each new mic and DI box, in input order
+	for target in targets(store.doc, world, choice, vocal):
 		var key: String = target["piece"] if target["piece"] != "" else target["rule"]
-		if not _place(ctx, target) and not missed.has(key):
+		if _place(ctx, target):
+			placed.append([target["rule"], ctx["ids"][-1]])
+		elif not missed.has(key):
 			missed[key] = true
 			skipped.append(_name_of(store.doc, target))
+	ctx["for"] = ""  # the stage box and the console pick nothing up
+	skipped.append_array(MicUpGear.fit(ctx, _to_plug(ctx, placed), func(specs: Array) -> bool: return _try(ctx, specs) == ""))
 	return {"work": ctx["work"], "placed": ctx["placed"], "skipped": skipped, "ids": PackedStringArray(ctx["ids"])}
 
 
@@ -119,6 +146,21 @@ static func message(r: Dictionary) -> String:
 	return out
 
 
+## The smallest stage boxes and console that take `inputs` (MicUpGear's).
+static func gear_sizes(inputs: int, stage: bool) -> Dictionary:
+	return MicUpGear.gear_sizes(inputs, stage)
+
+
+## Where a new console may stand, in order (MicUpGear's).
+static func console_spot(doc: Dictionary, world: Dictionary) -> Array[Dictionary]:
+	return MicUpGear.console_spot(doc, world)
+
+
+## Where a new stage box may stand, in order (MicUpGear's).
+static func box_spot(doc: Dictionary, world: Dictionary) -> Array[Dictionary]:
+	return MicUpGear.box_spot(doc, world)
+
+
 # --- what to mic ---------------------------------------------------------
 
 ## The mics and DI boxes, whose pickups say what is miked already.
@@ -130,7 +172,8 @@ static func _sources(doc: Dictionary) -> Array:
 	return out
 
 
-## The input-order group of piece `it`, or "" for one with no mic of its own.
+## The input-order group of piece `it`, or "" for one with no mic or DI box
+## of its own.
 static func _group_of(doc: Dictionary, it: Dictionary) -> String:
 	var type: String = it["type"]
 	match type:
@@ -145,6 +188,8 @@ static func _group_of(doc: Dictionary, it: Dictionary) -> String:
 			return ""
 	if _TOMS.has(type):
 		return "tom"
+	if (PartRegistry.get_type("di_box").param("source").ref_types as PackedStringArray).has(type):
+		return "di"
 	var t := PartRegistry.get_type(type)
 	if t != null and t.category == "drums" and not _discs_of(t, it["params"]).is_empty():
 		return "hand"
@@ -178,9 +223,36 @@ static func _in_order(doc: Dictionary, world: Dictionary, key: String, ids: Arra
 	return out
 
 
+## What Mic up plugs in, in input order: each new mic and DI box (`placed`,
+## [rule, id] in the order they went in, which is input order), and the kit's
+## sub-kicks and DI boxes that aren't plugged into anything, but for locked
+## ones. A sub-kick follows the kick mics, and the DI boxes go in kit order.
+static func _to_plug(ctx: Dictionary, placed: Array) -> Array:
+	var work: Dictionary = ctx["work"]
+	var on := MicCables.placed_ids(work, KitWorld.compute(work))
+	var index := {}
+	for i in work["items"].size():
+		index[work["items"][i]["id"]] = i
+	var keyed := []  # [rank, after the kick mics, place in the kit, id]
+	var new := {}
+	for p in placed:
+		keyed.append([_ORDER.find(p[0]), 0, index[p[1]], p[1]])
+		new[p[1]] = true
+	for src in Patch.sources(work):
+		var it := KitDoc.find_item(work, src["id"])
+		if src["to"] != "" or new.has(it["id"]) or it.get("locked", false) or not on.has(it["id"]):
+			continue
+		if it["type"] == "sub_kick":
+			keyed.append([_ORDER.find("kick"), 1, index[it["id"]], it["id"]])
+		elif it["type"] == "di_box":
+			keyed.append([_ORDER.find("di"), 0, index[it["id"]], it["id"]])
+	keyed.sort()
+	return keyed.map(func(k: Array) -> String: return k[3])
+
+
 static func _name_of(doc: Dictionary, target: Dictionary) -> String:
 	if target["piece"] == "":
-		return _OVERHEADS[target["rule"]]
+		return _PIECELESS[target["rule"]]["name"]
 	var it := KitDoc.find_item(doc, target["piece"])
 	return PartRegistry.get_type(it["type"]).parts_label(it["params"], doc.get("units", "in"))
 
@@ -189,17 +261,18 @@ static func _name_of(doc: Dictionary, target: Dictionary) -> String:
 
 ## What every rule works from: {"store", "doc", "world" (the kit as it was),
 ## "work" (the copy so far), "warnings" (its stick, swing and room warnings),
-## "frame" (the drummer's, world), "away" (from the drummer, level),
-## "footprint" (before Mic up), "labels" (InputList's), "for" (the piece, or
-## the tube's or overhead's label, the mic being placed must pick up), "placed"
-## (mics so far), "ids" (new pieces)}.
+## "body" (BodyDims.for_kit's, empty with no throne), "frame" (the drummer's,
+## world), "away" (from the drummer, level), "footprint" (before Mic up),
+## "labels" (InputList's), "for" (the piece, or the tube's, overhead's or
+## vocal's label, the mic or DI box being placed must pick up; "" for none),
+## "placed" (mics so far), "ids" (new pieces)}.
 static func _context(store: KitStore, world: Dictionary) -> Dictionary:
 	var body := BodyDims.for_kit(store.doc, world)
 	var frame: Transform3D = Transform3D.IDENTITY if body.is_empty() else body["xform"]
 	var away := frame.basis * Vector3.FORWARD
 	away = Vector3(away.x, 0, away.z).normalized()
 	return {"store": store, "doc": store.doc, "world": world, "work": store.doc,
-		"warnings": _warnings(store.doc, world), "frame": frame, "away": away,
+		"warnings": _warnings(store.doc, world), "body": body, "frame": frame, "away": away,
 		"footprint": Footprint.compute(store.doc, world), "labels": InputList.labels(store.doc, world),
 		"for": "", "placed": 0, "ids": []}
 
@@ -207,7 +280,10 @@ static func _context(store: KitStore, world: Dictionary) -> Dictionary:
 static func _place(ctx: Dictionary, target: Dictionary) -> bool:
 	var id: String = target["piece"]
 	var tube: String = target.get("tube", "")
-	ctx["for"] = _OVERHEADS.get(target["rule"], id) if tube == "" else ctx["labels"][InputList.tube_key(id, tube)]
+	if _PIECELESS.has(target["rule"]):
+		ctx["for"] = _PIECELESS[target["rule"]]["label"]
+	else:
+		ctx["for"] = id if tube == "" else ctx["labels"][InputList.tube_key(id, tube)]
 	match target["rule"]:
 		"kick":
 			return _kick(ctx, id)
@@ -223,6 +299,10 @@ static func _place(ctx: Dictionary, target: Dictionary) -> bool:
 			return _overhead(ctx, 1.0)
 		"hand":
 			return _hand(ctx, id)
+		"di":
+			return _di(ctx, id)
+		"vocal":
+			return _vocal(ctx)
 	return false
 
 
@@ -419,6 +499,51 @@ static func _hand(ctx: Dictionary, id: String) -> bool:
 	return false
 
 
+## A stereo DI box on the floor 0.3 m from what piece `id` (a drum module or
+## multi-pad) stands on, its jacks toward it and its source set: first on the
+## side away from the drummer, then round in 15° steps both ways.
+static func _di(ctx: Dictionary, id: String) -> bool:
+	var at := _flat((ctx["world"]["xforms"][_root_of(ctx["doc"], id)] as Transform3D).origin)
+	var out: Vector2 = _flat(ctx["away"])
+	var drummer := _flat((ctx["frame"] as Transform3D).origin)
+	if not (ctx["body"] as Dictionary).is_empty() and at.distance_to(drummer) > 1e-3:
+		out = at - drummer
+	for turn in _turns():
+		var toward := out.normalized().rotated(deg_to_rad(turn))
+		var spot := at + toward * _DI_OUT
+		# Its front (+Z), where the source plugs in, faces back along `toward`.
+		var placement := KitDoc.floor_placement(spot.x, spot.y, rad_to_deg(atan2(-toward.x, -toward.y)))
+		if _try(ctx, [{"type": "di_box", "params": {"style": "stereo", "source": id, "plug": ""}, "placement": placement}]) == "":
+			return true
+	return false
+
+
+## A vocal mic on a boom stand, its front 5 cm in front of the drummer's mouth
+## and aimed back at it, the boom coming in from the drummer's left, then from
+## the right: the stand straight out at the side, then turned toward the
+## front in 15° steps, its boom at its default length, then its longest. None
+## with no throne, as there is no drummer to sing.
+static func _vocal(ctx: Dictionary) -> bool:
+	var body: Dictionary = ctx["body"]
+	if body.is_empty():
+		return false
+	var frame: Transform3D = ctx["frame"]
+	var back := (frame.basis * Vector3.BACK).normalized()
+	var front: Vector3 = body["mouth"] - back * _VOCAL_OUT
+	var clip := _flat(front - back * _front_distance("vocal_mic"))
+	var boom := PartRegistry.get_type("boom_mic_stand").param("boom_length")
+	var reaches := [Units.to_m(float(boom.default_value), "cm"), Units.to_m(boom.max_value, "cm")]
+	for side: float in [-1.0, 1.0]:
+		var out := _flat(frame.basis * Vector3(side, 0, 0)).normalized()
+		for turn in _SIDE_TURNS:
+			# Turned toward the front: the other way round on the right.
+			var toward := out.rotated(deg_to_rad(-side * turn))
+			for reach: float in reaches:
+				if _on_stand_at(ctx, "boom_mic_stand", "vocal_mic", clip + toward * reach, [front, back], Callable()):
+					return true
+	return false
+
+
 # --- spots ---------------------------------------------------------------
 
 ## Places a `mic_type` on a `stand_type`. `aim` takes the level direction (x, z)
@@ -491,10 +616,11 @@ static func _turns() -> Array[float]:
 	return out
 
 
-## "" and the new pieces kept in `ctx` when `specs` (the mic last) pass: the
-## store adds them to the copy, the copy has no stick-zone, cymbal-swing or
-## room warning it didn't have, and the mic picks up ctx's "for". Else what
-## refused them: "store", the new warning's kind, or "pickup".
+## "" and the new pieces kept in `ctx` when `specs` (the mic or DI box last)
+## pass: the store adds them to the copy, the copy has no stick-zone,
+## cymbal-swing or room warning it didn't have, and the last picks up ctx's
+## "for", if that isn't "". Else what refused them: "store", the new warning's
+## kind, or "pickup".
 static func _try(ctx: Dictionary, specs: Array) -> String:
 	var r: Dictionary = (ctx["store"] as KitStore).try_add(specs, {}, false, ctx["work"])
 	if r["reason"] != "":
@@ -504,12 +630,14 @@ static func _try(ctx: Dictionary, specs: Array) -> String:
 	for key in warnings:
 		if not ctx["warnings"].has(key):
 			return warnings[key]
-	var heard := InputList.pickup(r["work"], world, r["ids"][-1])
-	if heard["piece"] != ctx["for"] and heard["label"] != ctx["for"]:
-		return "pickup"
+	if ctx["for"] != "":
+		var heard := InputList.pickup(r["work"], world, r["ids"][-1])
+		if heard["piece"] != ctx["for"] and heard["label"] != ctx["for"]:
+			return "pickup"
 	ctx["work"] = r["work"]
 	ctx["warnings"] = warnings
-	ctx["placed"] += 1
+	if Microphone.is_mic(specs[-1]["type"]):
+		ctx["placed"] += 1
 	ctx["ids"].append_array(r["ids"])
 	return ""
 
@@ -522,7 +650,8 @@ static func _warnings(doc: Dictionary, world: Dictionary) -> Dictionary:
 	return out
 
 
-## A mic's spec, left unplugged: Task 11 plugs them in input order.
+## A mic's spec, left unplugged by the store: plan plugs the new ones in, in
+## input order, once the stage box and console are in.
 static func _mic_spec(mic_type: String, params: Dictionary, placement: Dictionary) -> Dictionary:
 	var p := params.duplicate()
 	p["plug"] = ""
@@ -536,6 +665,14 @@ static func _clip_specs(mic_type: String, r: Dictionary) -> Array:
 
 
 # --- geometry ------------------------------------------------------------
+
+## The floor piece at the bottom of what piece `id` is mounted on.
+static func _root_of(doc: Dictionary, id: String) -> String:
+	var it := KitDoc.find_item(doc, id)
+	while it["placement"]["kind"] == "mount":
+		it = KitDoc.find_item(doc, it["placement"]["parent"])
+	return it["id"]
+
 
 ## Piece `id`'s heads (its hand strike points with a radius) in the world, in
 ## order: {"pos", "normal", "radius", "point" (the strike point's id)}.

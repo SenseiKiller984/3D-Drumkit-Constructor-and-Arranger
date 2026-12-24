@@ -61,6 +61,20 @@ func test_body_dims_are_symmetric_and_face_forward() -> void:
 	assert_near(b["foot_reach"], 0.95 * 0.53 * 1.8, 1e-6)
 
 
+func test_mouth_is_below_and_in_front_of_the_eyes() -> void:
+	var b := BodyDims.compute(175, 0.56)
+	assert_vec_near(b["mouth"], Vector3(0, 0.56 + 0.405 * 1.75, -0.07 * 1.75), 1e-6)
+	assert_true(b["mouth"].y < b["eye"].y and b["mouth"].z < b["eye"].z, "below and in front of the eyes")
+	# Moved into the world with the throne, like the other points.
+	var doc := KitDoc.new_doc()
+	doc["items"].append({"id": "t", "type": "throne", "params": PartRegistry.get_type("throne").defaults(),
+		"placement": KitDoc.floor_placement(0.5, 0.2, 90.0), "locked": false})
+	var world := KitWorld.compute(doc)
+	var body := BodyDims.for_kit(doc, world)
+	var local := BodyDims.compute(175, Units.to_m(float(doc["items"][0]["params"]["seat_height"]), "cm"))
+	assert_vec_near(body["mouth"], (world["xforms"]["t"] as Transform3D) * (local["mouth"] as Vector3), 1e-6)
+
+
 # --- reach -----------------------------------------------------------------
 
 func test_ride_far_away_is_out_of_reach() -> void:

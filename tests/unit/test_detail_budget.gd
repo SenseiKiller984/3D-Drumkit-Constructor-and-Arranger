@@ -73,6 +73,30 @@ func test_high_switch_is_fast() -> void:
 	v.free()
 
 
+## The same switch with every mic, stand, the stage box, the console and the
+## cables Mic up adds on a stage in a hall.
+func test_a_miked_metal_kit_switches_fast() -> void:
+	var s := KitStore.new(StarterKits.build("Metal double-kick"))
+	s.set_setting("environment.mode", "stage")
+	s.set_setting("environment.room.enabled", true)
+	Detail.set_level("normal")
+	var r := MicUp.run(s, KitWorld.compute(s.doc), MicUp.EVERY, true)
+	assert_true(int(r["placed"]) >= 19, "setup: %s" % r["message"])
+	var v := KitView.new()
+	v.bind(s)
+	assert_true(v.cable_count() > int(r["placed"]), "setup: the mic cables and the snake are drawn")
+	var best := INF
+	for run in 3:
+		Detail.set_level("normal")
+		v.rebuild_all()
+		var t0 := Time.get_ticks_usec()
+		Detail.set_level("high")
+		v.rebuild_all()
+		best = minf(best, (Time.get_ticks_usec() - t0) / 1000.0)
+	assert_true(best <= 3000.0, "switching the miked Metal kit took %.0f ms (budget 3000)" % best)
+	v.free()
+
+
 ## The very first switch: texture maps, materials and shared parts are all
 ## made from nothing, as on a fresh launch.
 func test_first_switch_with_textures_is_fast() -> void:

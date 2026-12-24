@@ -11,16 +11,25 @@ func before_each() -> void:
 	Detail.set_level("normal")
 
 
-func _mic_up(kit_name: String, choice: String = MicUp.EVERY, walls := false) -> Dictionary:
-	var key := "%s|%s|%s" % [kit_name, choice, walls]
+func _mic_up(kit_name: String, choice: String = MicUp.EVERY, walls := false, vocal := false) -> Dictionary:
+	return _mic_up_with(kit_name, [["environment.room.enabled", true]] if walls else [], choice, vocal)
+
+
+## _mic_up() with `settings` ([path, value] for set_setting, in order) made first.
+func _mic_up_with(kit_name: String, settings: Array, choice: String = MicUp.EVERY, vocal := false) -> Dictionary:
+	var key := "%s|%s|%s|%s" % [kit_name, settings, choice, vocal]
 	if not _runs.has(key):
 		var store := KitStore.new(StarterKits.build(kit_name))
-		if walls:
-			store.set_setting("environment.room.enabled", true)
+		for s in settings:
+			store.set_setting(s[0], s[1])
 		var before := store.doc.duplicate(true)
-		var r := MicUp.run(store, KitWorld.compute(store.doc), choice, false)
+		var r := MicUp.run(store, KitWorld.compute(store.doc), choice, vocal)
 		_runs[key] = {"before": before, "after": store.doc, "result": r}
 	return _runs[key]
+
+
+func _all(doc: Dictionary, type_id: String) -> Array:
+	return doc["items"].filter(func(it: Dictionary) -> bool: return it["type"] == type_id)
 
 
 func _first(doc: Dictionary, type_id: String) -> Dictionary:
@@ -486,3 +495,291 @@ func test_mic_up_is_quick() -> void:
 	assert_true(placed[0] >= 18, "%d mics placed" % placed[0])
 	assert_eq(store.doc, before, "plan leaves the kit as it was")
 	assert_true(best < 3000.0, "%.0f ms at the reference speed (budget 3000, best of %d)" % [best, runs])
+
+
+# --- the stage box, the console, plugs, DI boxes and the vocal mic ----------
+
+## The walls on in a practice room wide enough for a console beside the kit.
+const _ROOMY_PRACTICE := [["environment.room.enabled", true], ["environment.room.width", 7.0], ["environment.room.from_left", 3.5]]
+
+
+## The drummer's frame (world to it), or the world's with no throne.
+func _to_drummer(doc: Dictionary, world: Dictionary) -> Transform3D:
+	var body := BodyDims.for_kit(doc, world)
+	return Transform3D.IDENTITY if body.is_empty() else (body["xform"] as Transform3D).affine_inverse()
+
+
+## The floor piece at the bottom of what `item` is mounted on.
+func _root_of(doc: Dictionary, item: Dictionary) -> Dictionary:
+	var it := item
+	while it["placement"]["kind"] == "mount":
+		it = KitDoc.find_item(doc, it["placement"]["parent"])
+	return it
+
+
+func _source_of(doc: Dictionary, id: String) -> Dictionary:
+	for src in Patch.sources(doc):
+		if src["id"] == id:
+			return src
+	fail("%s has no plug" % id)
+	return {}
+
+
+func test_gear_sizes() -> void:
+	assert_eq(MicUp.gear_sizes(12, true), {"boxes": [16], "console": 12})
+	assert_eq(MicUp.gear_sizes(12, false), {"boxes": [], "console": 12})
+	assert_eq(MicUp.gear_sizes(50, true), {"boxes": [48, 8], "console": 64})
+	assert_eq(MicUp.gear_sizes(70, true), {"boxes": [48, 32], "console": 64})
+	assert_eq(MicUp.gear_sizes(8, true), {"boxes": [8], "console": 8})
+	assert_eq(MicUp.gear_sizes(5, false), {"boxes": [], "console": 6})
+
+
+func test_practice_room_mics_plug_straight_into_a_console_beside_the_kit() -> void:
+	var run := _mic_up_with("Rock 5-piece", _ROOMY_PRACTICE)
+	var after: Dictionary = run["after"]
+	var world := KitWorld.compute(after)
+	assert_eq(run["result"]["skipped"], PackedStringArray())
+	assert_eq(_all(after, "stage_box"), [], "no stage box off a stage")
+	var consoles := _all(after, "mixing_console")
+	assert_eq(consoles.size(), 1)
+	if consoles.size() != 1:
+		return
+	var console: Dictionary = consoles[0]
+	var at: Transform3D = world["xforms"][console["id"]]
+	# On the drummer's left, the first spot, beside the throne.
+	var rect := Footprint.compute(after, world)
+	var out := rect.position.x - at.origin.x
+	assert_true(out >= 0.9 and out <= 1.3, "%.2f m out from the footprint's side" % out)
+	var throne: Vector3 = (BodyDims.for_kit(after, world)["xform"] as Transform3D).origin
+	assert_near(at.origin.z, throne.z, 0.05, "beside the throne")
+	# The engineer stands at its +Z edge, facing -Z: toward the kit.
+	assert_true((at.basis * Vector3.FORWARD).dot(Vector3.RIGHT) > 0.99, "facing the kit: %s" % (at.basis * Vector3.FORWARD))
+	assert_eq(MixingConsole.channels(console["params"]), 8)
+	for src in Patch.sources(after):
+		assert_eq(src["to"], console["id"], src["id"])
+	var rows := InputList.rows(after, world)
+	assert_eq(rows.map(func(row: Dictionary) -> String: return row["input"]), ["1", "2", "3", "4", "5", "6", "7", "8"])
+	assert_eq(rows.map(func(row: Dictionary) -> String: return row["picks_up"]),
+		["Kick", "Snare", "Hi-hat", "Tom 1", "Tom 2", "Floor tom", "Overhead L", "Overhead R"])
+	assert_eq(Patch.warnings(after), [] as Array[Dictionary])
+	assert_eq(InputList.summary(after), "8 of 8 console channels")
+
+
+func test_stage_has_a_box_on_the_stage_and_a_console_out_front() -> void:
+	for walls in [true, false]:
+		var run := _mic_up_with("Rock 5-piece", [["environment.mode", "stage"], ["environment.room.enabled", walls]])
+		var after: Dictionary = run["after"]
+		var world := KitWorld.compute(after)
+		var env: Dictionary = after["environment"]
+		var stage: Dictionary = env["stage"]
+		var front := -float(stage["depth"]) * 0.5
+		var label := "walls %s" % ("on" if walls else "off")
+		assert_eq(run["result"]["skipped"], PackedStringArray(), label)
+		var boxes := _all(after, "stage_box")
+		var consoles := _all(after, "mixing_console")
+		assert_eq([boxes.size(), consoles.size()], [1, 1], label)
+		if boxes.size() != 1 or consoles.size() != 1:
+			continue
+		var box: Vector3 = (world["xforms"][boxes[0]["id"]] as Transform3D).origin
+		assert_near(box.y, float(stage["height"]), 1e-4, "%s: the box on the stage top" % label)
+		assert_true(float(stage["width"]) * 0.5 - absf(box.x) <= 0.5, "%s: the box by a side edge, x %.2f" % [label, box.x])
+		assert_true(box.z >= float(stage["depth"]) / 6.0 and box.z <= -front, "%s: the box in the back third, z %.2f" % [label, box.z])
+		var desk: Transform3D = world["xforms"][consoles[0]["id"]]
+		assert_near(desk.origin.y, 0.0, 1e-4, "%s: the console on the audience floor" % label)
+		assert_near(desk.origin.x, 0.0, 0.05, "%s: centred" % label)
+		var z := front - 15.0
+		if walls:
+			z = front + (RoomGeometry.bounds(env).position.z - front) * 2.0 / 3.0
+		assert_near(desk.origin.z, z, 0.3, "%s: out front" % label)
+		assert_true((desk.basis * Vector3.FORWARD).dot(Vector3.BACK) > 0.99, "%s: facing the stage" % label)
+		assert_eq(boxes[0]["params"]["console"], consoles[0]["id"], label)
+		assert_eq([StageBox.inputs(boxes[0]["params"]), MixingConsole.channels(consoles[0]["params"])], [8, 8], label)
+		for src in Patch.sources(after):
+			assert_eq(src["to"], boxes[0]["id"], "%s: %s" % [label, src["id"]])
+		var snakes := MicCables.runs(after, world).filter(func(r: Dictionary) -> bool: return r["kind"] == "snake")
+		assert_eq(snakes.size(), 1, label)
+		assert_eq(Patch.warnings(after), [] as Array[Dictionary], label)
+		assert_eq(InputList.summary(after), "8 of 8 console channels · 8 of 8 stage box inputs", label)
+
+
+func test_hybrid_gets_a_stereo_di_for_the_module() -> void:
+	var run := _mic_up("Hybrid")
+	var after: Dictionary = run["after"]
+	var world := KitWorld.compute(after)
+	var rows := {}
+	for row in InputList.rows(after, world):
+		rows[row["id"]] = row
+	var mics := 0
+	for src in Patch.sources(after):
+		if Microphone.is_mic(KitDoc.find_item(after, src["id"])["type"]):
+			mics = maxi(mics, int(src["input"]))
+	# The drum module's, and the multi-pad's, after the mics.
+	var first := mics + 1
+	for type in ["drum_module", "multi_pad"]:
+		var source := _first(after, type)
+		var dis: Array = _all(after, "di_box").filter(func(it: Dictionary) -> bool: return it["params"]["source"] == source["id"])
+		assert_eq(dis.size(), 1, type)
+		if dis.size() != 1:
+			continue
+		var di: Dictionary = dis[0]
+		assert_eq([di["params"]["style"], di["placement"]["kind"]], ["stereo", "floor"], type)
+		var root: Vector3 = (world["xforms"][_root_of(after, source)["id"]] as Transform3D).origin
+		var off := Vector2(float(di["placement"]["x"]) - root.x, float(di["placement"]["z"]) - root.z).length()
+		assert_near(off, 0.3, 0.005, "%s: 0.3 m from what it stands on" % type)
+		var src := _source_of(after, di["id"])
+		assert_eq([src.get("width"), src.get("input")], [2, first], type)
+		assert_true(src.get("to", "") != "", "%s: plugged in" % type)
+		assert_eq(rows[di["id"]]["input"], "%d–%d" % [first, first + 1], type)
+		assert_eq(rows[di["id"]]["picks_up"], InputList.labels(after, world)[source["id"]], type)
+		first += 2
+	assert_eq(Patch.warnings(after), [] as Array[Dictionary])
+	# Basics gets them too.
+	var basics: Dictionary = _mic_up("Hybrid", MicUp.BASICS)["after"]
+	assert_eq(_all(basics, "di_box").size(), 2, "Basics")
+
+
+func test_a_sub_kick_is_plugged_in() -> void:
+	var store := KitStore.new(StarterKits.build("Rock 5-piece"))
+	var sub := store.add_item("sub_kick", KitDoc.floor_placement(-0.45, -1.15, 20.0))
+	assert_true(sub != "", "setup: %s" % store.blocked_by)
+	if sub == "":
+		return
+	assert_eq(KitDoc.find_item(store.doc, sub)["params"]["plug"], "", "setup: nothing to plug into yet")
+	var r := MicUp.run(store, KitWorld.compute(store.doc), MicUp.EVERY, false)
+	assert_eq(r["skipped"], PackedStringArray())
+	var world := KitWorld.compute(store.doc)
+	var rows := InputList.rows(store.doc, world)
+	assert_eq(rows.slice(0, 3).map(func(row: Dictionary) -> Array: return [row["input"], row["picks_up"]]),
+		[["1", "Kick"], ["2", "Sub-kick"], ["3", "Snare"]])
+	assert_eq(rows.size(), 9, "and the rest")
+	assert_eq(Patch.warnings(store.doc), [] as Array[Dictionary])
+
+
+func test_vocal_mic_is_5_cm_from_the_mouth() -> void:
+	var run := _mic_up("Rock 5-piece", MicUp.EVERY, false, true)
+	var after: Dictionary = run["after"]
+	var world := KitWorld.compute(after)
+	assert_eq(run["result"]["skipped"], PackedStringArray())
+	var vocals := _all(after, "vocal_mic")
+	assert_eq(vocals.size(), 1)
+	if vocals.size() != 1:
+		return
+	var vocal: Dictionary = vocals[0]
+	assert_eq(_holder(after, vocal), "boom_mic_stand")
+	var mouth: Vector3 = BodyDims.for_kit(after, world)["mouth"]
+	var front := _front(after, world, vocal["id"])
+	var d: float = (front["pos"] as Vector3).distance_to(mouth)
+	assert_true(d >= 0.04 and d <= 0.06, "%.3f m from the mouth" % d)
+	assert_true(_degrees_between(front["dir"], mouth - front["pos"]) < 10.0, "aimed at the mouth: %s" % front["dir"])
+	assert_eq(InputList.pickup(after, world, vocal["id"])["label"], "Vocal")
+	assert_eq(MicChecks.check(after, world), [] as Array[Dictionary])
+	# The boom comes in from the drummer's left.
+	var stand := KitDoc.find_item(after, vocal["placement"]["parent"])
+	var foot := _to_drummer(after, world) * Vector3(stand["placement"]["x"], 0, stand["placement"]["z"])
+	assert_true(foot.x < 0.0, "the stand on the drummer's left: %s" % foot)
+	# Last in.
+	var rows := InputList.rows(after, world)
+	assert_eq([rows[-1]["picks_up"], rows[-1]["input"]], ["Vocal", str(rows.size())])
+	# With no throne there is no mouth to aim at.
+	var b := KitBuilder.new()
+	var stand_id := b.on_floor("snare_stand", 0, 0)
+	b.on(stand_id, "basket", "snare_drum")
+	var store := KitStore.new(b.doc("no throne"))
+	var r := MicUp.run(store, KitWorld.compute(store.doc), MicUp.EVERY, true)
+	assert_eq(r["skipped"], PackedStringArray(["Vocal mic"]))
+	assert_true(r["message"].ends_with(" No clean spot for: Vocal mic."), r["message"])
+
+
+## A console beside Rock, 6 channels, out of the way: [the store, its id].
+func _rock_with_a_small_console() -> Array:
+	var store := KitStore.new(StarterKits.build("Rock 5-piece"))
+	var desk := store.add_item("mixing_console", KitDoc.floor_placement(-2.5, 0.35, -90.0), {"channels": "6"})
+	assert_true(desk != "", "setup")
+	return [store, desk]
+
+
+func test_mic_up_is_one_undo_step() -> void:
+	var made := _rock_with_a_small_console()
+	var store: KitStore = made[0]
+	var desk: String = made[1]
+	var before := store.doc.duplicate(true)
+	MicUp.run(store, KitWorld.compute(store.doc), MicUp.EVERY, true)
+	assert_eq(_all(store.doc, "mixing_console").size(), 1, "the console is reused")
+	var console := KitDoc.find_item(store.doc, desk)
+	assert_eq(MixingConsole.channels(console["params"]), 12, "grown to take the 9 inputs")
+	assert_eq(console["placement"], KitDoc.find_item(before, desk)["placement"], "where it was")
+	for src in Patch.sources(store.doc):
+		assert_eq(src["to"], desk, src["id"])
+	assert_true(store.undo())
+	assert_eq(store.doc, before, "one undo gives back the kit before")
+	assert_eq(MixingConsole.channels(KitDoc.find_item(store.doc, desk)["params"]), 6)
+
+
+func test_mic_up_leaves_locked_pieces_as_they_are() -> void:
+	var made := _rock_with_a_small_console()
+	var store: KitStore = made[0]
+	var desk: String = made[1]
+	var sub := store.add_item("sub_kick", KitDoc.floor_placement(-0.45, -1.15, 20.0), {"plug": ""})
+	assert_true(sub != "", "setup")
+	var snare := _first(store.doc, "snare_drum")
+	store.set_locked(PackedStringArray([desk, snare["id"], sub]), true)
+	var locked := {}
+	for id in [desk, snare["id"], sub]:
+		locked[id] = KitDoc.find_item(store.doc, id).duplicate(true)
+	MicUp.run(store, KitWorld.compute(store.doc), MicUp.EVERY, false)
+	var after := store.doc
+	var world := KitWorld.compute(after)
+	for id in locked:
+		assert_eq(KitDoc.find_item(after, id), locked[id], "%s left as it was" % locked[id]["type"])
+	var channels: Array = Patch.warnings(after).filter(func(w: Dictionary) -> bool: return w["kind"] == "channels")
+	assert_eq(channels.size(), 1)
+	if channels.size() == 1:
+		assert_eq(channels[0]["message"], "8 inputs, but the console has 6 channels.")
+	# Clipping a mic to the locked snare doesn't move it.
+	var mic := _mic_for(after, world, snare["id"])
+	assert_eq([mic.get("type"), _holder(after, mic)], ["instrument_mic", "drum_rim_clip"])
+
+
+func test_console_finds_a_spot_inside_a_small_room() -> void:
+	# The left wall where a practice room's is, the room wider to the right.
+	var run := _mic_up_with("Rock 5-piece", [["environment.room.enabled", true], ["environment.room.width", 6.0]])
+	var after: Dictionary = run["after"]
+	var world := KitWorld.compute(after)
+	assert_eq(run["result"]["skipped"], PackedStringArray())
+	var consoles := _all(after, "mixing_console")
+	assert_eq(consoles.size(), 1)
+	if consoles.size() == 1:
+		var rect := Footprint.compute(after, world)
+		var at: Vector3 = (world["xforms"][consoles[0]["id"]] as Transform3D).origin
+		assert_true(at.x > rect.end.x or at.z > rect.end.y, "on the right or behind: %s, the kit %s" % [at, rect])
+		assert_eq(RoomFit.warnings(after, world), [] as Array[Dictionary])
+	# A practice room too small for any spot.
+	var small := _mic_up("Rock 5-piece", MicUp.EVERY, true)
+	assert_eq(_all(small["after"], "mixing_console"), [])
+	assert_eq(small["result"]["skipped"], PackedStringArray(["Mixing console"]))
+	assert_true(small["result"]["message"].ends_with(" No clean spot for: Mixing console."), small["result"]["message"])
+
+
+func test_mirrored_mic_up_stays_clean() -> void:
+	var store := KitStore.new(_mic_up("Rock 5-piece", MicUp.EVERY, false, true)["after"])
+	var world := KitWorld.compute(store.doc)
+	var labels := {}
+	var picks := _pickups(store.doc, world)
+	for id in picks:
+		labels[id] = picks[id]["label"]
+	store.mirror_kit()
+	world = KitWorld.compute(store.doc)
+	assert_eq(MicChecks.check(store.doc, world), [] as Array[Dictionary])
+	var swapped := {"Overhead L": "Overhead R", "Overhead R": "Overhead L"}
+	var now := _pickups(store.doc, world)
+	for id in labels:
+		assert_eq(now[id]["label"], swapped.get(labels[id], labels[id]), labels[id])
+
+
+func test_acoustics_ignore_sound_pieces() -> void:
+	var run := _mic_up_with("Rock 5-piece", _ROOMY_PRACTICE, MicUp.EVERY, true)
+	assert_eq(_all(run["after"], "mixing_console").size(), 1, "setup: a console in the room")
+	var before := RoomAnalysis.compute(run["before"], KitWorld.compute(run["before"]))
+	var after := RoomAnalysis.compute(run["after"], KitWorld.compute(run["after"]))
+	for key in ["verdict", "levels", "spots"]:
+		assert_eq(after[key], before[key], key)
