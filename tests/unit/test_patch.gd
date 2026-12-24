@@ -126,6 +126,77 @@ func test_a_full_box_is_passed_over() -> void:
 	assert_eq(_plug(s, next), [far, 1])
 
 
+func test_a_full_stage_box_falls_back_to_the_console() -> void:
+	var s := _store()
+	var box := _floor(s, "stage_box", 2.0, 0.0, {"inputs": "8"})
+	for i in 7:
+		_floor(s, "di_box", -1.0 - 0.3 * i, 1.0, {"plug": box, "input": i + 1})
+	_floor(s, "mixing_console", -4.0, -2.0)
+	var near := _floor(s, "mixing_console", 0.0, -2.0, {"channels": "6"})
+	var stereo := _floor(s, "di_box", 0.0, 0.0, {"style": "stereo"})
+	assert_eq(_plug(s, stereo), [near, 1], "one input left is not room for a stereo pair")
+	var mono := _floor(s, "di_box", 0.5, 0.0)
+	assert_eq(_plug(s, mono), [box, 8])
+	var next := _floor(s, "di_box", 1.0, 0.0)
+	assert_eq(_plug(s, next), [near, 3])
+
+
+func _new_of_type(s: KitStore, type: String, known: Array) -> String:
+	for it in s.doc["items"]:
+		if it["type"] == type and not known.has(it["id"]):
+			return it["id"]
+	return ""
+
+
+func test_a_duplicated_mic_takes_the_next_free_input() -> void:
+	var s := _store()
+	var box := _floor(s, "stage_box", 3.0, 0.0)
+	_floor(s, "di_box", -1.0, 0.0)
+	_floor(s, "di_box", -1.5, 0.0)
+	var mic := _mic(s, 0.0, 0.0)
+	assert_eq(_plug(s, mic), [box, 3])
+	assert_eq(s.duplicate_items(PackedStringArray([mic])).size(), 1)
+	var copy := _new_of_type(s, "instrument_mic", [mic])
+	assert_true(copy != "", "a copy of the mic")
+	if copy != "":
+		assert_eq(_plug(s, copy), [box, 4])
+	assert_eq(_plug(s, mic), [box, 3])
+	assert_eq(Patch.warnings(s.doc), [] as Array[Dictionary])
+
+
+func test_copies_made_together_take_successive_inputs_of_their_own_width() -> void:
+	var s := _store()
+	var desk := _floor(s, "mixing_console", 0.0, 3.0, {"channels": "8"})
+	var stereo := _floor(s, "di_box", 0.0, 0.0, {"style": "stereo"})
+	var mono := _floor(s, "di_box", -1.5, 0.0)
+	var copies := s.duplicate_items(PackedStringArray([stereo, mono]))
+	assert_eq(copies.size(), 2)
+	if copies.size() == 2:
+		assert_eq(_plug(s, copies[0]), [desk, 4])
+		assert_eq(_plug(s, copies[1]), [desk, 6])
+	assert_eq(_messages(s), [])
+
+
+func test_a_copy_with_no_free_input_is_unplugged() -> void:
+	var s := _store()
+	var box := _floor(s, "stage_box", 3.0, 0.0, {"inputs": "8"})
+	_floor(s, "mixing_console", 0.0, 3.0)  # a copy keeps its target, it does not move on
+	var ids: Array = []
+	for i in 7:
+		ids.append(_floor(s, "di_box", -1.0 - 0.3 * i, 1.5))
+	var stereo_in := _floor(s, "di_box", 1.0, 0.0, {"plug": "", "style": "stereo"})
+	s.update_params(stereo_in, {"plug": box, "input": 7})
+	var copies := s.duplicate_items(PackedStringArray([ids[0]]))
+	assert_eq(copies.size(), 1)
+	if copies.size() == 1:
+		assert_eq(_plug(s, copies[0])[0], "")
+	var loose := _floor(s, "di_box", 0.0, -1.5, {"plug": ""})
+	var loose_copies := s.duplicate_items(PackedStringArray([loose]))
+	assert_eq(loose_copies.size(), 1)
+	if loose_copies.size() == 1:
+		assert_eq(_plug(s, loose_copies[0])[0], "", "an unplugged piece's copy stays unplugged")
+
+
 func test_free_input_needs_room_for_the_whole_width() -> void:
 	var s := _store()
 	var box := _floor(s, "stage_box", 2.0, 0.0, {"inputs": "8"})
@@ -224,7 +295,7 @@ func test_target_labels() -> void:
 	var box2 := _floor(s, "stage_box", -3.0, 0.0)
 	var desk2 := _floor(s, "mixing_console", 0.0, -3.0)
 	assert_eq([Patch.target_label(s.doc, box), Patch.target_label(s.doc, box2)], ["Stage box 1", "Stage box 2"])
-	assert_eq([Patch.target_label(s.doc, desk), Patch.target_label(s.doc, desk2)], ["Console", "Console 2"])
+	assert_eq([Patch.target_label(s.doc, desk), Patch.target_label(s.doc, desk2)], ["Console 1", "Console 2"])
 
 
 func test_kit_warnings_include_the_patch_ones() -> void:

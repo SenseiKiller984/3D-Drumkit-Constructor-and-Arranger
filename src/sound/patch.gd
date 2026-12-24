@@ -65,38 +65,51 @@ static func free_input(doc: Dictionary, target_id: String, width: int = 1) -> in
 
 
 ## The plug settings for new piece `id`: the free input of the nearest stage
-## box that has one, or with no stage box in the kit, of the nearest console;
-## {"plug": ""} when there is nowhere to plug in.
+## box that has one, else of the nearest console that has one; {"plug": ""}
+## when there is nowhere to plug in.
 static func auto_plug(doc: Dictionary, world: Dictionary, id: String) -> Dictionary:
 	var width := _width(KitDoc.find_item(doc, id))
-	var has_box: bool = doc["items"].any(func(it: Dictionary) -> bool: return it["type"] == _BOX)
-	var kind := _BOX if has_box else _DESK
 	var from := _point(doc, world, id)
-	var best := {"plug": ""}
-	var best_d := INF
-	for it in doc["items"]:
-		if it["type"] != kind:
-			continue
-		var d := from.distance_squared_to(_point(doc, world, it["id"]))
-		if d >= best_d:
-			continue
-		var n := free_input(doc, it["id"], width)
-		if n > 0:
-			best = {"plug": it["id"], "input": n}
-			best_d = d
-	return best
+	for kind in [_BOX, _DESK]:
+		var best := {}
+		var best_d := INF
+		for it in doc["items"]:
+			if it["type"] != kind:
+				continue
+			var d := from.distance_squared_to(_point(doc, world, it["id"]))
+			if d >= best_d:
+				continue
+			var n := free_input(doc, it["id"], width)
+			if n > 0:
+				best = {"plug": it["id"], "input": n}
+				best_d = d
+		if not best.is_empty():
+			return best
+	return {"plug": ""}
 
 
-## "Stage box", "Stage box 2", "Console"...: a stage box is numbered in kit
-## order when there is more than one, a console from the second on.
+## Moves a copied piece, `item` in `doc` still holding its original's plug
+## settings, to the first free input of the same target, or unplugs it when
+## that has none. An unplugged one stays unplugged.
+static func replug_copy(doc: Dictionary, item: Dictionary) -> void:
+	var p: Dictionary = item["params"]
+	if not p.has("plug") or p["plug"] == "":
+		return
+	var n := free_input(doc, p["plug"], _width(item))
+	if n > 0:
+		p["input"] = float(n)
+	else:
+		p["plug"] = ""
+
+
+## "Stage box", "Console"..., numbered in kit order ("Console 2") when there is
+## more than one of its kind.
 static func target_label(doc: Dictionary, id: String) -> String:
 	var type: String = KitDoc.find_item(doc, id).get("type", "")
 	var same: Array = doc["items"].filter(func(it: Dictionary) -> bool: return it["type"] == type).map(
 		func(it: Dictionary) -> String: return it["id"])
-	var n := same.find(id) + 1
-	if type == _DESK:
-		return "Console" if n == 1 else "Console %d" % n
-	return "Stage box" if same.size() == 1 else "Stage box %d" % n
+	var name := "Console" if type == _DESK else "Stage box"
+	return name if same.size() == 1 else "%s %d" % [name, same.find(id) + 1]
 
 
 ## Consoles with more inputs than channels, inputs with two cables in them and

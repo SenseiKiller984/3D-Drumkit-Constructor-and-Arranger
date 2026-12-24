@@ -502,6 +502,9 @@ func duplicate_items(ids: PackedStringArray) -> PackedStringArray:
 			work["items"] = work["items"].filter(func(it: Dictionary) -> bool: return not copied.has(it["id"]))
 			notice.emit("There is no room for a copy of the %s." % _type_name(root_item["type"]).to_lower())
 			continue
+		# One at a time, so each copy sees the inputs taken by those before it.
+		for old in subtree:
+			Patch.replug_copy(work, KitDoc.find_item(work, map[old]))
 		new_roots.append(map[root])
 	if new_roots.is_empty():
 		return new_roots
