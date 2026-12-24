@@ -168,6 +168,7 @@ func try_add(specs: Array, updates: Dictionary = {}, find_room: bool = false) ->
 		merged.merge(updates[uid], true)
 		work["items"][idx]["params"] = ParamDef.sanitize(ut.params, merged, work["free_mode"])
 	var refs := {}
+	var unplugged: Array[String] = []  # new pieces to plug in
 	for spec in specs:
 		var t := PartRegistry.get_type(spec["type"])
 		if t == null:
@@ -194,6 +195,8 @@ func try_add(specs: Array, updates: Dictionary = {}, find_room: bool = false) ->
 		if placement["kind"] == "surface":
 			RoomRules.keep_panel_inside(work["environment"], item)
 		work["items"].append(item)
+		if item["params"].has("plug") and not spec.get("params", {}).has("plug"):
+			unplugged.append(id)
 		refs[spec.get("ref", id)] = id
 		ids.append(id)
 	RoomRules.sync_trap_heights(work)
@@ -210,6 +213,11 @@ func try_add(specs: Array, updates: Dictionary = {}, find_room: bool = false) ->
 				if _find_room(work, id, moved, check):
 					reason = ""
 				break
+	# Last, so every input the batch names is taken and every piece is placed.
+	if reason == "" and not unplugged.is_empty():
+		var world := KitWorld.compute(work)
+		for id in unplugged:
+			work["items"][KitDoc.index_of(work, id)]["params"].merge(Patch.auto_plug(work, world, id), true)
 	return {"work": work, "ids": ids, "reason": reason}
 
 

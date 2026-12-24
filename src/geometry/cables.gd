@@ -12,8 +12,8 @@ static func required_length(a: Vector3, b: Vector3) -> float:
 	return a.distance_to(b) * 1.15 + 0.2
 
 
-## Every cable in a kit: one per `ref` parameter that names an existing piece,
-## when both pieces have a cable anchor and are placed. Each entry has
+## Every part cable in a kit: one per `ref` parameter that names an existing
+## piece (not the sound plugs, Patch.PLUG_KEYS), when both pieces have a cable anchor and are placed. Each entry has
 ## `from` and `to` (item ids, `from` holds the ref), `a` and `b` (world
 ## anchors), `required` (metres), `length` (a `cable_length` parameter on
 ## either piece, or `required`) and `owner` (the id holding `cable_length`, or "").
@@ -24,7 +24,7 @@ static func links(doc: Dictionary, xforms: Dictionary) -> Array[Dictionary]:
 		if t == null or not xforms.has(it["id"]):
 			continue
 		for d in t.params:
-			if d.kind != "ref":
+			if d.kind != "ref" or d.key in Patch.PLUG_KEYS:
 				continue
 			var other_id: String = str(it["params"].get(d.key, ""))
 			var other := KitDoc.find_item(doc, other_id) if other_id != "" else {}

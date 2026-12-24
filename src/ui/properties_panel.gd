@@ -214,7 +214,12 @@ func _update() -> void:
 		if f == null:
 			continue
 		if d.kind == "ref":
-			f.set_choices(_ref_choices(d))
+			var choices := _ref_choices(d)
+			f.set_choices(choices)
+			# A plug into a piece that has been removed reads as not plugged in.
+			if d.key in Patch.PLUG_KEYS and not choices.any(func(c: Array) -> bool: return c[0] == it["params"][d.key]):
+				f.set_value("")
+				continue
 		f.set_value(it["params"][d.key])
 	var p: Dictionary = it["placement"]
 	if p["kind"] == "floor":
@@ -454,11 +459,15 @@ func _choose_socket(id: String, i: int) -> void:
 
 
 func _ref_choices(d: ParamDef) -> Array:
-	var out := [["", "None"]]
+	var plug := d.key in Patch.PLUG_KEYS
+	var out := [["", "Not plugged in" if plug else "None"]]
 	for other in store.doc["items"]:
 		if d.ref_types.has(other["type"]):
 			var ot := PartRegistry.get_type(other["type"])
-			out.append([other["id"], ot.parts_label(other["params"], store.doc["units"]) if ot != null else other["id"]])
+			if plug:
+				out.append([other["id"], Patch.target_label(store.doc, other["id"])])
+			else:
+				out.append([other["id"], ot.parts_label(other["params"], store.doc["units"]) if ot != null else other["id"]])
 	return out
 
 
