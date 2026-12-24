@@ -64,14 +64,15 @@ static func curve(a: Vector3, b: Vector3, length: float, floor_y: float = 0.01) 
 	return out
 
 
-## A black cable along `points`. High detail: one smooth run, a moulded
-## 1/4" plug at each end.
-static func build(points: PackedVector3Array) -> Node3D:
+## A cable along `points`, black unless given a `material`. High detail: one
+## smooth run (`per_span` spline steps between points; 1 follows them as they
+## are), a moulded plug at each end.
+static func build(points: PackedVector3Array, radius: float = RADIUS, material: Material = null, per_span: int = 3) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Cable"
-	var mat := Materials.rubber()
+	var mat: Material = material if material != null else Materials.rubber()
 	if Detail.high() and points.size() >= 2:
-		var run := MeshKit.instance(MeshKit.tube_path(MeshKit.spline(points, 3), RADIUS, 8), mat)
+		var run := MeshKit.instance(MeshKit.tube_path(MeshKit.spline(points, per_span), radius, 8), mat)
 		run.name = "Run"
 		root.add_child(Detail.tag(run, "cable_run"))
 		var n := points.size()
@@ -79,7 +80,7 @@ static func build(points: PackedVector3Array) -> Node3D:
 		root.add_child(_plug(points[n - 1], points[n - 2] - points[n - 1]))
 		return root
 	for i in range(1, points.size()):
-		root.add_child(MeshKit.tube(points[i - 1], points[i], RADIUS, mat, 6))
+		root.add_child(MeshKit.tube(points[i - 1], points[i], radius, mat, 6))
 	return root
 
 

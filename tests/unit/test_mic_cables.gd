@@ -1,0 +1,242 @@
+extends TestCase
+## Mic cables and digital snakes: their paths, standard lengths, drawing and
+## parts list rows.
+
+
+func before_each() -> void:
+	Detail.set_level("normal")
+
+
+## A boom stand with an instrument mic at (x, z) cm, plugged into `plug`.
+func _mic(b: KitBuilder, x: float, z: float, plug: String, input: int = 1) -> String:
+	var stand := b.on_floor("boom_mic_stand", x, z)
+	return b.on(stand, "clip", "instrument_mic", {"plug": plug, "input": input})
+
+
+func _runs(doc: Dictionary) -> Array[Dictionary]:
+	return MicCables.runs(doc, KitWorld.compute(doc))
+
+
+func _anchor(doc: Dictionary, id: String) -> Vector3:
+	var it := KitDoc.find_item(doc, id)
+	return (KitWorld.compute(doc)["xforms"][id] as Transform3D) * (PartRegistry.get_type(it["type"]).cable_anchor(it["params"]) as Vector3)
+
+
+func _path_length(pts: PackedVector3Array) -> float:
+	var d := 0.0
+	for i in range(1, pts.size()):
+		d += pts[i - 1].distance_to(pts[i])
+	return d
+
+
+## Whether some point of `pts` is within a millimetre of `p`.
+func _passes(pts: PackedVector3Array, p: Vector3) -> bool:
+	for q in pts:
+		if q.distance_to(p) < 0.001:
+			return true
+	return false
+
+
+func test_standard_lengths_round_up() -> void:
+	assert_eq(MicCables.standard(4.2, "xlr", "cm"), 5.0)
+	assert_eq(MicCables.standard(31.0, "xlr", "cm"), 40.0)
+	assert_eq(MicCables.standard(4.2, "xlr", "in"), 15.0)
+	assert_eq(MicCables.standard(16.0, "snake", "cm"), 30.0)
+	assert_eq(MicCables.standard(101.0, "snake", "in"), 350.0)
+
+
+func test_a_stand_mic_cable_goes_down_then_along_the_floor() -> void:
+	var b := KitBuilder.new()
+	var box := b.on_floor("stage_box", 300, 0)
+	var mic := _mic(b, 0, 0, box)
+	var doc := b.doc("t")
+	var runs := _runs(doc)
+	assert_eq(runs.size(), 1)
+	if runs.size() != 1:
+		return
+	var run := runs[0]
+	assert_eq([run["kind"], run["from"], run["to"], run["unit"]], ["xlr", mic, box, "ft"])
+	var pts: PackedVector3Array = run["points"]
+	assert_vec_near(pts[0], _anchor(doc, mic))
+	assert_vec_near(pts[pts.size() - 1], _anchor(doc, box))
+	var floor_at := -1
+	for i in pts.size():
+		if absf(pts[i].y - 0.01) < 1e-5:
+			floor_at = i
+			break
+		if i > 0:
+			assert_true(pts[i].y <= pts[i - 1].y + 1e-5, "goes down, point %d" % i)
+	assert_true(floor_at > 0, "reaches the floor")
+	for i in range(floor_at, pts.size() - 1):
+		assert_near(pts[i].y, 0.01, 1e-5, "along the floor")
+	assert_near(run["length"], _path_length(pts) * 1.10 + 0.3, 1e-4)
+	assert_eq(run["standard"], MicCables.standard(run["length"], "xlr", "in"))
+
+
+func test_a_rim_clip_cable_never_rises_above_the_mic() -> void:
+	var doc := StarterKits.build("Rock 5-piece")
+	var tom: Dictionary = doc["items"].filter(func(it: Dictionary) -> bool: return it["type"] == "rack_tom")[0]
+	var hoop := ""
+	for s in PartRegistry.get_type("rack_tom").sockets(tom["params"]):
+		if s.kind == Socket.HOOP:
+			hoop = s.id
+			break
+	var b := KitBuilder.new()
+	var box := b.on_floor("stage_box", 200, 0)
+	var clip := b.on(tom["id"], hoop, "drum_rim_clip")
+	var mic := b.on(clip, "clip", "instrument_mic", {"plug": box, "input": 1})
+	doc["items"].append_array(b.doc("t")["items"])
+	var runs := _runs(doc)
+	assert_eq(runs.size(), 1)
+	if runs.size() != 1:
+		return
+	var pts: PackedVector3Array = runs[0]["points"]
+	assert_vec_near(pts[0], _anchor(doc, mic))
+	for p in pts:
+		assert_true(p.y <= pts[0].y + 1e-5, "at or below the mic: %s" % p)
+	var world := KitWorld.compute(doc)
+	assert_true(_passes(pts, KitWorld.socket_world(doc, world, tom["id"], hoop, 0.5).origin), "by the clip's clamp")
+
+
+func test_the_floor_leg_steps_at_a_riser_edge() -> void:
+	var b := KitBuilder.new()
+	var box := b.on_floor("stage_box", 300, 0)
+	_mic(b, 0, 0, box)
+	var doc := b.doc("t")
+	doc["environment"]["riser"] = {"enabled": true, "width": 2.4, "depth": 2.4, "height": 0.4, "x": 0.0, "z": 0.0}
+	var runs := _runs(doc)
+	assert_eq(runs.size(), 1)
+	if runs.size() != 1:
+		return
+	var pts: PackedVector3Array = runs[0]["points"]
+	var top := -1
+	for i in pts.size() - 1:
+		if absf(pts[i].x - 1.2) < 1e-5 and absf(pts[i].y - 0.41) < 1e-5:
+			top = i
+	assert_true(top >= 0, "a point on the riser's edge")
+	if top >= 0:
+		assert_vec_near(pts[top + 1], Vector3(1.2, 0.01, pts[top].z))
+
+
+func test_a_snake_on_a_stage_crosses_the_stage_front() -> void:
+	var b := KitBuilder.new()
+	var desk := b.on_floor("mixing_console", 100, -1100)
+	var box := b.on_floor("stage_box", 250, 0, 0, {"console": desk})
+	var doc := b.doc("t")
+	doc["environment"]["mode"] = "stage"
+	var runs := _runs(doc)
+	assert_eq(runs.size(), 1)
+	if runs.size() != 1:
+		return
+	assert_eq([runs[0]["kind"], runs[0]["from"], runs[0]["to"]], ["snake", box, desk])
+	var pts: PackedVector3Array = runs[0]["points"]
+	assert_vec_near(pts[0], _anchor(doc, box))
+	assert_vec_near(pts[pts.size() - 1], _anchor(doc, desk))
+	var edge := -1
+	for i in pts.size() - 1:
+		if absf(pts[i].z + 3.0) < 1e-5 and absf(pts[i].y - 0.61) < 1e-5:
+			edge = i
+	assert_true(edge >= 0, "a point on the stage's front edge")
+	if edge >= 0:
+		assert_vec_near(pts[edge], Vector3(1.0, 0.61, -3.0))
+		assert_vec_near(pts[edge + 1], Vector3(1.0, 0.01, -3.0))
+	for p in pts:
+		if p.z < -3.001 and p.distance_to(_anchor(doc, desk)) > 0.001:
+			assert_near(p.y, 0.01, 1e-5, "on the audience floor")
+
+
+func test_orphan_mics_are_skipped() -> void:
+	# Review Focus 2.
+	var b := KitBuilder.new()
+	var box := b.on_floor("stage_box", 300, 0)
+	var snare_stand := b.on_floor("snare_stand", 0, 0)
+	var snare := b.on(snare_stand, "basket", "snare_drum")
+	var gone := b.on_floor("floor_tom", 100, 0)
+	var clip := b.on(gone, "hoop_1", "drum_rim_clip")
+	b.on(clip, "clip", "instrument_mic", {"plug": box, "input": 1})
+	_mic(b, -100, 0, snare, 2)
+	var unknown := _mic(b, -200, 0, box, 3)
+	var doc := b.doc("t")
+	doc["items"] = doc["items"].filter(func(it: Dictionary) -> bool: return it["id"] != gone)
+	KitDoc.find_item(doc, unknown)["type"] = "no_such_mic"
+	assert_eq(_runs(doc), [] as Array[Dictionary])
+	assert_false(PartsList.rows(doc).any(func(r: Dictionary) -> bool: return r["label"].contains("cable")))
+
+
+func _cable_kit() -> Dictionary:
+	var b := KitBuilder.new()
+	var desk := b.on_floor("mixing_console", 2150, 0)
+	var box := b.on_floor("stage_box", 150, 0, 0, {"console": desk})
+	for i in 3:
+		_mic(b, 0, -50 + 50 * i, box, i + 1)
+	return b.doc("t")
+
+
+func _cable_rows(doc: Dictionary) -> Array:
+	return PartsList.rows(doc).filter(func(r: Dictionary) -> bool: return r["label"].contains("cable") or r["label"].contains("snake"))
+
+
+func test_parts_list_counts_cables_by_length() -> void:
+	var doc := _cable_kit()
+	doc["units"] = "cm"
+	assert_eq(_cable_rows(doc), [
+		{"category": "Sound", "label": "XLR mic cable, 5 m", "qty": 3},
+		{"category": "Sound", "label": "Digital snake (Cat5 / fibre reel), 30 m", "qty": 1},
+	])
+	doc["units"] = "in"
+	assert_eq(_cable_rows(doc), [
+		{"category": "Sound", "label": "XLR mic cable, 15 ft", "qty": 3},
+		{"category": "Sound", "label": "Digital snake (Cat5 / fibre reel), 100 ft", "qty": 1},
+	])
+
+
+func test_cable_rows_stay_in_the_sound_group() -> void:
+	var doc := _cable_kit()
+	var b := KitBuilder.new()
+	b.on_floor("throne", 0, 100)
+	doc["items"].append_array(b.doc("t")["items"])
+	var cats := PartsList.rows(doc).map(func(r: Dictionary) -> String: return r["category"])
+	var seen: Array = []
+	for c in cats:
+		if seen.is_empty() or seen.back() != c:
+			assert_false(seen.has(c), "one group per category: %s" % [cats])
+			seen.append(c)
+
+
+func test_a_di_box_source_counts_an_instrument_cable() -> void:
+	var b := KitBuilder.new()
+	var module := b.on_floor("drum_module", -100, 0)
+	b.on_floor("di_box", 0, 0, 0, {"source": module})
+	var doc := b.doc("t")
+	doc["units"] = "cm"
+	assert_eq(_cable_rows(doc), [{"category": "Sound", "label": "Instrument cable, 3 m", "qty": 1}])
+
+
+func test_mic_cables_are_drawn() -> void:
+	var b := KitBuilder.new()
+	var box := b.on_floor("stage_box", 300, 0)
+	_mic(b, 0, 0, box, 1)
+	_mic(b, 0, 100, box, 2)
+	var s := KitStore.new(b.doc("t"))
+	var v := KitView.new()
+	v.bind(s)
+	var cables := v.get_node("Cables").get_children()
+	assert_eq(cables.filter(func(c: Node) -> bool: return c.has_meta("mic_cable")).size(), 2)
+	assert_eq(v.cable_count(), 2)
+	s.remove(PackedStringArray([box]))
+	assert_eq(v.cable_count(), 0, "nothing to plug into: no cable")
+	v.free()
+
+
+func test_high_detail_cables_have_a_connector_at_each_end() -> void:
+	Detail.set_level("high")
+	var runs := _runs(_cable_kit())
+	assert_eq(runs.size(), 4)
+	for run in runs:
+		var node := MicCables.build(run)
+		assert_eq(Detail.count(node, "cable_plug"), 2, run["kind"])
+		assert_eq(Detail.count(node, "cable_run"), 1, run["kind"])
+		var box := MeshKit.aabb_of(node)
+		assert_true(box.position.y > -0.001, "rounded corners stay above the floor")
+		node.free()
+	Detail.set_level("normal")

@@ -1,0 +1,214 @@
+class_name MicCables
+## The mic cables and digital snakes: where each one runs, the standard length
+## to buy for it and how it is drawn. A run goes from its source down whatever
+## holds it to the floor, along the floor and up to the input. A snake on a
+## stage leaves it by the front edge for the console on the audience floor.
+
+const XLR_M: Array[float] = [1.0, 3.0, 5.0, 10.0, 15.0, 20.0, 30.0]
+const XLR_FT: Array[float] = [3.0, 10.0, 15.0, 25.0, 50.0, 75.0, 100.0]
+const SNAKE_M: Array[float] = [15.0, 30.0, 50.0, 75.0, 100.0]
+const SNAKE_FT: Array[float] = [50.0, 100.0, 150.0, 250.0, 330.0]
+const SLACK := 0.10
+const EXTRA_M := 0.3
+
+const _PAST_M := 10.0  # past the longest, lengths go up in steps of this
+const _PAST_FT := 25.0
+const _LIFT := 0.01  # a cable's axis above what it lies on
+const _XLR_R := 0.003
+const _SNAKE_R := 0.0025
+const _SNAKE_COLOR := Color("#e07020")
+const _BEND := 0.04  # how far from a corner High detail starts to round it
+const _NAMES := {"xlr": "XLR mic cable", "snake": "Digital snake (Cat5 / fibre reel)"}
+
+
+## One "xlr" run per plugged mic or DI box, then one "snake" run per stage box
+## with a console: {"kind", "from", "to", "points" (world), "length" (metres,
+## with slack), "standard", "unit" ("m" or "ft")}. A piece that isn't placed
+## (an orphan, or on one) has none.
+static func runs(doc: Dictionary, world: Dictionary) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for src in Patch.sources(doc):
+		if src["to"] != "":
+			_add(out, "xlr", doc, world, src["id"], src["to"])
+	for it in doc["items"]:
+		if it["type"] != "stage_box":
+			continue
+		var desk := KitDoc.find_item(doc, it["params"]["console"])
+		if desk.get("type", "") == "mixing_console":
+			_add(out, "snake", doc, world, it["id"], desk["id"])
+	return out
+
+
+## The length to buy for `length_m` metres of run: in metres for a centimetre
+## kit (`display` "cm"), in feet for an inch kit.
+static func standard(length_m: float, kind: String, display: String) -> float:
+	var metric := display == Units.CM
+	var lengths := (SNAKE_M if metric else SNAKE_FT) if kind == "snake" else (XLR_M if metric else XLR_FT)
+	var v := length_m if metric else Units.from_m(length_m, "ft")
+	for s in lengths:
+		if v <= s + 1e-6:
+			return s
+	var step := _PAST_M if metric else _PAST_FT
+	return ceilf((v - 1e-6) / step) * step
+
+
+## "XLR mic cable, 5 m", "Digital snake (Cat5 / fibre reel), 100 ft".
+static func label(run: Dictionary, display: String) -> String:
+	return "%s, %s" % [_NAMES[run["kind"]], length_label(run["standard"], display)]
+
+
+## A standard length in the kit's units: "5 m", "15 ft".
+static func length_label(value: float, display: String) -> String:
+	return "%s %s" % [Units.trim(value, 0), "m" if display == Units.CM else "ft"]
+
+
+## Piece `id`'s cable from where it leaves the piece down to the floor: through
+## each socket it is mounted by, then down the stand it all stands on. Empty
+## when the piece isn't placed or has no cable.
+static func down_path(doc: Dictionary, world: Dictionary, id: String) -> PackedVector3Array:
+	var it := KitDoc.find_item(doc, id)
+	if not _placed(doc, world, it):
+		return PackedVector3Array()
+	var anchor: Variant = PartRegistry.get_type(it["type"]).cable_anchor(it["params"])
+	if anchor == null:
+		return PackedVector3Array()
+	var pts := PackedVector3Array([(world["xforms"][id] as Transform3D) * (anchor as Vector3)])
+	while it["placement"]["kind"] == "mount":
+		var p: Dictionary = it["placement"]
+		pts.append(KitWorld.socket_world(doc, world, p["parent"], p["socket"], float(p["along"])).origin)
+		it = KitDoc.find_item(doc, p["parent"])
+	var root := PartRegistry.get_type(it["type"])
+	if root is MicStand:
+		var xform: Transform3D = world["xforms"][it["id"]]
+		for q in (root as MicStand).cable_path(it["params"]):
+			pts.append(xform * q)
+	var env: Dictionary = doc["environment"]
+	for i in range(1, pts.size()):
+		pts[i].y = maxf(pts[i].y, _floor_y(env, pts[i].x, pts[i].z))
+	var last := pts[pts.size() - 1]
+	pts.append(Vector3(last.x, _floor_y(env, last.x, last.z), last.z))
+	return _without_repeats(pts)
+
+
+## A run's cable: black XLR or a thinner orange snake. High detail: smooth,
+## round its corners, with a connector at each end.
+static func build(run: Dictionary) -> Node3D:
+	var snake: bool = run["kind"] == "snake"
+	var mat := Materials.plastic(_SNAKE_COLOR, 0.6) if snake else Materials.rubber()
+	var points: PackedVector3Array = run["points"]
+	if Detail.high():
+		points = _rounded(points)
+	var node := Cables.build(points, _SNAKE_R if snake else _XLR_R, mat, 1)
+	node.set_meta("mic_cable", run["kind"])
+	return node
+
+
+static func _add(out: Array[Dictionary], kind: String, doc: Dictionary, world: Dictionary, from: String, to: String) -> void:
+	var points := down_path(doc, world, from)
+	var target := KitDoc.find_item(doc, to)
+	if points.is_empty() or not _placed(doc, world, target):
+		return
+	var t := PartRegistry.get_type(target["type"])
+	var end: Vector3 = (world["xforms"][to] as Transform3D) * (t.cable_anchor(target["params"]) as Vector3)
+	var env: Dictionary = doc["environment"]
+	var at := points[points.size() - 1]
+	var here := Vector2(at.x, at.z)
+	var there := Vector2(end.x, end.z)
+	if kind == "snake" and env["mode"] == "stage" and _on_stage(env, here) and not _on_stage(env, there):
+		# Over the deck to the front edge (-Z, the audience's side) and down it.
+		var half_w: float = env["stage"]["width"] * 0.5
+		var edge := Vector2(clampf(there.x, -half_w, half_w), -env["stage"]["depth"] * 0.5)
+		points.append_array(_floor_leg(env, here, edge))
+		points.append(Vector3(edge.x, _floor_y(env, edge.x, edge.y - 0.001), edge.y))
+		here = edge
+	points.append_array(_floor_leg(env, here, there))
+	points.append(end)
+	points = _without_repeats(points)
+	var length := 0.0
+	for i in range(1, points.size()):
+		length += points[i - 1].distance_to(points[i])
+	length = length * (1.0 + SLACK) + EXTRA_M
+	var display: String = doc.get("units", "in")
+	out.append({"kind": kind, "from": from, "to": to, "points": points, "length": length,
+		"standard": standard(length, kind, display), "unit": "m" if display == Units.CM else "ft"})
+
+
+## Whether `item` and everything it is mounted on is a known piece that sits
+## where the kit puts it (no orphan in the chain).
+static func _placed(doc: Dictionary, world: Dictionary, item: Dictionary) -> bool:
+	var it := item
+	while true:
+		if it.is_empty() or PartRegistry.get_type(it["type"]) == null:
+			return false
+		if not world["xforms"].has(it["id"]) or (world["orphans"] as PackedStringArray).has(it["id"]):
+			return false
+		if it["placement"]["kind"] != "mount":
+			return true
+		it = KitDoc.find_item(doc, it["placement"]["parent"])
+	return false
+
+
+## Along the floor in a straight line from a to b (x, z), stepping up or down
+## at each riser or stage edge on the way.
+static func _floor_leg(env: Dictionary, a: Vector2, b: Vector2) -> PackedVector3Array:
+	var boxes: Array[Rect2] = []
+	var riser: Dictionary = env["riser"]
+	if riser["enabled"]:
+		boxes.append(Rect2(riser["x"] - riser["width"] * 0.5, riser["z"] - riser["depth"] * 0.5, riser["width"], riser["depth"]))
+	if env["mode"] == "stage":
+		var stage: Dictionary = env["stage"]
+		boxes.append(Rect2(-stage["width"] * 0.5, -stage["depth"] * 0.5, stage["width"], stage["depth"]))
+	var cuts: Array[float] = [0.0, 1.0]
+	var d := b - a
+	for box in boxes:
+		for axis in 2:
+			if is_zero_approx(d[axis]):
+				continue
+			for edge in [box.position[axis], box.end[axis]]:
+				var t: float = (float(edge) - a[axis]) / d[axis]
+				if t > 0.0 and t < 1.0:
+					cuts.append(t)
+	cuts.sort()
+	var out := PackedVector3Array()
+	for i in cuts.size() - 1:
+		# The height of a stretch is that under its middle: its ends are on edges.
+		var mid := a.lerp(b, (cuts[i] + cuts[i + 1]) * 0.5)
+		var y := _floor_y(env, mid.x, mid.y)
+		for t in [cuts[i], cuts[i + 1]]:
+			var q := a.lerp(b, t)
+			out.append(Vector3(q.x, y, q.y))
+	return out
+
+
+static func _floor_y(env: Dictionary, x: float, z: float) -> float:
+	return KitWorld.surface_height(env, x, z) + _LIFT
+
+
+static func _on_stage(env: Dictionary, p: Vector2) -> bool:
+	var stage: Dictionary = env["stage"]
+	return absf(p.x) <= stage["width"] * 0.5 and absf(p.y) <= stage["depth"] * 0.5
+
+
+static func _without_repeats(pts: PackedVector3Array) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for p in pts:
+		if out.is_empty() or out[out.size() - 1].distance_to(p) > 1e-4:
+			out.append(p)
+	return out
+
+
+## `pts` with each corner rounded off inside the angle it makes, so the cable
+## never swings out under the floor or into what it runs along.
+static func _rounded(pts: PackedVector3Array) -> PackedVector3Array:
+	if pts.size() < 3:
+		return pts
+	var out := PackedVector3Array([pts[0]])
+	for i in range(1, pts.size() - 1):
+		var p := pts[i]
+		var a := p.move_toward(pts[i - 1], minf(_BEND, p.distance_to(pts[i - 1]) * 0.5))
+		var b := p.move_toward(pts[i + 1], minf(_BEND, p.distance_to(pts[i + 1]) * 0.5))
+		for k in 5:
+			var t := k / 4.0
+			out.append(a.lerp(p, t).lerp(p.lerp(b, t), t))
+	out.append(pts[pts.size() - 1])
+	return _without_repeats(out)

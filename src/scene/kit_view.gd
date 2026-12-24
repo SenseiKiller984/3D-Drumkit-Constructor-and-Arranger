@@ -175,7 +175,8 @@ func cable_count() -> int:
 
 ## One sagging cable per `ref` parameter that names an existing piece, between
 ## the two pieces' cable anchors. Its length is a `cable_length` parameter on
-## either piece, or what the run needs.
+## either piece, or what the run needs. Then the mic cables and snakes, which
+## follow their stands and the floor (MicCables).
 func _sync_cables(doc: Dictionary) -> void:
 	if _cables == null:
 		_cables = Node3D.new()
@@ -190,6 +191,8 @@ func _sync_cables(doc: Dictionary) -> void:
 		var low := a if a.y < b.y else b
 		var floor_y := KitWorld.surface_height(doc["environment"], low.x, low.z) + 0.01
 		_cables.add_child(Cables.build(Cables.curve(a, b, link["length"], floor_y)))
+	for run in MicCables.runs(doc, _world):
+		_cables.add_child(MicCables.build(run))
 
 
 func _rebuild(id: String, it: Dictionary) -> void:
