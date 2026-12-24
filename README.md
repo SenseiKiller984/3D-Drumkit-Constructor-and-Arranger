@@ -293,13 +293,16 @@ The catalog's **Sound** section has three groups, all true to size:
   **Large-diaphragm condenser**.
 - **Mic stands & clips:** **Mic stand, round base**, **Boom mic stand**,
   **Short boom mic stand**, **Overhead boom stand** and **Drum rim clip**,
-  which clamps a mic to a drum's hoop. Congas, bongos and drums with a
-  counter-hoop or rim take a clip; drums with tacked or roped heads, or none,
-  take only stands.
-- **Consoles, stage boxes & DI:** **Mixing console** (6, 8, 12, 16, 24, 32, 48
-  or 64 channels, or tracks: a small desk on an X-stand up to 16, a digital
-  console on a road case from 24), **Stage box** (8, 16, 32 or 48 inputs) and
-  **DI box** (mono or stereo, for the drum module or multi-pad).
+  which clamps a mic to a drum's hoop. A rim clip or a clip-on drum mic fits
+  snares and side snares, toms (rack, floor, tube and roto), timbales, the
+  cocktail and gong bass drums, congas, bongos, the cuíca, caixa, repinique
+  and surdo, and marching drums. Other drums, the bass drum among them, take
+  only stands.
+- **Consoles, stage boxes & DI:** **Mixing console**, **Stage box** (8, 16, 32
+  or 48 inputs) and **DI box** (mono or stereo, for the drum module or
+  multi-pad). A console has 6, 8, 12, 16, 24, 32, 48 or 64 channels (tracks):
+  a small desk on an X-stand up to 16, a digital console on a road case from
+  24.
 
 ### Plugging in
 
@@ -317,9 +320,9 @@ snake).
 ### Mic up the kit
 
 Open the **Mics** page with **Mics** above the properties panel, the **Mics**
-tab on a tablet, or the **Room** tab's **Room** | **Mics** switch on a phone.
-The Room tab's verdict also has a **Mic up the kit** button that opens it,
-when it says mics are needed.
+tab on a tablet held sideways, or the **Room** tab's **Room** | **Mics** switch
+on a phone or a tablet held upright. The Room tab's verdict also has a
+**Mic up the kit** button that opens it, when it says mics are needed.
 
 Choose **Every drum** or **Basics: kick, snare and two overheads**, tick
 **Vocal mic for the drummer** if you want one, and press **Mic up the kit**.
@@ -329,37 +332,46 @@ It places the mics with their stands and clips, plugs them in and reports
 - **Bass drum:** a kick drum mic on a short boom stand outside the front head.
 - **Snare and side snare:** an instrument mic on a rim clip.
 - **Toms,** roto toms, timbales (one mic for the pair), the cocktail and gong
-  drums: a clip-on drum mic on the hoop.
-- **Hi-hat:** a pencil condenser on a boom mic stand.
+  drums: a clip-on drum mic on the hoop. Each tube of tube toms gets its own
+  and counts as a tom of its own.
+- **Hi-hat:** a pencil condenser on a boom mic stand. A hi-hat on a closed
+  hi-hat arm is left to the overheads.
 - **Two overheads:** pencil condensers on overhead boom stands, above the
   cymbals, the same distance from the snare. They also cover cymbals, chimes
   and small percussion.
-- **Hand, world and orchestral drums:** an instrument mic on a short boom
-  stand, or a taller one for a high head.
+- **Hand, world, orchestral and marching drums:** an instrument mic on a short
+  boom stand, or a taller one for a high head.
 - **The drum module and multi-pad:** a stereo DI box each. Pads get no mic.
-- **A sub-kick** already on the floor is plugged in.
-- **Basics** places the kick mics, one snare mic, the overheads, the DI boxes
-  and, if ticked, the vocal mic.
+- **Basics** mics every kick and the snare nearest the throne, and places the
+  two overheads, the DI boxes and, if ticked, the vocal mic. Other snares and
+  side snares get no mic.
 
 It keeps the mics that already pick something up, so pressing it again only
-fills gaps, and it never changes a locked piece. A spot is used only if it
-passes the same checks as a change made by hand, with nothing where the sticks
-come down or a cymbal swings. A piece with no such spot is left out and named:
-"No clean spot for: …".
+fills gaps. It also plugs in every mic, DI box and sub-kick that isn't plugged
+in, old or new, so a mic you unplugged on purpose is plugged in again. It
+never changes a locked piece: lock a mic to keep it unplugged. A spot is used
+only if it passes the same checks as a change made by hand, with nothing where
+the sticks come down or a cymbal swings. A piece with no such spot is left out
+and named: "No clean spot for: …".
 
-In a practice room or on the floor, the mics plug into a console beside the
-kit. On a stage they plug into a stage box at the side of the stage, and a
-digital snake runs to a console out in the audience, at front of house. A
-console or stage box already in the kit is reused, and made bigger if needed.
+In a practice room or on the floor, the mics plug straight into a console 1 m
+out from the kit on the drummer's left, level with the throne. If that spot
+isn't clean, it tries the right, then behind the throne, then the same three
+0.5 m out, then in front of the kit. On a stage they plug into a stage box at
+the side of the stage, and a digital snake runs to a console on the audience
+floor, at front of house. A console or stage box with no clean spot is left
+out and named. One already in the kit is reused, and made bigger if needed.
 
 ### The input list
 
 The page shows what is used, such as "12 of 16 console channels · 12 of 16
-stage box inputs", and one row per mic and DI box under the headers **In**,
-**Picks up**, **Mic**, **Held by** and **Cable**. What a mic picks up follows
-from where it points, so it changes if you move things. A row that isn't
-plugged in shows "—" and "not plugged in". Press a row to select that mic and
-open it in **Edit**.
+stage box inputs", and one row per mic, DI box and sub-kick under the headers
+**In**, **Picks up**, **Mic**, **Held by** and **Cable**. What a mic picks up
+follows from where it points, so it changes if you move things. Two snares
+are "Snare 1" and "Snare 2", nearest the throne first, and the same goes for
+kicks, side snares, hi-hats and rides; toms go by size, "Tom 1" the smallest.
+A row that isn't plugged in shows "—" and "not plugged in". Press a row to
+select that piece and open it in **Edit**.
 
 ### Cables in the parts list
 
