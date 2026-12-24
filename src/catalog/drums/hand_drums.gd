@@ -435,22 +435,31 @@ func _high_darbuka(root: Node3D, p: Dictionary, hw: Material) -> void:
 
 # --- playing and space ---------------------------------------------------------
 
+func sockets(p: Dictionary) -> Array[Socket]:
+	match id:
+		"conga":
+			return DrumCommon.hoop_sockets(strike_points(p))
+		"bongos":
+			return DrumCommon.own_mirrors(DrumCommon.hoop_sockets(strike_points(p)))
+	return []
+
+
 func strike_points(p: Dictionary) -> Array[Dictionary]:
 	match id:
 		"bongos":
 			var d := _pair(p)
 			var top := Units.to_m(p["height"], "cm")
 			return [
-				DrumCommon.strike("small", "Small bongo", Vector3(d[0][0], top, 0), Vector3.UP, d[0][1] * 0.3),
-				DrumCommon.strike("large", "Large bongo", Vector3(d[1][0], top, 0), Vector3.UP, d[1][1] * 0.3),
+				DrumCommon.strike("small", "Small bongo", Vector3(d[0][0], top, 0), Vector3.UP, d[0][1] * 0.3, "hand", d[0][1]),
+				DrumCommon.strike("large", "Large bongo", Vector3(d[1][0], top, 0), Vector3.UP, d[1][1] * 0.3, "hand", d[1][1]),
 			]
 		"conga":
-			return [DrumCommon.strike("head", "Head", Vector3(0, Units.to_m(p["length"], "cm") + _conga_lift(p), 0), Vector3.UP, _r(p) * 0.35)]
+			return [DrumCommon.strike("head", "Head", Vector3(0, Units.to_m(p["length"], "cm") + _conga_lift(p), 0), Vector3.UP, _r(p) * 0.35, "hand", _r(p))]
 		"djembe", "darbuka":
-			return [DrumCommon.strike("head", "Head", Vector3(0, Units.to_m(p["height"], "cm"), 0), Vector3.UP, _r(p) * 0.35)]
+			return [DrumCommon.strike("head", "Head", Vector3(0, Units.to_m(p["height"], "cm"), 0), Vector3.UP, _r(p) * 0.35, "hand", _r(p))]
 		"cajon":
 			var h := Units.to_m(p["height"], "cm")
-			return [DrumCommon.strike("tapa", "Front face", Vector3(0, h - 0.07, -Units.to_m(p["depth"], "cm") * 0.5), Vector3(0, 0, -1), 0.06)]
+			return [DrumCommon.strike("tapa", "Front face", Vector3(0, h - 0.07, -Units.to_m(p["depth"], "cm") * 0.5), Vector3(0, 0, -1), 0.06, "hand", Units.to_m(p["width"], "cm") * 0.5)]
 		"frame_drum":
 			return [DrumCommon.batter_strike(Vector3(0, Units.to_m(p["depth"], "in") * 0.5, 0), _r(p))]
 	return []

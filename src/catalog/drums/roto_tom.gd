@@ -74,6 +74,10 @@ func build(p: Dictionary) -> Node3D:
 	return root
 
 
+func sockets(p: Dictionary) -> Array[Socket]:
+	return DrumCommon.hoop_sockets(strike_points(p))
+
+
 func strike_points(p: Dictionary) -> Array[Dictionary]:
 	return [DrumCommon.batter_strike(Vector3.ZERO, _r(p))]
 

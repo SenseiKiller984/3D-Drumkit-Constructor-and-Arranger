@@ -54,7 +54,7 @@ func build(p: Dictionary) -> Node3D:
 func strike_points(p: Dictionary) -> Array[Dictionary]:
 	var r := Units.to_m(p["top_size"], "in") * 0.5
 	var y := top_base_y(p) + Cymbal.surface_height(_top(p), r * 0.7, true, "thin")
-	return [{"id": "top", "label": "Top cymbal", "limb": "hand", "pos": Vector3(0, y, 0), "normal": Vector3.UP, "ring": r * 0.7}]
+	return [{"id": "top", "label": "Top cymbal", "limb": "hand", "pos": Vector3(0, y, 0), "normal": Vector3.UP, "ring": r * 0.7, "radius": r}]
 
 
 func parts_label(p: Dictionary, display: String) -> String:

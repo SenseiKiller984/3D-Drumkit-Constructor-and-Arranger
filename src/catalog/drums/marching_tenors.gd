@@ -250,10 +250,14 @@ func _stand(hub: float, finish: String) -> Node3D:
 	return n
 
 
+func sockets(p: Dictionary) -> Array[Socket]:
+	return DrumCommon.own_mirrors(DrumCommon.hoop_sockets(strike_points(p)))
+
+
 func strike_points(p: Dictionary) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for d in drums(p):
-		out.append(DrumCommon.strike(d["id"], d["label"], d["pos"], Vector3.UP, _r(d["diameter"]) * 0.3))
+		out.append(DrumCommon.strike(d["id"], d["label"], d["pos"], Vector3.UP, _r(d["diameter"]) * 0.3, "hand", _r(d["diameter"])))
 	return out
 
 

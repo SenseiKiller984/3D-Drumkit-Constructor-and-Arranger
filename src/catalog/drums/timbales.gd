@@ -37,7 +37,9 @@ func _top(p: Dictionary) -> float:
 
 
 func sockets(p: Dictionary) -> Array[Socket]:
-	return [Socket.at("post", Socket.PERCUSSION_POST, "Cowbell post", Vector3(0, _top(p) + 0.12, 0), Vector3.UP)]
+	var out := DrumCommon.own_mirrors(DrumCommon.hoop_sockets(strike_points(p)))
+	out.append(Socket.at("post", Socket.PERCUSSION_POST, "Cowbell post", Vector3(0, _top(p) + 0.12, 0), Vector3.UP))
+	return out
 
 
 func build(p: Dictionary) -> Node3D:
@@ -66,8 +68,8 @@ func build(p: Dictionary) -> Node3D:
 func strike_points(p: Dictionary) -> Array[Dictionary]:
 	var d := _drums(p)
 	return [
-		DrumCommon.strike("small", "Small timbale", Vector3(d[0][0], _top(p), 0), Vector3.UP, d[0][1] * 0.3),
-		DrumCommon.strike("large", "Large timbale", Vector3(d[1][0], _top(p), 0), Vector3.UP, d[1][1] * 0.3),
+		DrumCommon.strike("small", "Small timbale", Vector3(d[0][0], _top(p), 0), Vector3.UP, d[0][1] * 0.3, "hand", d[0][1]),
+		DrumCommon.strike("large", "Large timbale", Vector3(d[1][0], _top(p), 0), Vector3.UP, d[1][1] * 0.3, "hand", d[1][1]),
 	]
 
 

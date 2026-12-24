@@ -92,7 +92,7 @@ func strike_points(p: Dictionary) -> Array[Dictionary]:
 	var r := Units.to_m(p["size"], "in") * 0.5
 	var top := CymbalMesh.profile("hihat", p["size"], p["top_weight"])
 	var y := top_origin_y(p) + CymbalMesh.surface_y(top, r * 0.7)
-	return [{"id": "top", "label": "Top cymbal", "limb": "hand", "pos": Vector3(0, y, 0), "normal": Vector3.UP, "ring": r * 0.7}]
+	return [{"id": "top", "label": "Top cymbal", "limb": "hand", "pos": Vector3(0, y, 0), "normal": Vector3.UP, "ring": r * 0.7, "radius": r}]
 
 
 func parts_label(p: Dictionary, display: String) -> String:

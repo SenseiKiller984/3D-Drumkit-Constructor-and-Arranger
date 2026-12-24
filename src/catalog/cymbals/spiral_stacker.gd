@@ -115,7 +115,7 @@ func _strip_mesh(p: Dictionary, per_turn: int) -> ArrayMesh:
 
 func strike_points(p: Dictionary) -> Array[Dictionary]:
 	var r: float = p["spiral_size"] * IN * 0.5 * 0.7
-	return [{"id": "spiral", "label": "Spiral", "limb": "hand", "pos": Vector3(0, strip_y(p, r) + STRIP_T, 0), "normal": Vector3.UP, "ring": r}]
+	return [{"id": "spiral", "label": "Spiral", "limb": "hand", "pos": Vector3(0, strip_y(p, r) + STRIP_T, 0), "normal": Vector3.UP, "ring": r, "radius": p["spiral_size"] * IN * 0.5}]
 
 
 ## "Spiral stacker 10 in on a 14 in china".

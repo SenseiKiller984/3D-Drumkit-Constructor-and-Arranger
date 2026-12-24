@@ -54,8 +54,8 @@ func strike_points(p: Dictionary) -> Array[Dictionary]:
 	var cy := centre_y(p)
 	var ring := _r(p) * 0.3
 	return [
-		DrumCommon.strike("right_head", "Right head", Vector3(x, cy, 0), Vector3.RIGHT, ring),
-		DrumCommon.strike("left_head", "Left head", Vector3(-x, cy, 0), Vector3.LEFT, ring),
+		DrumCommon.strike("right_head", "Right head", Vector3(x, cy, 0), Vector3.RIGHT, ring, "hand", _r(p)),
+		DrumCommon.strike("left_head", "Left head", Vector3(-x, cy, 0), Vector3.LEFT, ring, "hand", _r(p)),
 	]
 
 

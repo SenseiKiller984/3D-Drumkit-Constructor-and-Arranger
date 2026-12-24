@@ -24,6 +24,8 @@ static func mirrored(doc: Dictionary) -> Dictionary:
 				var s := ptype.socket(parent["params"], p["socket"])
 				if s != null and s.mirror_id != "":
 					p["socket"] = s.mirror_id
+				if s != null and s.kind == Socket.HOOP:
+					p["along"] = fposmod(1.0 - float(p["along"]), 1.0)  # round the other way
 		var t := PartRegistry.get_type(it["type"])
 		if t != null:
 			it["params"] = mirror_params(t.params, it["params"])

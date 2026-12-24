@@ -37,8 +37,12 @@ func centre_y(p: Dictionary) -> float:
 	return WorldCommon.cradle_centre_y(_r(p))
 
 
+func sockets(p: Dictionary) -> Array[Socket]:
+	return DrumCommon.hoop_sockets(strike_points(p))
+
+
 func strike_points(p: Dictionary) -> Array[Dictionary]:
-	return [DrumCommon.strike("head", "Head", Vector3(0, centre_y(p), _h(p) * 0.5), Vector3.BACK, _r(p) * 0.3)]
+	return [DrumCommon.strike("head", "Head", Vector3(0, centre_y(p), _h(p) * 0.5), Vector3.BACK, _r(p) * 0.3, "hand", _r(p))]
 
 
 func parts_label(p: Dictionary, display: String) -> String:

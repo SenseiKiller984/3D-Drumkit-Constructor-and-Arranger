@@ -157,7 +157,7 @@ func strike_points(p: Dictionary) -> Array[Dictionary]:
 		var r: float = s[i] * IN * 0.5 * 0.7
 		var y: float = b[i] + CymbalMesh.surface_y(_profile(id, s[i]), r)
 		out.append({"id": "%s_%d" % [piece, i + 1], "label": "%s %d" % [CONFIGS[id]["one"], i + 1], "limb": "hand",
-			"pos": Vector3(0, y, 0), "normal": Vector3.UP, "ring": r})
+			"pos": Vector3(0, y, 0), "normal": Vector3.UP, "ring": r, "radius": s[i] * IN * 0.5})
 	return out
 
 

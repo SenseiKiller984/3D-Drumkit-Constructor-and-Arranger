@@ -123,6 +123,10 @@ static func _strap(a: Vector3, b: Vector3, across: Vector3, mat: Material) -> Me
 	return strap
 
 
+func sockets(p: Dictionary) -> Array[Socket]:
+	return DrumCommon.hoop_sockets(strike_points(p))
+
+
 func strike_points(p: Dictionary) -> Array[Dictionary]:
 	var r := Units.to_m(p["diameter"], "in") * 0.5
 	var h := Units.to_m(p["depth"], "in")

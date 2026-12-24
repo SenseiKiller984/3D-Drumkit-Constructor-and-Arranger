@@ -229,7 +229,7 @@ func _update() -> void:
 		_parent_label.text = pt.parts_label(parent["params"], store.doc["units"]) if pt != null else "?"
 		_fill_sockets(it, parent, pt)
 		if fields.has("along"):
-			fields["along"].set_value(float(p["along"]) * 100.0)
+			fields["along"].set_value(float(p["along"]) * fields["along"].def.max_value)  # 100 % or 360°
 		fields["spin"].set_value(float(p["spin"]))
 	elif p["kind"] == "surface":
 		fields["surface"].set_value(p["surface"])
@@ -312,7 +312,9 @@ func _build_single(it: Dictionary) -> void:
 		var parent := KitDoc.find_item(store.doc, p["parent"])
 		var pt := PartRegistry.get_type(parent.get("type", ""))
 		var s := pt.socket(parent["params"], p["socket"]) if pt != null else null
-		if s != null and s.is_tube():
+		if s != null and s.kind == Socket.HOOP:
+			_place_field("along", "Around the hoop", "deg", 0.0, 360.0, id)
+		elif s != null and s.is_tube():
 			_place_field("along", "Position on tube", "%", 0.0, 100.0, id)
 		_place_field("spin", "Turn", "deg", -180.0, 180.0, id)
 	elif p["kind"] == "surface":
@@ -382,7 +384,7 @@ func _apply_place(id: String, key: String, v: float) -> void:
 		"x", "z":
 			p[key] = v / 100.0
 		"along":
-			p[key] = v / 100.0
+			p[key] = v / fields[key].def.max_value
 		_:
 			p[key] = v
 	var reason := store.set_placement(id, p)

@@ -2,8 +2,9 @@ class_name Socket
 extends RefCounted
 ## A named attachment point on a part, in the part's local space.
 ## Point sockets have one fixed frame; tube sockets are polylines whose frame
-## depends on `along` (0..1 by arc length). Mounted parts align their +Y with
-## the socket axis (the frame's Y) and spin about it.
+## depends on `along` (0..1 by arc length). A drum hoop is a tube bent into a
+## ring: `along` goes once round it. Mounted parts align their +Y with the
+## socket axis (the frame's Y) and spin about it.
 
 const CYMBAL_POST := "cymbal-post"
 const HIHAT := "hihat"
@@ -15,14 +16,18 @@ const BASS_DRUM_MOUNT := "bass-drum-mount"
 const PEDAL_HOOP := "pedal-hoop"
 const PERCUSSION_POST := "percussion-post"
 const GONG_HANG := "gong-hang"
-const KINDS := [CYMBAL_POST, HIHAT, TOM_POST, SNARE_BASKET, TUBE, CLAMP_OUT, BASS_DRUM_MOUNT, PEDAL_HOOP, PERCUSSION_POST, GONG_HANG]
+const HOOP := "drum-hoop"
+const MIC_CLIP := "mic-clip"
+const KINDS := [CYMBAL_POST, HIHAT, TOM_POST, SNARE_BASKET, TUBE, CLAMP_OUT, BASS_DRUM_MOUNT, PEDAL_HOOP, PERCUSSION_POST, GONG_HANG, HOOP, MIC_CLIP]
+
+const HOOP_SEGMENTS := 48
 
 var id: String = ""
 var kind: String = ""
 var label: String = ""
 var capacity: int = 1  # -1 = unlimited
 var mirror_id: String = ""
-var radius: float = 0.0
+var radius: float = 0.0  # of the tube, or of a hoop's ring
 var _frame: Transform3D = Transform3D.IDENTITY
 var _points: PackedVector3Array = PackedVector3Array()
 var _length: float = 0.0
@@ -51,13 +56,31 @@ static func tube(p_id: String, p_label: String, points: PackedVector3Array, p_ra
 	return s
 
 
+## The ring of a drum's counter-hoop, about `up` through `centre`. `along` is
+## the angle round it (1 = a full turn), from the frame's +Z toward its +X; a
+## mounted part's +Y is `up` and its +Z points out from the ring.
+static func hoop(p_id: String, p_label: String, centre: Vector3, p_radius: float, up: Vector3 = Vector3.UP) -> Socket:
+	var s := Socket.new()
+	s.id = p_id
+	s.kind = HOOP
+	s.label = p_label
+	s.capacity = -1
+	s.radius = p_radius
+	s._frame = frame(centre, up)
+	s._length = TAU * p_radius
+	for i in HOOP_SEGMENTS + 1:
+		s._points.append(s.pose(float(i) / HOOP_SEGMENTS).origin)
+	return s
+
+
 func with_mirror(other_id: String) -> Socket:
 	mirror_id = other_id
 	return self
 
 
+## A tube or a hoop: a socket a part can sit anywhere along.
 func is_tube() -> bool:
-	return kind == TUBE
+	return kind == TUBE or kind == HOOP
 
 
 func length() -> float:
@@ -71,6 +94,9 @@ func points() -> PackedVector3Array:
 func pose(along: float) -> Transform3D:
 	if not is_tube():
 		return _frame
+	if kind == HOOP:
+		var out := _frame.basis.z.rotated(_frame.basis.y, along * TAU)
+		return Transform3D(Basis(_frame.basis.y.cross(out), _frame.basis.y, out), _frame.origin + out * radius)
 	if _points.size() < 2 or _length <= 0.0:
 		return frame(_points[0] if _points.size() > 0 else Vector3.ZERO, Vector3.UP)
 	var target := clampf(along, 0.0, 1.0) * _length

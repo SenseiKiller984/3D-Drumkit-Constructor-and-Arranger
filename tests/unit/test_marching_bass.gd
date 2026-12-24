@@ -50,7 +50,7 @@ func test_marching_bass_entry() -> void:
 	var heads := t.param("top_head")
 	assert_true(heads != null and heads.label == "Heads", "one head choice for both heads, labelled Heads")
 	assert_true(t.param("bottom_head") == null, "no separate second head choice")
-	assert_eq(t.sockets(t.defaults()).size(), 0, "no sockets")
+	assert_eq(t.sockets(t.defaults()).filter(func(s: Socket) -> bool: return s.kind != Socket.HOOP).size(), 0, "no sockets but the hoops")
 	assert_eq(t.parts_label(t.defaults(), "in"), "Marching bass drum 22 × 14 in")
 
 

@@ -45,6 +45,10 @@ static func rod_count(diameter_in: float) -> int:
 	return 10 if diameter_in < 21.0 else 12
 
 
+func sockets(p: Dictionary) -> Array[Socket]:
+	return DrumCommon.hoop_sockets(strike_points(p), false, MarchingSnare.CLIP_RISE, MarchingSnare.HOOP_OUT)
+
+
 func strike_points(p: Dictionary) -> Array[Dictionary]:
 	return [DrumCommon.batter_strike(Vector3(0, batter_height(p), 0), _r(p))]
 

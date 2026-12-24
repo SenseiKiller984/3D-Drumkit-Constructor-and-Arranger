@@ -42,6 +42,10 @@ func parts_label(p: Dictionary, display: String) -> String:
 	return DrumCommon.label("Tabor", p, display)
 
 
+func sockets(p: Dictionary) -> Array[Socket]:
+	return []  # its hoops are roped wood: nothing clips to them
+
+
 func build(p: Dictionary) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Tabor"

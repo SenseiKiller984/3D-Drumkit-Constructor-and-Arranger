@@ -85,7 +85,7 @@ func rows(p: Dictionary) -> int:
 
 func strike_points(p: Dictionary) -> Array[Dictionary]:
 	var axis := TaikoStand.axis(_stand(p))
-	return [DrumCommon.strike("head", "Head", centre(p) + axis * length_m(p) * 0.5, axis, _r(p) * 0.3, "hand")]
+	return [DrumCommon.strike("head", "Head", centre(p) + axis * length_m(p) * 0.5, axis, _r(p) * 0.3, "hand", _r(p))]
 
 
 func parts_label(p: Dictionary, display: String) -> String:

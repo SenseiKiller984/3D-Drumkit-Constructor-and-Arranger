@@ -102,13 +102,20 @@ func _stand(bar_y: float, finish: String) -> Node3D:
 	return n
 
 
+func sockets(p: Dictionary) -> Array[Socket]:
+	var hoops := DrumCommon.hoop_sockets(strike_points(p))
+	hoops[0].with_mirror(hoops[1].id)
+	hoops[1].with_mirror(hoops[0].id)
+	return hoops
+
+
 func strike_points(p: Dictionary) -> Array[Dictionary]:
 	var r := Units.to_m(p["diameter"], "in") * 0.5
 	var h := Units.to_m(p["depth"], "in")
 	var cy := centre_y(p)
 	return [
-		DrumCommon.strike("right_head", "Right head", Vector3(h * 0.5, cy, 0), Vector3.RIGHT, r * 0.3),
-		DrumCommon.strike("left_head", "Left head", Vector3(-h * 0.5, cy, 0), Vector3.LEFT, r * 0.3),
+		DrumCommon.strike("right_head", "Right head", Vector3(h * 0.5, cy, 0), Vector3.RIGHT, r * 0.3, "hand", r),
+		DrumCommon.strike("left_head", "Left head", Vector3(-h * 0.5, cy, 0), Vector3.LEFT, r * 0.3, "hand", r),
 	]
 
 

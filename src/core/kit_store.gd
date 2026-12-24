@@ -514,7 +514,9 @@ func _placement_for_copy(work: Dictionary, item: Dictionary, world: Dictionary) 
 	if ptype != null:
 		var s := ptype.socket(parent["params"], p["socket"])
 		if s != null and s.is_tube():
-			return KitDoc.mount_placement(p["parent"], p["socket"], minf(float(p["along"]) + 0.1, 1.0), p["spin"])
+			var next := float(p["along"]) + 0.1
+			next = fposmod(next, 1.0) if s.kind == Socket.HOOP else minf(next, 1.0)  # a hoop has no end
+			return KitDoc.mount_placement(p["parent"], p["socket"], next, p["spin"])
 		for other in ptype.sockets(parent["params"]):
 			if MountRules.can_mount(work, item["type"], "", p["parent"], other.id) == "":
 				return KitDoc.mount_placement(p["parent"], other.id, 0.5, p["spin"])

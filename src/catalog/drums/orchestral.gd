@@ -275,9 +275,9 @@ func _caster(at: Vector3, roll: Vector3, wheel_r: float, top_y: float, finish: S
 
 func strike_points(p: Dictionary) -> Array[Dictionary]:
 	if id == "timpani":
-		return [DrumCommon.strike("head", "Head", Vector3(0, Units.to_m(p["head_height"], "cm"), 0), Vector3.UP, _r(p) * 0.35)]
+		return [DrumCommon.strike("head", "Head", Vector3(0, Units.to_m(p["head_height"], "cm"), 0), Vector3.UP, _r(p) * 0.35, "hand", _r(p))]
 	var n := _axis(p)
-	return [DrumCommon.strike("batter", "Batter head", _centre(p) + n * Units.to_m(p["depth"], "in") * 0.5, n, _r(p) * 0.35)]
+	return [DrumCommon.strike("batter", "Batter head", _centre(p) + n * Units.to_m(p["depth"], "in") * 0.5, n, _r(p) * 0.35, "hand", _r(p))]
 
 
 func parts_label(p: Dictionary, display: String) -> String:

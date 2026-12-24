@@ -67,8 +67,12 @@ func build(p: Dictionary) -> Node3D:
 	return root
 
 
+func sockets(p: Dictionary) -> Array[Socket]:
+	return DrumCommon.hoop_sockets(strike_points(p))
+
+
 func strike_points(p: Dictionary) -> Array[Dictionary]:
-	return [DrumCommon.strike("batter", "Batter head", Vector3(0, head_height(p), 0), _axis(p), _radius(p) * 0.3)]
+	return [DrumCommon.strike("batter", "Batter head", Vector3(0, head_height(p), 0), _axis(p), _radius(p) * 0.3, "hand", _radius(p))]
 
 
 func parts_label(p: Dictionary, display: String) -> String:

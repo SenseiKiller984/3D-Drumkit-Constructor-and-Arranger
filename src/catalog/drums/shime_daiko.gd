@@ -65,7 +65,7 @@ func _origin(p: Dictionary) -> Vector3:
 
 
 func strike_points(p: Dictionary) -> Array[Dictionary]:
-	return [DrumCommon.strike("head", "Head", _origin(p) + head_axis() * _skin_y(p), head_axis(), _r(p) * 0.3, "hand")]
+	return [DrumCommon.strike("head", "Head", _origin(p) + head_axis() * _skin_y(p), head_axis(), _r(p) * 0.3, "hand", _r(p))]
 
 
 func parts_label(p: Dictionary, display: String) -> String:

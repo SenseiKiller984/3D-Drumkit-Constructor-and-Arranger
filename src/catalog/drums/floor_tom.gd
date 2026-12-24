@@ -95,6 +95,10 @@ static func _high_leg(root: Node3D, r: float, ang: float, dir: Vector3, at_y: fl
 	root.add_child(Detail.tag(DrumCommon.rubber_foot(top, foot, 0.0055), "leg_foot"))
 
 
+func sockets(p: Dictionary) -> Array[Socket]:
+	return DrumCommon.hoop_sockets(strike_points(p))
+
+
 func strike_points(p: Dictionary) -> Array[Dictionary]:
 	var r := Units.to_m(p["diameter"], "in") * 0.5
 	return [DrumCommon.batter_strike(Vector3(0, batter_height(p), 0), r)]

@@ -66,7 +66,32 @@ static func label(prefix: String, p: Dictionary, display: String) -> String:
 
 ## A hand strike point at the centre of a batter head facing +Y.
 static func batter_strike(pos: Vector3, radius: float) -> Dictionary:
-	return {"id": "batter", "label": "Batter head", "limb": "hand", "pos": pos, "normal": Vector3.UP, "ring": radius * 0.3}
+	return {"id": "batter", "label": "Batter head", "limb": "hand", "pos": pos, "normal": Vector3.UP, "ring": radius * 0.3, "radius": radius}
+
+
+## The counter-hoop sockets of the heads at `points`' hand strike points, in
+## their order: "hoop" for a single head, else "hoop_1", "hoop_2"… (`numbered`
+## keeps the numbers for a type whose count of heads can come down to one).
+## Each ring stands `rise` past its head and `out` beyond the head's radius.
+static func hoop_sockets(points: Array[Dictionary], numbered := false, rise := DrumShell.HOOP_LIP, out := 0.0035) -> Array[Socket]:
+	var heads := points.filter(func(sp: Dictionary) -> bool: return sp["limb"] == "hand")
+	var sockets: Array[Socket] = []
+	for i in heads.size():
+		var sp: Dictionary = heads[i]
+		var single := heads.size() == 1 and not numbered
+		var normal: Vector3 = sp["normal"]
+		sockets.append(Socket.hoop("hoop" if single else "hoop_%d" % (i + 1), "Hoop" if single else "%s hoop" % sp["label"],
+			(sp["pos"] as Vector3) + normal * rise, float(sp["radius"]) + out, normal))
+	return sockets
+
+
+## For heads off the centre line that a setting moves to the other side in a
+## mirrored kit (the small drum's side, the layout): each hoop mirrors to
+## itself, so what is on it stays with its drum.
+static func own_mirrors(sockets: Array[Socket]) -> Array[Socket]:
+	for s in sockets:
+		s.with_mirror(s.id)
+	return sockets
 
 
 ## Where a tom arm's rod ends for a drum hung by a side bracket: under the
@@ -108,8 +133,8 @@ static func add_stand(root: Node3D, top_m: float, finish: String, spread_cm := 5
 
 
 ## A drum's batter strike point facing `normal`.
-static func strike(id: String, label: String, pos: Vector3, normal: Vector3, ring: float, limb := "hand") -> Dictionary:
-	return {"id": id, "label": label, "limb": limb, "pos": pos, "normal": normal.normalized(), "ring": ring}
+static func strike(id: String, label: String, pos: Vector3, normal: Vector3, ring: float, limb := "hand", radius := 0.0) -> Dictionary:
+	return {"id": id, "label": label, "limb": limb, "pos": pos, "normal": normal.normalized(), "ring": ring, "radius": radius}
 
 
 ## finish, colour, hardware (group "Finish") and one head (group "Heads").

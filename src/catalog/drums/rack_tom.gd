@@ -110,6 +110,10 @@ func _high_bracket(root: Node3D, r: float, hw: Material, s: float) -> void:
 	root.add_child(MeshKit.tube(stem_end + Vector3(-0.012, 0, 0), stem_end + Vector3(0.012, 0, 0), 0.0025, hw, 10))
 
 
+func sockets(p: Dictionary) -> Array[Socket]:
+	return DrumCommon.hoop_sockets(strike_points(p))
+
+
 func strike_points(p: Dictionary) -> Array[Dictionary]:
 	return [DrumCommon.batter_strike(Vector3(0, Units.to_m(p["depth"], "in") * 0.5, 0), _radius(p))]
 

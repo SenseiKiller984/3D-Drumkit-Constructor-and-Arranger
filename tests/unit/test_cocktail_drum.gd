@@ -122,9 +122,10 @@ func test_cymbal_holder_gives_a_cymbal_post() -> void:
 	if not _has():
 		return
 	var t := _t()
-	assert_eq(t.sockets(t.defaults()).size(), 0)
+	assert_eq(t.sockets(t.defaults()).filter(func(s: Socket) -> bool: return s.kind != Socket.HOOP).size(), 0)
 	var p := _with({"cymbal_holder": true})
 	var socks := t.sockets(p)
+	socks.assign(socks.filter(func(s: Socket) -> bool: return s.kind != Socket.HOOP))
 	assert_eq(socks.size(), 1)
 	if socks.size() == 1:
 		assert_eq([socks[0].id, socks[0].kind], ["cymbal", Socket.CYMBAL_POST])

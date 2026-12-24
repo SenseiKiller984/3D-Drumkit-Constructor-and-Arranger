@@ -10,6 +10,7 @@ const HOOP_RISE := 0.02  # how far each tall hoop's edge stands past its head pl
 const HOOP_IN := 0.006  # how far a tall hoop reaches back inside its head plane
 const HOOP_OUT := 0.007  # a tall hoop's outer radius past the shell
 const BEAD_R := 0.003  # the rolled bead along a tall hoop's edge
+const CLIP_RISE := 0.009  # where a clip grips a tall hoop, past the head plane
 const LUG_AXIS := 0.011  # tube lugs and rods run this far out from the shell
 const LUG_R := 0.005
 const LUG_LEN := 0.05
@@ -43,6 +44,10 @@ static func lug_count(diameter_in: float) -> int:
 ## The basket grips the tall bottom hoop 3 mm above its edge, as it does a snare's.
 func mount_offset(p: Dictionary) -> Transform3D:
 	return Transform3D(Basis(), Vector3(0, Units.to_m(p["depth"], "in") * 0.5 + HOOP_RISE - 0.003, 0))
+
+
+func sockets(p: Dictionary) -> Array[Socket]:
+	return DrumCommon.hoop_sockets(strike_points(p), false, CLIP_RISE, HOOP_OUT)
 
 
 func build(p: Dictionary) -> Node3D:

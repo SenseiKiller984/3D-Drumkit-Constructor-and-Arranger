@@ -10,7 +10,7 @@ signal starter_requested(kit_name: String)
 const WIDTH := 260
 const CATEGORY_NAMES := {
 	"drums": "Drums", "cymbals": "Cymbals", "hardware": "Hardware",
-	"percussion": "Percussion", "electronic": "Electronics", "room": "Room",
+	"percussion": "Percussion", "electronic": "Electronics", "sound": "Sound", "room": "Room",
 }
 const DRAG_KIND := "catalog_part"
 

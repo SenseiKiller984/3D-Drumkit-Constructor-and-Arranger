@@ -111,7 +111,7 @@ func _high_parts(root: Node3D, p: Dictionary, r: float, mat: Material) -> void:
 
 
 func strike_points(p: Dictionary) -> Array[Dictionary]:
-	return [{"id": "face", "label": "Gong face", "limb": "hand", "pos": Vector3(0, 0, THICK), "normal": Vector3(0, 0, 1), "ring": 0.5 * _r(p)}]
+	return [{"id": "face", "label": "Gong face", "limb": "hand", "pos": Vector3(0, 0, THICK), "normal": Vector3(0, 0, 1), "ring": 0.5 * _r(p), "radius": _r(p)}]
 
 
 func parts_label(p: Dictionary, display: String) -> String:

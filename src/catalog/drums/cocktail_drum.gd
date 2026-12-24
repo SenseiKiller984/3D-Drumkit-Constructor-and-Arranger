@@ -55,9 +55,10 @@ func _knuckle(p: Dictionary) -> Vector3:
 
 
 func sockets(p: Dictionary) -> Array[Socket]:
-	if not p.get("cymbal_holder", false):
-		return []
-	return [Socket.at("cymbal", Socket.CYMBAL_POST, "Cymbal holder", HardwareCommon.tilter_top(_knuckle(p), Vector3.UP), Vector3.UP)]
+	var out := DrumCommon.hoop_sockets(strike_points(p))
+	if p.get("cymbal_holder", false):
+		out.append(Socket.at("cymbal", Socket.CYMBAL_POST, "Cymbal holder", HardwareCommon.tilter_top(_knuckle(p), Vector3.UP), Vector3.UP))
+	return out
 
 
 func build(p: Dictionary) -> Node3D:
@@ -188,7 +189,7 @@ func _holder(root: Node3D, p: Dictionary, r: float, top: float, finish: String, 
 
 func strike_points(p: Dictionary) -> Array[Dictionary]:
 	return [
-		DrumCommon.strike("top", "Top head", Vector3(0, top_y(p), 0), Vector3.UP, _radius(p) * 0.3),
+		DrumCommon.strike("top", "Top head", Vector3(0, top_y(p), 0), Vector3.UP, _radius(p) * 0.3, "hand", _radius(p)),
 		DrumCommon.strike("pedal", "Pedal", pedal_point(p), Vector3.UP, 0.0, "foot"),
 	]
 

@@ -98,7 +98,7 @@ func _cradle(root: Node3D, p: Dictionary, cy: float, big_r: float) -> void:
 
 func strike_points(p: Dictionary) -> Array[Dictionary]:
 	var top := _cradle_y(p) + Units.to_m(p["size"], "in")
-	return [{"id": "pair", "label": "Pair", "limb": "hand", "pos": Vector3(0, top, 0), "normal": Vector3.UP, "ring": 0.02}]
+	return [{"id": "pair", "label": "Pair", "limb": "hand", "pos": Vector3(0, top, 0), "normal": Vector3.UP, "ring": 0.02, "radius": Units.to_m(p["size"], "in") * 0.5}]
 
 
 func parts_label(p: Dictionary, display: String) -> String:

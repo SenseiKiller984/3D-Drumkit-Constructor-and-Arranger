@@ -323,7 +323,7 @@ static func clamp_chain(doc: Dictionary, type_id: String, parent_id: String, soc
 	if t == null or stype == null:
 		return []
 	var s := stype.socket(sel["params"], socket_id)
-	if s == null or not s.is_tube():
+	if s == null or s.kind != Socket.TUBE:  # clamps go on tubes, not on drum hoops
 		return []
 	return _via_clamp(doc, t, sel, stype, clamp_type, {"socket": s, "along": along}, facing)
 
@@ -404,7 +404,7 @@ static func _side_snare_chain(doc: Dictionary, t: PartType, sel: Dictionary, sty
 	var above := _head_above_basket()
 	var spots := []
 	for s in stype.sockets(sel["params"]):
-		if not s.is_tube():
+		if s.kind != Socket.TUBE:
 			continue
 		var used := _used_along(doc, sel["id"], s.id)
 		for i in range(1, 20):
@@ -502,7 +502,7 @@ static func _free_spot(doc: Dictionary, sel: Dictionary, stype: PartType) -> Dic
 	var best := {}
 	var best_count := 1 << 30
 	for s in stype.sockets(sel["params"]):
-		if not s.is_tube():
+		if s.kind != Socket.TUBE:
 			continue
 		var used := _used_along(doc, sel["id"], s.id)
 		if used.size() >= best_count:

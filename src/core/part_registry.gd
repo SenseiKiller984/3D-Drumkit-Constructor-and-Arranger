@@ -1,7 +1,7 @@
 class_name PartRegistry
 ## Global list of part types, keyed by id.
 
-const CATEGORY_ORDER := ["drums", "cymbals", "hardware", "percussion", "electronic", "room"]
+const CATEGORY_ORDER := ["drums", "cymbals", "hardware", "percussion", "electronic", "sound", "room"]
 
 static var _types: Dictionary = {}
 

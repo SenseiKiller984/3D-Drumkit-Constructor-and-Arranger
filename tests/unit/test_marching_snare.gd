@@ -57,7 +57,7 @@ func test_marching_snare_entry() -> void:
 	var bottom := t.param("bottom_head")
 	assert_true(bottom != null and bottom.default_value == "clear", "snare-side head defaults to clear")
 	var p := t.defaults()
-	assert_eq(t.sockets(p).size(), 0, "no sockets")
+	assert_eq(t.sockets(p).filter(func(s: Socket) -> bool: return s.kind != Socket.HOOP).size(), 0, "no sockets but the hoops")
 	var strikes := t.strike_points(p)
 	assert_eq(strikes.size(), 1, "one strike point")
 	if strikes.size() == 1:

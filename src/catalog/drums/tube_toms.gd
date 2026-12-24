@@ -85,12 +85,16 @@ func build(p: Dictionary) -> Node3D:
 	return root
 
 
+func sockets(p: Dictionary) -> Array[Socket]:
+	return DrumCommon.own_mirrors(DrumCommon.hoop_sockets(strike_points(p), true))
+
+
 func strike_points(p: Dictionary) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var i := 0
 	for tube in _tubes(p):
 		i += 1
-		out.append(DrumCommon.strike("tube_%d" % i, "Tube %d" % i, Vector3(tube[0], 0, 0), Vector3.UP, _r(p) * 0.3))
+		out.append(DrumCommon.strike("tube_%d" % i, "Tube %d" % i, Vector3(tube[0], 0, 0), Vector3.UP, _r(p) * 0.3, "hand", _r(p)))
 	return out
 
 

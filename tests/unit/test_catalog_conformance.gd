@@ -76,7 +76,11 @@ func test_sockets_lie_on_the_centre_plane_or_have_a_mirror() -> void:
 			if s.mirror_id != "":
 				continue
 			var on_plane := true
-			if s.is_tube():
+			if s.kind == Socket.HOOP:
+				# A ring on the plane mirrors onto itself though its points are off it.
+				var pose := s.pose(0)
+				on_plane = absf(pose.origin.x - pose.basis.z.x * s.radius) < 1e-5 and absf(pose.basis.y.x) < 1e-5
+			elif s.is_tube():
 				for pt in s.points():
 					on_plane = on_plane and absf(pt.x) < 1e-5
 			else:

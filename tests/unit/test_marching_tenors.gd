@@ -73,7 +73,7 @@ func test_marching_tenors_entry() -> void:
 	assert_true(height != null, "height")
 	if height != null:
 		assert_eq([height.min_value, height.max_value, height.default_value], [75.0, 100.0, 85.0])
-	assert_eq(t.sockets(t.defaults()).size(), 0, "no sockets")
+	assert_eq(t.sockets(t.defaults()).filter(func(s: Socket) -> bool: return s.kind != Socket.HOOP).size(), 0, "no sockets but the hoops")
 	var labels := {"quads": "Quad tenors 10/12/13/14 in", "small_quints": "Small quint tenors 6/8/10/12/13 in",
 		"large_quints": "Large quint tenors 6/10/12/13/14 in", "sextets": "Sextet tenors 6/6/10/12/13/14 in"}
 	for s in labels:

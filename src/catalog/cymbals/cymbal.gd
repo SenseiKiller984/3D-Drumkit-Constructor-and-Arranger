@@ -126,7 +126,7 @@ func build(p: Dictionary) -> Node3D:
 func strike_points(p: Dictionary) -> Array[Dictionary]:
 	var r := Units.to_m(p["size"], "in") * 0.5
 	var y := surface_height(_profile(p), r * 0.75, p.get("inverted", false), p["weight"])
-	return [{"id": "bow", "label": "Bow", "limb": "hand", "pos": Vector3(0, y, 0), "normal": Vector3.UP, "ring": r * 0.75}]
+	return [{"id": "bow", "label": "Bow", "limb": "hand", "pos": Vector3(0, y, 0), "normal": Vector3.UP, "ring": r * 0.75, "radius": r}]
 
 
 ## "Crash cymbal 18 in, low volume, with O-Zone holes and rivets".
