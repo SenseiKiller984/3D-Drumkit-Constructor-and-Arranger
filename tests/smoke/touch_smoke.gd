@@ -203,6 +203,8 @@ static func _page(main: Node, id: String) -> Control:
 			return (main.touch_shell as TouchShell).tools_tab
 		"room":
 			return main.room_panel
+		"mics":
+			return main.mics_panel
 		"tips":
 			return main.tips_panel
 	return null

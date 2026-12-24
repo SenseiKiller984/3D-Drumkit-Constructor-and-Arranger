@@ -8,7 +8,10 @@ extends Control
 ## - Phone, sideways: top bar over the 3D view, a panel that slides in from the
 ##   right, and a tab rail on the right.
 ## - Tablet: top bar; the catalog, the 3D view and a right-hand column (Edit,
-##   Kit, Tools, Room, Tips) side by side.
+##   Kit, Tools, Room, Mics, Tips) side by side.
+##
+## A phone has no Mics tab: its Room tab has a Room | Mics switch over the two
+## panels (see show_mics).
 ##
 ## One box flips between a column and a row, so the 3D view keeps the same
 ## parent in every layout and is never taken out of the scene. Only the panels
@@ -18,13 +21,13 @@ extends Control
 signal layout_changed(layout: String, portrait: bool)
 ## How much of the 3D view the panel covers changed (see view_inset).
 signal inset_changed(inset: Vector2)
-## The open tab changed (see current_tab).
+## The open tab or page changed (see current_tab and shown_page).
 signal tab_changed(id: String)
 
 ## Tab id -> the part that is its page.
-const PAGES := {"parts": "catalog", "edit": "properties", "kit": "kit_tab", "tools": "tools_tab", "room": "room_tab", "tips": "tips_tab"}
+const PAGES := {"parts": "catalog", "edit": "properties", "kit": "kit_tab", "tools": "tools_tab", "room": "room_tab", "mics": "mics_tab", "tips": "tips_tab"}
 ## The tabs of the tablet's right-hand column.
-const RIGHT_PAGES := ["edit", "kit", "tools", "room", "tips"]
+const RIGHT_PAGES := ["edit", "kit", "tools", "room", "mics", "tips"]
 
 var layout := ""
 var portrait := false
@@ -58,6 +61,9 @@ var _right_col := VBoxContainer.new()
 var _page_host := PanelContainer.new()
 var _right_keyboard_gap := Control.new()  # tablet: room under the right column for the keyboard
 var _stash := Control.new()        # parts the current layout doesn't show
+var _room_page := VBoxContainer.new() # phone: the Room tab's page
+var _switch := HBoxContainer.new()    # its Room | Mics buttons
+var _mics_on := false                 # which of the two it shows
 var _inset := Vector2.ZERO
 var _app = null                    # main (setup): the selection and the camera
 var _sel_box := AABB()             # world bounds of the selected pieces
@@ -116,10 +122,28 @@ func _init() -> void:
 	panel.name = "Panel"
 	panel.state_changed.connect(_on_panel_state)
 	_stash.add_child(panel)
+	_room_page.name = "RoomPage"
+	_switch.name = "RoomMicsSwitch"
+	_room_page.add_child(_switch)
+	var group := ButtonGroup.new()
+	for choice in [["Room", false], ["Mics", true]]:
+		var b := Button.new()
+		b.text = choice[0]
+		b.toggle_mode = true
+		b.button_group = group
+		b.focus_mode = Control.FOCUS_NONE
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size.y = LayoutRules.TOUCH_TARGET
+		var mics: bool = choice[1]
+		b.pressed.connect(func() -> void: _set_mics(mics))
+		_switch.add_child(b)
+	_stash.add_child(_room_page)
+	_show_room_half()
 
 
 ## Takes the parts to arrange: "view_area", "catalog", "properties",
-## "kit_tab", "tools_tab", "room_tab", "tips_tab" and "top_bar".
+## "kit_tab", "tools_tab", "room_tab", "mics_tab", "tips_tab" and "top_bar".
+## A page whose part isn't given is left out.
 func setup_parts(parts: Dictionary) -> void:
 	_parts = parts
 	top_bar = parts["top_bar"]
@@ -130,7 +154,8 @@ func setup_parts(parts: Dictionary) -> void:
 	_move(view, _middle, 0)
 	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for id in PAGES:
-		_move(parts[PAGES[id]], _stash)
+		if parts.has(PAGES[id]):
+			_move(parts[PAGES[id]], _stash)
 
 
 ## Builds the real parts from the app's panels and toolbar, then takes them.
@@ -172,8 +197,9 @@ func setup(main: Control) -> void:
 	var cat: CatalogPanel = app.catalog
 	cat.set_touch(true)
 	var room: RoomPanel = app.room_panel
+	var mics: MicsPanel = app.mics_panel
 	var tips: TipsPanel = app.tips_panel
-	for sc: ScrollContainer in [props.scroll_container(), kit.scroll_container(), tools.scroll_container(), room.scroll_container(), tips.scroll_container()]:
+	for sc: ScrollContainer in [props.scroll_container(), kit.scroll_container(), tools.scroll_container(), room.scroll_container(), mics.scroll_container(), tips.scroll_container()]:
 		TouchScroll.new().attach(sc)
 	setup_parts({
 		"view_area": (app.view_container as Control).get_parent(),
@@ -182,6 +208,7 @@ func setup(main: Control) -> void:
 		"kit_tab": kit,
 		"tools_tab": tools,
 		"room_tab": room,
+		"mics_tab": mics,
 		"tips_tab": tips,
 		"top_bar": bar,
 	})
@@ -198,6 +225,8 @@ func relayout_for(size_: Vector2) -> void:
 		return
 	if layout != "" and on_cancel_drag.is_valid():
 		on_cancel_drag.call()
+	var tab_before := _tab
+	var page_before := shown_page()
 	_relaying = true
 	if lay == LayoutRules.PHONE:
 		_arrange_phone(port)
@@ -207,6 +236,9 @@ func relayout_for(size_: Vector2) -> void:
 	layout = lay
 	portrait = port
 	layout_changed.emit(layout, portrait)
+	# A tab changed while arranging was told under the old layout: tell again.
+	if _tab != tab_before or shown_page() != page_before:
+		tab_changed.emit(_tab)
 	_update_inset()
 
 
@@ -238,6 +270,39 @@ func open_tab(id: String) -> void:
 ## The open tab: on a phone "" while the panel is closed.
 func current_tab() -> String:
 	return _tab
+
+
+## The page on show: the open tab, but "mics" for a phone's Room tab switched
+## to Mics.
+func shown_page() -> String:
+	return "mics" if layout == LayoutRules.PHONE and _tab == "room" and _mics_on else _tab
+
+
+## Opens the Mics page: a tablet's tab, or a phone's Room tab switched to Mics.
+func show_mics() -> void:
+	if layout == LayoutRules.PHONE:
+		_set_mics(true)
+		open_tab("room")
+	else:
+		open_tab("mics")
+
+
+func _set_mics(on: bool) -> void:
+	var changed := on != _mics_on
+	_mics_on = on
+	_show_room_half()
+	if changed and _tab == "room":
+		tab_changed.emit(_tab)
+
+
+## Shows the half of a phone's Room tab the switch is on, and presses it.
+func _show_room_half() -> void:
+	for i in _switch.get_child_count():
+		(_switch.get_child(i) as Button).set_pressed_no_signal((i == 1) == _mics_on)
+	for id in ["room", "mics"]:
+		var c: Control = _parts.get(PAGES[id])
+		if c != null and c.get_parent() == _room_page:
+			c.visible = (id == "mics") == _mics_on
 
 
 ## The px of the 3D view the panel covers when settled: x from the right,
@@ -332,7 +397,7 @@ static func keyboard_height() -> float:
 
 ## Makes room for the on-screen keyboard (`h` logical px, 0 when hidden): the
 ## phone's panel goes full height; a tablet's right column (Edit, Kit, Tools,
-## Room, Tips) ends above the keyboard. Either way the field being edited
+## Room, Mics, Tips) ends above the keyboard. Either way the field being edited
 ## scrolls into view.
 func set_keyboard_height(h: float) -> void:
 	h = maxf(h, 0.0)
@@ -415,11 +480,23 @@ func _arrange_phone(port: bool) -> void:
 	_outer.vertical = port
 	_right_keyboard_gap.custom_minimum_size.y = 0.0
 	_move(_right_col, _stash)
+	# A tablet's Mics or Room tab is the phone's Room tab, switched to match.
+	if layout == LayoutRules.TABLET and _tab in ["room", "mics"]:
+		_mics_on = _tab == "mics"
+		_tab = "room"
 	for id in PAGES:
+		if not _parts.has(PAGES[id]):
+			continue
 		var c: Control = _parts[PAGES[id]]
 		c.custom_minimum_size.x = 0
-		if not panel.has_page(id):
+		if id == "room" or id == "mics":
+			c.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			_move(c, _room_page)
+		elif not panel.has_page(id):
 			panel.add_page(id, c)
+	if not panel.has_page("room"):
+		panel.add_page("room", _room_page)
+	_show_room_half()
 	_move(panel, _middle)
 	panel.side = not port
 	strip.visible = true
@@ -435,9 +512,12 @@ func _arrange_phone(port: bool) -> void:
 func _arrange_tablet() -> void:
 	_outer.vertical = true
 	strip.visible = false
+	var tab := "mics" if shown_page() == "mics" else _tab
 	for id in PAGES:
 		if panel.has_page(id):
-			panel.take_page(id)
+			var page := panel.take_page(id)
+			if page == _room_page:
+				_stash.add_child(page)
 	_move(panel, _stash)
 	var cat: Control = _parts["catalog"]
 	cat.custom_minimum_size.x = LayoutRules.CATALOG_WIDTH
@@ -446,16 +526,19 @@ func _arrange_tablet() -> void:
 	_move(_right_col, _body)
 	_body.move_child(_right_col, -1)
 	for id in RIGHT_PAGES:
+		if not _parts.has(PAGES[id]):
+			continue
 		var c: Control = _parts[PAGES[id]]
 		c.custom_minimum_size.x = 0
 		_move(c, _page_host)
-	_show_right(_tab if _tab in RIGHT_PAGES else "edit")
+	_show_right(tab if tab in RIGHT_PAGES else "edit")
 
 
 func _show_right(id: String) -> void:
 	_tab = id
 	for pid in RIGHT_PAGES:
-		(_parts[PAGES[pid]] as Control).visible = pid == id
+		if _parts.has(PAGES[pid]):
+			(_parts[PAGES[pid]] as Control).visible = pid == id
 	right_strip.set_current(id)
 
 

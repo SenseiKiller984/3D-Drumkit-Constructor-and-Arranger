@@ -214,8 +214,8 @@ func test_phone_has_a_room_tab() -> void:
 	s.queue_free()
 
 func test_tablet_right_tabs_include_room() -> void:
-	assert_eq(LayoutRules.TABLET_TABS.map(func(t): return t["id"]), ["edit", "kit", "tools", "room", "tips"])
-	assert_eq(TouchShell.RIGHT_PAGES, ["edit", "kit", "tools", "room", "tips"])
+	assert_eq(LayoutRules.TABLET_TABS.map(func(t): return t["id"]), ["edit", "kit", "tools", "room", "mics", "tips"])
+	assert_eq(TouchShell.RIGHT_PAGES, ["edit", "kit", "tools", "room", "mics", "tips"])
 	var s := _shell()
 	s.relayout_for(Vector2(1280, 800))
 	s.open_tab("room")

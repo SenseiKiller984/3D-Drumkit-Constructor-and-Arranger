@@ -1,12 +1,12 @@
 class_name RightPanel
 extends VBoxContainer
-## The desktop layout's right column: an Edit | Room | Tips row above the
-## properties panel, the Room tab or the Tips page. (The touch layouts take
-## the panels as their own tab pages.)
+## The desktop layout's right column: an Edit | Room | Mics | Tips row above
+## the properties panel, the Room tab, the Mics page or the Tips page. (The
+## touch layouts take the panels as their own tab pages.)
 
 signal page_changed(id: String)
 
-const PAGES := [["edit", "Edit"], ["room", "Room"], ["tips", "Tips"]]
+const PAGES := [["edit", "Edit"], ["room", "Room"], ["mics", "Mics"], ["tips", "Tips"]]
 
 var _pages := {}
 var _buttons := {}
@@ -18,8 +18,8 @@ func _init() -> void:
 	add_theme_constant_override("separation", 0)
 
 
-## `pages` is {"edit": PropertiesPanel, "room": RoomPanel, "tips": TipsPanel};
-## the row has a button for each page given.
+## `pages` is {"edit": PropertiesPanel, "room": RoomPanel, "mics": MicsPanel,
+## "tips": TipsPanel}; the row has a button for each page given.
 func setup(pages: Dictionary) -> void:
 	_pages = pages
 	var row := HBoxContainer.new()

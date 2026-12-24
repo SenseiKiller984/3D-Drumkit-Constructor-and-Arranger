@@ -40,8 +40,10 @@ var toolbar: Toolbar
 var catalog: CatalogPanel
 var properties: PropertiesPanel
 var room_panel: RoomPanel
+var mics_panel: MicsPanel
 var tips_panel: TipsPanel
-## The desktop layout's right column: properties, the Room tab or the Tips page.
+## The desktop layout's right column: properties, the Room tab, the Mics page
+## or the Tips page.
 var right_panel: RightPanel
 ## What the Room tab shows; {} while it isn't shown or the walls are off.
 var room_result: Dictionary
@@ -62,6 +64,10 @@ var tips_refreshes := 0
 var fix_rounds := 0
 ## As _room_due, for the tips.
 var _tips_due := false
+## As _room_due, for the Mics page.
+var _mics_due := false
+## What the Mics page was last given: [rows, summary].
+var _mics_view := []
 ## The kit's world and measure the shown tips come from.
 var _tips_world := {}
 var _tips_measured := {}
@@ -216,6 +222,7 @@ func _setup_touch() -> void:
 	touch_shell.setup(self)
 	touch_shell.tab_changed.connect(func(_id: String) -> void:
 		refresh_room()
+		refresh_mics()
 		refresh_tips())
 	get_node("Layout").visible = false
 	touch_shell.on_cancel_drag = func() -> void:
@@ -406,10 +413,11 @@ func _build_layout() -> void:
 	_build_toast(area)
 	properties = PropertiesPanel.new()
 	room_panel = RoomPanel.new()
+	mics_panel = MicsPanel.new()
 	tips_panel = TipsPanel.new()
 	right_panel = RightPanel.new()
 	middle.add_child(right_panel)
-	right_panel.setup({"edit": properties, "room": room_panel, "tips": tips_panel})
+	right_panel.setup({"edit": properties, "room": room_panel, "mics": mics_panel, "tips": tips_panel})
 	status_bar = StatusBar.new()
 	layout.add_child(status_bar)
 	file_actions = FileActions.new()
@@ -483,9 +491,13 @@ func _wire() -> void:
 	properties.add_rug_requested.connect(func() -> void: add_part("drum_rug", Vector2(0, -0.2)))
 	right_panel.page_changed.connect(func(_id: String) -> void:
 		refresh_room()
+		refresh_mics()
 		refresh_tips())
 	room_panel.show_spot_requested.connect(show_tip_spot)
 	room_panel.add_requested.connect(add_room_piece)
+	room_panel.mics_requested.connect(open_mics)
+	mics_panel.mic_up_requested.connect(mic_up)
+	mics_panel.row_pressed.connect(edit_piece)
 	tips_panel.show_requested.connect(show_tip_piece)
 	tips_panel.fix_requested.connect(apply_tip_fix)
 	file_actions.toast_requested.connect(show_toast)
@@ -556,6 +568,9 @@ func _on_store_changed(reason: String) -> void:
 	_queue_room()
 	_drop_fixes()
 	_queue_tips()
+	# Mic up's own line goes up after its change, so it outlasts this.
+	mics_panel.show_result("")
+	_queue_mics()
 	catalog.set_room_shown(RoomGeometry.enabled(store.doc["environment"]))
 	status_bar.show_doc(store.doc)
 	if _warn_timer != null:
@@ -566,7 +581,7 @@ func _on_store_changed(reason: String) -> void:
 ## Whether the Room tab is the page or tab on show.
 func room_shown() -> bool:
 	if touch_shell != null:
-		return touch_shell.current_tab() == "room"
+		return touch_shell.shown_page() == "room"
 	return right_panel.current() == "room"
 
 
@@ -608,6 +623,67 @@ func show_tip_spot(index: int) -> void:
 	var view := RoomPanel.spot_view(store.doc["environment"], room_result["tips"][index]["spot"])
 	camera_rig.look_at_spot(view["point"], view["normal"], view["distance"])
 	room_view.highlight_spot(_tip_outlines[index])
+
+
+# --- mics ----------------------------------------------------------------
+
+## Whether the Mics page or tab is the one on show.
+func mics_shown() -> bool:
+	if touch_shell != null:
+		return touch_shell.shown_page() == "mics"
+	return right_panel.current() == "mics"
+
+
+## Works the input list out at the end of this frame, once however many edits
+## come before it (as _queue_room).
+func _queue_mics() -> void:
+	if not _mics_due:
+		_mics_due = true
+		_refresh_mics_if_due.call_deferred()
+
+
+func _refresh_mics_if_due() -> void:
+	if _mics_due:
+		refresh_mics()
+
+
+## While the Mics page is shown, works out the input list and shows it, unless
+## that is what it already shows: a press held across a rebuild of the rows
+## would be lost. A page or tab change calls it at once.
+func refresh_mics() -> void:
+	_mics_due = false
+	if not mics_shown():
+		return
+	var view := [InputList.rows(store.doc, kit_view.latest_world()), InputList.summary(store.doc)]
+	if view == _mics_view:
+		return
+	_mics_view = view
+	mics_panel.show_inputs(view[0], view[1])
+
+
+## Mics up the kit as one undo step and says what it did. The list follows
+## from the kit's change.
+func mic_up(choice: String, vocal: bool) -> void:
+	var r := MicUp.run(store, kit_view.latest_world(), choice, vocal)
+	mics_panel.show_result(r["message"])
+
+
+func open_mics() -> void:
+	if touch_shell != null:
+		touch_shell.show_mics()
+	else:
+		right_panel.show_page("mics")
+
+
+## Selects piece `id` and opens it in Edit.
+func edit_piece(id: String) -> void:
+	if KitDoc.index_of(store.doc, id) < 0:
+		return
+	select(PackedStringArray([id]))
+	if touch_shell != null:
+		touch_shell.open_tab("edit")
+	else:
+		right_panel.show_page("edit")
 
 
 # --- arrangement tips ----------------------------------------------------

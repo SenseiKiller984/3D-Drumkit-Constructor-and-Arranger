@@ -72,3 +72,10 @@ func test_the_view_renders_at_the_screen_pixel_count() -> void:
 	assert_near(v.scaling_3d_scale, 1.5, 1e-6, "a 1.5x screen renders the 3D at 1.5x")
 	TouchMode.scale = was
 	c.free()
+
+
+func test_tablet_has_a_mics_tab_and_phone_keeps_six() -> void:
+	assert_eq(LayoutRules.PHONE_TABS.size(), 6)
+	var tablet: Array = LayoutRules.TABLET_TABS.map(func(t: Dictionary) -> String: return t["id"])
+	assert_has(tablet, "mics")
+	assert_eq(tablet.find("mics"), tablet.find("room") + 1, "after Room")

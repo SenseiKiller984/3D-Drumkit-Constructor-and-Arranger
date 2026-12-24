@@ -39,6 +39,7 @@ const TABLET_TABS := [
 	{"id": "kit", "label": "Kit"},
 	{"id": "tools", "label": "Tools"},
 	{"id": "room", "label": "Room"},
+	{"id": "mics", "label": "Mics"},
 	{"id": "tips", "label": "Tips"},
 ]
 

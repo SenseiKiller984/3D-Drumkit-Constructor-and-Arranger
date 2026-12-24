@@ -9,6 +9,7 @@ extends PanelPage
 
 signal show_spot_requested(tip_index: int)
 signal add_requested(spec: Dictionary)
+signal mics_requested()
 
 const WALLS_OFF := "Turn on Walls to work out the room's acoustics"
 ## [setting key, label, practice room only]
@@ -222,6 +223,8 @@ func _fill_results(r: Dictionary) -> void:
 	_text(_results, r["verdict"]["title"], "TitleLabel")
 	for line in r["verdict"]["lines"]:
 		_text(_results, line)
+	if (r["verdict"]["title"] as String).begins_with("Mics needed"):
+		_button(_results, "Mic up the kit").pressed.connect(func() -> void: mics_requested.emit())
 
 
 func _fill_tips(r: Dictionary) -> void:
