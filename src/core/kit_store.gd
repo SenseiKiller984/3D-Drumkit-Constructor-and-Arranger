@@ -155,9 +155,11 @@ func add_items(specs: Array, updates: Dictionary = {}, find_room: bool = false) 
 ## What add_items would do, without doing it: {"work": the kit as it would
 ## be, "ids": the new items' ids in spec order, "reason": "" when it would be
 ## accepted, else the notice add_items would show}. The kit, its history and
-## its signals are untouched.
-func try_add(specs: Array, updates: Dictionary = {}, find_room: bool = false) -> Dictionary:
-	var work: Dictionary = doc.duplicate(true)
+## its signals are untouched. A `base` that isn't empty is built on (and
+## checked against) in place of the kit, and is left as it was.
+func try_add(specs: Array, updates: Dictionary = {}, find_room: bool = false, base: Dictionary = {}) -> Dictionary:
+	var from: Dictionary = base if not base.is_empty() else doc
+	var work: Dictionary = from.duplicate(true)
 	var ids := PackedStringArray()
 	for uid in updates:
 		var idx := KitDoc.index_of(work, uid)
@@ -205,7 +207,7 @@ func try_add(specs: Array, updates: Dictionary = {}, find_room: bool = false) ->
 		moved[id] = true
 	for uid in updates:
 		moved[uid] = true
-	var check := {}
+	var check := {"base": from}
 	var reason := _new_overlap(work, moved, check)
 	if reason != "" and find_room:
 		for id in ids:
@@ -219,6 +221,16 @@ func try_add(specs: Array, updates: Dictionary = {}, find_room: bool = false) ->
 		for id in unplugged:
 			work["items"][KitDoc.index_of(work, id)]["params"].merge(Patch.auto_plug(work, world, id), true)
 	return {"work": work, "ids": ids, "reason": reason}
+
+
+## Makes `work` the kit as one undo step. Only for a copy built from the
+## current kit through try_add or with_changes.
+func commit(work: Dictionary) -> void:
+	if work == doc:
+		return
+	_snapshot()
+	doc = work
+	changed.emit("items")
 
 
 ## Changes a piece's params. A change that would put pieces through each

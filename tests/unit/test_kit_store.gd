@@ -239,3 +239,65 @@ func test_replace_doc_is_one_undo_step() -> void:
 	assert_eq(s.doc["name"], "Other", "the store keeps its own copy")
 	assert_true(s.undo())
 	assert_eq(KitDoc.find_item(s.doc, id)["type"], "fx_post")
+
+
+## A boom stand at (x, 0) holding an instrument mic, as try_add specs.
+func _mic_specs(x: float) -> Array:
+	return [
+		{"ref": "s", "type": "boom_mic_stand", "placement": KitDoc.floor_placement(x, 0)},
+		{"type": "instrument_mic", "placement": {"kind": "mount", "parent_ref": "s", "socket": "clip"}},
+	]
+
+
+func test_try_add_on_a_base_and_commit_is_one_undo_step() -> void:
+	var s := KitStore.new()
+	s.add_item("fx_post", KitDoc.floor_placement(0, 4))
+	var before := s.doc.duplicate(true)
+	var reasons := []
+	s.changed.connect(func(r): reasons.append(r))
+	var r1 := s.try_add(_mic_specs(0.0))
+	var first: Dictionary = r1["work"].duplicate(true)
+	var r2 := s.try_add(_mic_specs(2.0), {}, false, r1["work"])
+	assert_eq([r1["reason"], r2["reason"]], ["", ""])
+	assert_eq(r1["work"], first, "the base is left alone")
+	assert_eq(s.doc, before, "nothing lands before commit")
+	s.commit(r2["work"])
+	assert_eq(reasons, ["items"])
+	for id in Array(r1["ids"]) + Array(r2["ids"]):
+		assert_false(KitDoc.find_item(s.doc, id).is_empty())
+	assert_eq(s.doc["items"].size(), 5)
+	assert_true(s.undo())
+	assert_eq(s.doc, before)
+
+
+func test_try_add_checks_and_plugs_against_the_base() -> void:
+	var s := KitStore.new()
+	var r1 := s.try_add([{"type": "stage_box", "placement": KitDoc.floor_placement(3, 0)}])
+	var r2 := s.try_add(_mic_specs(0.0), {}, false, r1["work"])
+	assert_eq(r2["reason"], "")
+	assert_eq(KitDoc.find_item(r2["work"], r2["ids"][1])["params"]["plug"], r1["ids"][0])
+	# A stand where the base already has one.
+	var clash := s.try_add(_mic_specs(0.0), {}, false, r2["work"])
+	assert_true(clash["reason"].contains("would go through"), clash["reason"])
+
+
+func test_with_changes_on_a_try_add_base_then_commit_is_one_undo_step() -> void:
+	var s := KitStore.new()
+	var before := s.doc.duplicate(true)
+	var r := s.try_add(_mic_specs(0.0))
+	var mic: String = r["ids"][1]
+	var work := KitStore.with_changes(r["work"], [{"id": mic, "params": {"tilt": 30.0}}])
+	s.commit(work)
+	assert_eq(KitDoc.find_item(s.doc, mic)["params"]["tilt"], 30.0)
+	assert_true(s.undo())
+	assert_eq(s.doc, before)
+	assert_false(s.can_undo())
+
+
+func test_commit_of_the_kit_as_it_is_does_nothing() -> void:
+	var s := KitStore.new()
+	var reasons := []
+	s.changed.connect(func(r): reasons.append(r))
+	s.commit(s.doc.duplicate(true))
+	assert_false(s.can_undo())
+	assert_eq(reasons, [])
