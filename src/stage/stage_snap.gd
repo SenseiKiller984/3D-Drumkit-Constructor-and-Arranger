@@ -102,11 +102,12 @@ static func snap(doc: Dictionary, item: Dictionary, x: float, z: float, rot_y: f
 ## - A deck: there, then edge to edge beside the outline of the decks at its
 ##   level (StageRules.at_level), past its +X, -X, +Z and -Z sides
 ##   (StageDecks.beside); each snapped.
-## - Stairs, a ramp or a dock: at the nearest free edge, however far.
+## - Stairs, a ramp, a dock or a PA wing: at the nearest free edge, however
+##   far.
 ## - Anything else: as snap has it.
 static func click_spots(doc: Dictionary, item: Dictionary, x: float, z: float, rot_y: float) -> Array[Dictionary]:
 	var type_id: String = item["type"]
-	if FACING.has(type_id):
+	if FACING.has(type_id) or type_id == "pa_wing":
 		return [snap(doc, item, x, z, rot_y, INF)]
 	var out: Array[Dictionary] = [snap(doc, item, x, z, rot_y)]
 	if type_id != "stage_deck":

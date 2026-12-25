@@ -602,34 +602,44 @@ func duplicate_items(ids: PackedStringArray) -> PackedStringArray:
 
 
 ## Why the copies `copied` in `work` (root `root_id`, a copy of `item`) can't
-## go on: a stage rule (StageRules.refusal: a piece built for you), or no room
-## for them; "" when they can, moved to where there is room. A deck's copy
-## goes edge to edge beside it, on the first free side (_beside), as decks
-## can't overlap; any other moves to the nearest room (_find_room).
+## go on, with every check a hand edit gets (_blocked); "" when they can,
+## moved to where they can. A piece built for you can't be copied anywhere
+## (StageRules.refusal). A deck's, a PA wing's or a dock's copy (STANDING)
+## goes edge to edge beside it, on the first side the store takes
+## (_beside), as they can't overlap; when none, it is refused with the
+## first side's reason. Any other moves to the nearest room (_find_room).
 func _copy_refused(work: Dictionary, root_id: String, copied: Dictionary, item: Dictionary) -> String:
 	var refused := StageRules.refusal(doc, work)
 	if refused != "" and refused != StageRules.OVERLAP:
 		return refused  # A piece built for you, wherever its copy goes.
 	var check := {}
-	var no_room := "There is no room for a copy of the %s." % _type_name(item["type"]).to_lower()
-	if item["type"] == "stage_deck" and item["placement"]["kind"] == "floor":
+	if _stands(item):
 		var idx := KitDoc.index_of(work, root_id)
+		var first := ""
 		for spot in _beside(item):
 			work["items"][idx]["placement"] = spot
 			_settle(work, doc)
-			if _blocked(work, copied, check) == "":
+			var why := _blocked(work, copied, check)
+			if why == "":
 				return ""
-		return no_room
-	if _new_overlap(work, copied, check) != "" and not _find_room(work, root_id, copied, check):
-		return no_room
+			if first == "":
+				first = why
+		return first
+	if _blocked(work, copied, check) != "" and not _find_room(work, root_id, copied, check):
+		return "There is no room for a copy of the %s." % _type_name(item["type"]).to_lower()
 	return ""
 
 
-## The spots edge to edge beside floor deck `item`, turned as it is: to +X,
-## -X, +Z and -Z of it (StageDecks.beside).
+## Whether `item` is a deck, a PA wing or a dock on the floor (STANDING).
+static func _stands(item: Dictionary) -> bool:
+	return StageRules.STANDING.has(item["type"]) and item["placement"]["kind"] == "floor"
+
+
+## The spots edge to edge beside `item` (_stands), turned as it is: past the
+## +X, -X, +Z and -Z sides of its top (StageSurface.SOURCES, StageDecks.beside).
 static func _beside(item: Dictionary) -> Array[Dictionary]:
 	var p: Dictionary = item["placement"]
-	var r := StageDecks.footprint_of(item)
+	var r: Rect2 = (StageSurface.SOURCES[item["type"]]["rect"] as Callable).call(item)
 	var out: Array[Dictionary] = []
 	for at in StageDecks.beside(r, r.size, r.get_center()):
 		out.append(KitDoc.floor_placement(at.x, at.y, p["rot_y"]))
@@ -641,7 +651,7 @@ func _placement_for_copy(work: Dictionary, item: Dictionary, world: Dictionary) 
 	if RoomPieces.is_room_piece(item):
 		return RoomPieces.copy_placement(work, item)
 	if p["kind"] == "floor":
-		if item["type"] == "stage_deck":
+		if _stands(item):
 			return _beside(item)[0]
 		return KitDoc.floor_placement(float(p["x"]) + 0.25, p["z"], p["rot_y"])
 	var parent := KitDoc.find_item(work, p["parent"])

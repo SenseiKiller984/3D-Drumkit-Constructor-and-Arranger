@@ -916,3 +916,66 @@ func test_decks_and_wings_cant_overlap_at_one_level() -> void:
 	var on := s.add_item("stage_deck", KitDoc.floor_placement(5.0, -2.0), {"size": "1x1", "height": h})
 	assert_true(on != "", "a deck over the wing, higher, is allowed")
 	assert_near(KitDoc.find_item(s.doc, on)["params"]["base"], float(wing["params"]["height"]), 1e-6, "standing on the wing")
+
+
+# --- Fix round 3 ------------------------------------------------------------
+
+## Asserts the STANDING piece `id` of `s` is through no other at its level.
+func _through_none(s: KitStore, id: String, what: String) -> void:
+	var it := KitDoc.find_item(s.doc, id)
+	for other: Dictionary in s.doc["items"]:
+		if other["id"] != id and StageRules.STANDING.has(other["type"]) and other["placement"]["kind"] == "floor":
+			assert_false(StageRules.through(it, other), "%s: not through %s at %s" % [what, other["type"], other["placement"]])
+
+
+## Ctrl+D on `id` of `s`: one copy, through no top at its level, with no
+## notice; one undo takes it away.
+func _assert_copies_clear(s: KitStore, id: String, what: String) -> void:
+	var notices := []
+	s.notice.connect(func(t: String) -> void: notices.append(t))
+	var was := s.doc.duplicate(true)
+	var copies := s.duplicate_items(PackedStringArray([id]))
+	assert_eq(copies.size(), 1, what + ": copied")
+	assert_eq(notices, [], what + ": with no notice")
+	if copies.size() == 1:
+		_through_none(s, copies[0], what + "'s copy")
+	assert_true(s.undo())
+	assert_eq(s.doc, was, what + ": one undo takes the copy away")
+
+
+func test_a_copied_wing_goes_beside_it() -> void:
+	var s := _metric()
+	s.set_setting("environment.stage.wings", true)
+	s.set_setting("environment.stage.build", "decks")
+	var right := ""
+	for it: Dictionary in _of(s, "pa_wing"):
+		if float(it["placement"]["x"]) > 0.0:
+			right = it["id"]
+	_assert_copies_clear(s, right, "the right wing")
+
+
+func test_a_copied_dock_goes_beside_it() -> void:
+	var s := _by_hand()
+	var dock := s.add_item("loading_dock", KitDoc.floor_placement(0.0, 4.0))
+	assert_true(dock != "", "setup: a dock behind the stage")
+	_assert_copies_clear(s, dock, "the dock")
+
+
+## A PA wing clicked from the catalog over the stage goes flush against the
+## stage's nearest free side.
+func test_a_clicked_wing_goes_flush_with_the_stage() -> void:
+	var s := _by_hand()
+	var notices := []
+	s.notice.connect(func(t: String) -> void: notices.append(t))
+	var ids := _click(s, "pa_wing", Vector2.ZERO)
+	assert_eq(notices, [], "no refusal")
+	assert_eq(ids.size(), 1, "a wing added")
+	if ids.size() != 1:
+		return
+	_through_none(s, ids[0], "the wing")
+	var wing := KitDoc.find_item(s.doc, ids[0])
+	var r: Rect2 = (StageSurface.SOURCES["pa_wing"]["rect"] as Callable).call(wing)
+	var stage := Rect2(-4.0, -3.0, 8.0, 6.0)
+	var flush := [absf(r.end.x - stage.position.x), absf(r.position.x - stage.end.x), absf(r.end.y - stage.position.y), absf(r.position.y - stage.end.y)]
+	assert_near(flush.min(), 0.0, 1e-6, "flush against a side (%s)" % r)
+	assert_true(r.grow(1e-3).intersects(stage), "beside the stage, not away from it (%s)" % r)
