@@ -11,6 +11,7 @@ const ROOF := "The truss would go through the roof."
 const OUTDOORS := "The roof canopy is for the Outdoor setting."
 const SIZES_ITSELF := "The roof canopy sizes itself round the stage in Built for you. Choose Deck by deck on the Kit tab to size it by hand."
 const NO_ANCHOR := "Outdoors a chain hoist hangs from the roof canopy's grid."
+const ONE_CANOPY := "The kit already has a roof canopy."
 const WALLS := ["back_wall", "left_wall", "right_wall"]
 ## Metres: the roof's thickness as drawn, and its pitch.
 const ROOF_THICK := 0.02
@@ -441,7 +442,7 @@ func test_canopy_built_for_you_is_the_sliders() -> void:
 	assert_eq(notices.size(), 2, "so is its clear height")
 	assert_eq(s.set_placement(id, KitDoc.floor_placement(1.0, 0.0)), SIZES_ITSELF, "and a move")
 	assert_true(s.duplicate_items(PackedStringArray([id])).is_empty(), "nor a copy")
-	assert_eq(notices[-1], SIZES_ITSELF, "a copy is refused so")
+	assert_eq(notices[-1], ONE_CANOPY, "a copy is a second canopy")
 	assert_eq(_canopy(s).get("id"), id, "still up")
 	for build in ["auto", "decks"]:
 		s.set_setting("environment.stage.build", build)
@@ -705,19 +706,177 @@ func test_turning_the_ramp_off_leaves_the_back_wall_open() -> void:
 	assert_eq(_hung(s), ["left_wall", "right_wall"], "a slider doesn't hang it back")
 
 
-## Deck by deck the stage is the user's: stairs or a ramp through a scrim
-## take nothing down.
+## The walls of the kit's canopy that the stairs or ramp `id` crosses.
+func _crossed(s: KitStore, id: String) -> Array[String]:
+	var it := KitDoc.find_item(s.doc, id)
+	var r: Rect2 = (StageSurface.SOURCES[it["type"]]["rect"] as Callable).call(it)
+	return RoofCanopy.walls_crossed(_canopy(s), r)
+
+
+## Deck by deck the stage is the user's: stairs or a ramp laid by hand
+## through a scrim's wall take nothing down, whatever lays the stage out
+## again or works out what follows.
 func test_deck_by_deck_stairs_dont_take_a_scrim_down() -> void:
 	var s := _outdoor()
 	s.set_setting("environment.stage.build", "decks")
 	var scrims := _ids(_of(s, "scrim_wall"))
 	assert_eq(scrims.size(), 3, "setup: three scrims")
-	var run := StageStairs.run(0.6)
-	var stairs := s.add_item("stage_stairs", KitDoc.floor_placement(-4.0 - run * 0.5, 1.5, 90.0))
-	assert_true(stairs != "", "stairs by hand on the left edge")
+	# Stairs centred on the left wall's line, a ramp off the back edge.
+	var stairs := s.add_item("stage_stairs", KitDoc.floor_placement(-4.6, 1.5, 90.0))
+	assert_true(stairs != "", "stairs by hand through the left wall")
+	assert_eq(_crossed(s, stairs), ["left_wall"], "setup: the stairs cross the left wall")
 	var ramp := s.add_item("loading_ramp", KitDoc.floor_placement(2.0, 3.0 + LoadingRamp.run(0.6) * 0.5, 180.0))
-	assert_true(ramp != "", "a ramp by hand on the back edge")
+	assert_true(ramp != "", "a ramp by hand off the back edge")
+	assert_eq(_crossed(s, ramp), ["back_wall"], "setup: the ramp crosses the back wall")
 	assert_eq(_ids(_of(s, "scrim_wall")), scrims, "all three scrims still up")
+	# Relay (the sliders and the riser), and sync (a move, a canopy edit).
+	s.set_setting("environment.stage.width", 10.0)
 	s.set_setting("environment.stage.ramp", true)
 	s.set_setting("environment.riser.enabled", true)
-	assert_eq(_ids(_of(s, "scrim_wall")), scrims, "nor do the switches take one down")
+	assert_eq(s.set_placement(stairs, KitDoc.floor_placement(-4.6, 1.0, 90.0)), "", "the stairs moved along the wall")
+	s.update_params(_canopy(s)["id"], {"clear": 7.0})
+	assert_near(float(_canopy(s)["params"]["clear"]), 7.0, 1e-9, "setup: the canopy edited")
+	assert_eq(_crossed(s, stairs), ["left_wall"], "setup: still through the left wall")
+	assert_eq(_ids(_of(s, "scrim_wall")), scrims, "nothing takes one down")
+
+
+## Deck by deck the canopy switched on hangs no scrim on a wall the stairs
+## laid by hand already come through.
+func test_deck_by_deck_canopy_leaves_the_stairs_wall_open() -> void:
+	var s := _outdoor(false)
+	s.set_setting("environment.stage.build", "decks")
+	var stairs := s.add_item("stage_stairs", KitDoc.floor_placement(-4.6, 1.5, 90.0))
+	assert_true(stairs != "", "setup: stairs by hand where the left wall will be")
+	s.set_setting("environment.stage.canopy", true)
+	_assert_size(_canopy(s), [9.2, 7.2, 6.0, 0.0, 0.0, 0.0], "round the decks")
+	assert_eq(_crossed(s, stairs), ["left_wall"], "setup: the stairs cross the left wall")
+	_assert_walls(s, _canopy(s), "the stairs' wall open", ["back_wall", "right_wall"])
+
+
+## A roof canopy from the catalog outdoors is the kit's canopy: its switch
+## turns on and it takes the build mark, in the step that adds it. Built
+## for you lays it round the stage; Deck by deck it stays where it was put,
+## as big as it was. It comes bare. One undo takes it and the switch back.
+func test_a_catalog_canopy_turns_the_switch_on() -> void:
+	for build in ["auto", "decks"]:
+		var s := _outdoor(false)
+		s.set_setting("environment.stage.build", build)
+		var steps := s._undo.size()
+		var id := s.add_item("roof_canopy", KitDoc.floor_placement(2.0, -12.0), {"width": 12.0})
+		assert_true(id != "", build + ": a canopy from the catalog")
+		assert_eq(_of(s, "roof_canopy").size(), 1, build + ": one canopy")
+		var it := _canopy(s)
+		assert_eq([it.get("id"), it.get("built")], [id, "canopy"], build + ": the kit's canopy")
+		assert_true(s.doc["environment"]["stage"]["canopy"], build + ": its switch on")
+		assert_eq(_of(s, "scrim_wall"), [], build + ": bare")
+		assert_eq(s._undo.size(), steps + 1, build + ": in one step")
+		if build == "auto":
+			_assert_size(it, [9.2, 7.2, 6.0, 0.0, 0.0, 0.0], "Built for you: round the stage")
+		else:
+			_assert_size(it, [12.0, 8.0, 6.0, 2.0, -12.0, 0.0], "Deck by deck: where it was put, as big")
+		assert_true(s.undo(), build + ": undo")
+		assert_eq(_of(s, "roof_canopy"), [], build + ": no canopy")
+		assert_false(s.doc["environment"]["stage"]["canopy"], build + ": its switch off")
+	# With the riser on (Built for you lays out again on an edit) too.
+	var r := _outdoor(false)
+	r.set_setting("environment.riser.enabled", true)
+	assert_true(r.add_item("roof_canopy", KitDoc.floor_placement(2.0, -12.0)) != "", "with the riser")
+	_assert_size(_canopy(r), [9.2, 7.2, 6.0, 0.0, 0.0, 0.0], "with the riser: round the stage")
+	assert_true(r.doc["environment"]["stage"]["canopy"], "with the riser: its switch on")
+
+
+## One roof canopy a kit: a second is refused, from the catalog or as a
+## copy, in either way of building.
+func test_a_second_canopy_is_refused() -> void:
+	for build in ["auto", "decks"]:
+		var s := _outdoor()
+		s.set_setting("environment.stage.build", build)
+		var notices := []
+		s.notice.connect(func(t: String) -> void: notices.append(t))
+		var id: String = _canopy(s)["id"]
+		var before := s.doc.duplicate(true)
+		assert_eq(s.try_add([{"type": "roof_canopy", "placement": KitDoc.floor_placement(0.0, -20.0)}])["reason"], ONE_CANOPY, build + ": from the catalog")
+		assert_eq(s.add_item("roof_canopy", KitDoc.floor_placement(0.0, -20.0)), "", build + ": not added")
+		assert_eq(notices, [ONE_CANOPY], build + ": and said so")
+		assert_true(s.duplicate_items(PackedStringArray([id])).is_empty(), build + ": nor a copy")
+		assert_eq(notices, [ONE_CANOPY, ONE_CANOPY], build + ": said so, not that there's no room")
+		assert_eq(s.doc, before, build + ": the kit as it was")
+	var r := _outdoor()
+	r.set_setting("environment.riser.enabled", true)
+	assert_eq(r.try_add([{"type": "roof_canopy", "placement": KitDoc.floor_placement(0.0, -20.0)}])["reason"], ONE_CANOPY, "with the riser")
+	assert_eq(r.try_add([{"type": "roof_canopy", "placement": KitDoc.floor_placement(0.0, -20.0)},
+		{"type": "roof_canopy", "placement": KitDoc.floor_placement(0.0, 20.0)}])["reason"], ONE_CANOPY, "nor two at once")
+	var none := _outdoor(false)
+	assert_eq(none.try_add([{"type": "roof_canopy", "placement": KitDoc.floor_placement(0.0, -20.0)},
+		{"type": "roof_canopy", "placement": KitDoc.floor_placement(0.0, 20.0)}])["reason"], ONE_CANOPY, "two at once on a kit with none")
+
+
+## A kit with a canopy and its switch off (a file): the switch turned on
+## makes that canopy the kit's and adds none. Built for you lays it round
+## the stage; Deck by deck it stays as it was.
+func test_switching_the_canopy_on_keeps_the_one_there() -> void:
+	for build in ["auto", "decks"]:
+		var o := _outdoor(false)
+		o.set_setting("environment.stage.build", build)
+		var d := o.doc.duplicate(true)
+		var t := PartRegistry.get_type("roof_canopy")
+		d["items"].append({"id": "c1", "type": "roof_canopy", "params": t.defaults().merged({"width": 12.0}, true), "placement": KitDoc.floor_placement(2.0, -12.0), "locked": false})
+		var s := KitStore.new(d)
+		assert_eq(_of(s, "roof_canopy").size(), 1, build + ": setup: the file's canopy")
+		assert_false(s.doc["environment"]["stage"]["canopy"], build + ": setup: its switch off")
+		s.set_setting("environment.stage.canopy", true)
+		assert_eq(_of(s, "roof_canopy").size(), 1, build + ": still one canopy")
+		assert_eq([_canopy(s).get("id"), _canopy(s).get("built")], ["c1", "canopy"], build + ": the file's, now the kit's")
+		if build == "auto":
+			_assert_size(_canopy(s), [9.2, 7.2, 6.0, 0.0, 0.0, 0.0], "Built for you: round the stage")
+		else:
+			_assert_size(_canopy(s), [12.0, 8.0, 6.0, 2.0, -12.0, 0.0], "Deck by deck: as it was")
+	# Switched on with the kit's canopy up, nothing changes.
+	var k := _outdoor()
+	var id: String = _canopy(k)["id"]
+	k.set_setting("environment.stage.canopy", true)
+	assert_eq(_of(k, "roof_canopy").size(), 1, "one canopy")
+	assert_eq(_canopy(k)["id"], id, "the same")
+
+
+## A file with two canopies (made elsewhere) opens without trouble: Built
+## for you keeps one canopy built for it, as it does any piece it builds
+## (the first, its scrims with it); one of the user's beside it stays, and
+## Deck by deck both stay. Either way edits go on, a hoist hangs from the
+## lower grid and a third canopy is refused.
+func test_a_file_with_two_canopies() -> void:
+	var o := _outdoor()
+	var first: String = _canopy(o)["id"]
+	var t := PartRegistry.get_type("roof_canopy")
+	for build in ["auto", "decks"]:
+		for mark in ["canopy", ""]:
+			var what := "%s, %s: " % [build, "both built" if mark != "" else "one the user's"]
+			var d := o.doc.duplicate(true)
+			d["environment"]["stage"]["build"] = build
+			var c2 := {"id": "c2", "type": "roof_canopy", "params": t.defaults().merged({"clear": 5.0}, true), "placement": KitDoc.floor_placement(0.0, 0.0), "locked": false}
+			if mark != "":
+				c2["built"] = mark
+			d["items"].append(c2)
+			var r := KitFile.parse(KitFile.serialize(d))
+			assert_false(r.has("error"), what + "opens")
+			var s := KitStore.new(r["doc"])
+			assert_eq(_walls(s, first).size(), 3, what + "the first canopy and its scrims")
+			assert_true(s.doc["environment"]["stage"]["canopy"], what + "its switch on")
+			if build == "auto" and mark != "":
+				assert_eq(_ids(_of(s, "roof_canopy")), [first], what + "Built for you keeps the first")
+				continue
+			var both := [first, "c2"]
+			both.sort()
+			assert_eq(_ids(_of(s, "roof_canopy")), both, what + "both")
+			var truss := s.add_item("box_truss", KitDoc.floor_placement(0.0, -2.5), {"trim": 3.0})
+			assert_true(truss != "", what + "a truss under both")
+			var hoist := s.add_item("chain_hoist", KitDoc.mount_placement(truss, "top_pick", 0.5))
+			assert_true(hoist != "", what + "a hoist on it")
+			assert_near(float(_params(s, hoist)["chain"]), 5.0 - 3.69, 1e-6, what + "hanging from the lower grid")
+			assert_eq(s.try_add([{"type": "roof_canopy", "placement": KitDoc.floor_placement(0.0, -20.0)}])["reason"], ONE_CANOPY, what + "no third")
+			s.set_setting("environment.stage.width", 10.0)
+			assert_eq(_of(s, "roof_canopy").size(), 2, what + "both stay as the stage is laid out")
+			assert_eq(_walls(s, first).size(), 3, what + "the first's scrims too")
+			if build == "decks":
+				s.update_params("c2", {"width": 12.0})
+				assert_near(float(_params(s, "c2")["width"]), 12.0, 1e-9, what + "either canopy edited")

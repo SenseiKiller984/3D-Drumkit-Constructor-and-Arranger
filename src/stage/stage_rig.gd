@@ -14,6 +14,7 @@ const THROUGH_STAGE := "The truss would go through the stage."
 const TOWER_ON_GROUND := "A truss tower stands on the ground, not on the stage."
 const NO_ANCHOR := "Outdoors a chain hoist hangs from the roof canopy's grid."
 const OUTDOORS := "The roof canopy is for the Outdoor setting."
+const ONE_CANOPY := "The kit already has a roof canopy."
 ## The rig: truss pieces, towers and hoists, which sync keeps in step with
 ## each other and refusal checks (_fault).
 const RIG := ["box_truss", "truss_corner", "truss_tower", "chain_hoist"]
@@ -51,6 +52,17 @@ static func refusal(before: Dictionary, after: Dictionary) -> String:
 		if faults.has(it["id"]) and was.get(it["id"], "") != faults[it["id"]]:
 			return faults[it["id"]]
 	return ""
+
+
+## ONE_CANOPY when `after`, an edit of the kit `before`, has more roof
+## canopies than it and more than one: a kit has one roof canopy, so a
+## second from the catalog or as a copy is refused, while a file with two
+## (made elsewhere) can still be edited; else "".
+static func second_canopy(before: Dictionary, after: Dictionary) -> String:
+	var n := func(doc: Dictionary) -> int:
+		return doc["items"].filter(func(it: Dictionary) -> bool: return it["type"] == "roof_canopy").size()
+	var count: int = n.call(after)
+	return ONE_CANOPY if count > 1 and count > int(n.call(before)) else ""
 
 
 ## The roof canopies of `doc` on the floor, outdoors (none elsewhere): each

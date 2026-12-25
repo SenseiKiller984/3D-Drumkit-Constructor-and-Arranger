@@ -176,6 +176,8 @@ static func start_again(doc: Dictionary) -> void:
 ## come to come through has its scrim taken down, and none is hung back when
 ## they go. Deck by deck it keeps its size and its scrims, and goes up only
 ## with `place` (the switch just turned on) when there is none. With its
+## switch on and none built for it, the first roof canopy there (a file's)
+## is the kit's, bare as it was, and none goes up beside it. With its
 ## switch off, or not outdoors, there is none.
 ## The old pieces' ids go to new ones of their own kind and type, in order,
 ## so a piece that only moved is moved, not rebuilt, and is never rebuilt as
@@ -189,6 +191,11 @@ static func relay(doc: Dictionary, place := false) -> void:
 	var cleared := kinds.duplicate()
 	if not canopy and not cleared.has("canopy"):
 		cleared.append("canopy")
+	if canopy and _built(doc, "canopy").is_empty():
+		for it: Dictionary in doc["items"]:
+			if it["type"] == "roof_canopy" and it["placement"]["kind"] == "floor":
+				it["built"] = "canopy"
+				break
 	var old := {}
 	var kept: Array = []
 	var at := -1
@@ -271,6 +278,9 @@ static func _add_built(doc: Dictionary, fresh: Array, specs: Array[Dictionary], 
 
 
 ## Why `after`, an edit of the kit `before`, can't be made, or "" when it can:
+## - a second roof canopy (StageRig.second_canopy), first, so a copy of the
+##   kit's canopy is refused as one: ONE_CANOPY. A canopy from the catalog
+##   with none there has become the kit's (sync);
 ## - a piece Built for you lays out (the stage's and the canopy's in Built
 ##   for you, the riser's either way) moved, removed, edited or copied, so
 ##   that it is no longer as its settings lay it out (relay): MOVE_ONE,
@@ -289,6 +299,9 @@ static func refusal(before: Dictionary, after: Dictionary) -> String:
 	var ea: Dictionary = after["environment"]
 	if ea.has("surface") and is_same(ea["surface"], before["environment"].get("surface")):
 		return ""
+	var second := StageRig.second_canopy(before, after)
+	if second != "":
+		return second
 	if Setting.has_stage(ea):
 		var kinds := _relaid(ea)
 		var touched := false
@@ -366,16 +379,16 @@ static func at_level(a: Dictionary, b: Dictionary) -> bool:
 ## When `before` (the kit this one was made from) has the same stage pieces,
 ## the same setting, the same riser and the same hall height, its surface is
 ## the surface: a drum drag does no stage work. When it has other stage
-## pieces, a canopy taken away turns its switch off (_canopy_taken), and
-## with the same built ones the built ones are laid out again first
-## (_follow).
+## pieces, a canopy from the catalog is the kit's and a canopy taken away
+## turns its switch off (_canopy_switch), and with the same built ones the
+## built ones are laid out again first (_follow).
 static func sync(doc: Dictionary, before: Dictionary = {}) -> void:
 	var env: Dictionary = doc["environment"]
 	if not before.is_empty():
 		if _same_stage(doc, before):
 			env["surface"] = before["environment"]["surface"]
 			return
-		_canopy_taken(doc)
+		_canopy_switch(doc, before)
 		_follow(doc, before)
 	var decks := {}
 	for it: Dictionary in doc["items"]:
@@ -410,15 +423,26 @@ static func sync(doc: Dictionary, before: Dictionary = {}) -> void:
 	StageRig.sync(doc)
 
 
-## Outdoors with the canopy switch on, when an edit left no canopy built for
-## it (the user took it away): the switch goes off in the same edit, so it
-## never reads on with no canopy, and nothing lays one out again.
-static func _canopy_taken(doc: Dictionary) -> void:
+## Outdoors, when an edit (`doc`, made from `before`) left no canopy built
+## for the canopy switch: a roof canopy new in it (from the catalog) is the
+## kit's canopy in the same edit, built "canopy" with its switch on, as
+## bare as it came; Built for you lays it round the stage (relay), Deck by
+## deck it stays where it was put. With none new (the user took the
+## canopy away) the switch goes off, so it never reads on with no canopy,
+## and nothing lays one out again.
+static func _canopy_switch(doc: Dictionary, before: Dictionary) -> void:
 	var env: Dictionary = doc["environment"]
-	if not Setting.is_outdoor(env) or not env["stage"]["canopy"]:
+	if not Setting.is_outdoor(env) or not _built(doc, "canopy").is_empty():
 		return
+	var had := {}
+	for it: Dictionary in before["items"]:
+		had[it["id"]] = true
 	for it: Dictionary in doc["items"]:
-		if it.get("built", "") == "canopy":
+		if it["type"] == "roof_canopy" and it["placement"]["kind"] == "floor" and not had.has(it["id"]):
+			it["built"] = "canopy"
+			env["stage"]["canopy"] = true
+			if _relaid(env).has("canopy"):
+				relay(doc)
 			return
 	env["stage"]["canopy"] = false
 
