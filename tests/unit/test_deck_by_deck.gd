@@ -696,6 +696,24 @@ func test_a_box_round_bare_decks_takes_them() -> void:
 	_free_view(view)
 
 
+## On the Floor a box round the kit and its rug takes both: only the stage's
+## pieces give way to the kit.
+func test_a_box_round_the_kit_and_its_rug_takes_both() -> void:
+	var s := KitStore.new(StarterKits.build("Rock 5-piece"))
+	var rug := s.add_item("drum_rug", KitDoc.floor_placement(0.0, -0.2))
+	assert_true(rug != "", "setup: a rug under the kit")
+	var view := _top_view(s)
+	var inter: Interaction = view["inter"]
+	var b := MeshKit.aabb_of_node(inter.kit_view.node_for(rug))
+	var all := _kit_outline(s, inter).merge(Rect2(b.position.x, b.position.z, b.size.x, b.size.z))
+	var round_all := _on_screen(inter, all).grow(10.0)
+	assert_true(inter._in_box(round_all).has(rug), "setup: the rug is in the box")
+	inter._box_select(round_all)
+	assert_true(inter.selection.has(rug), "the rug")
+	assert_eq(inter.selection, _kit_ids(s), "with the kit")
+	_free_view(view)
+
+
 # --- Ruling B: a deck is always at a quarter turn ------------------------
 
 func test_a_deck_lands_at_a_quarter_turn() -> void:

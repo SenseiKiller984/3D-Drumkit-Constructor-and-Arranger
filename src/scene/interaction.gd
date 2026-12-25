@@ -720,22 +720,22 @@ func _box_select(r: Rect2) -> void:
 
 ## Of the pieces `found` in a box, those a box select takes: never a piece
 ## built for you, which can't be moved, turned or deleted on its own; and a
-## background piece (a deck, the rug) only when the box holds nothing else.
-## So a box round the kit takes the kit, not the stage under it, and a box
-## round bare decks takes the decks.
+## stage piece (Setting.is_stage_type: a deck, the stairs) only when the box
+## holds nothing but stage pieces. So a box round the kit takes the kit (and
+## its rug), not the stage under it, and a box round bare decks takes the
+## decks.
 static func box_picks(doc: Dictionary, found: PackedStringArray) -> PackedStringArray:
-	var fore := PackedStringArray()
-	var back := PackedStringArray()
+	var kit := PackedStringArray()
+	var stage := PackedStringArray()
 	for id in found:
 		var it := KitDoc.find_item(doc, id)
 		if it.is_empty() or it.get("built", "") != "":
 			continue
-		var t := PartRegistry.get_type(it["type"])
-		if t != null and t.background:
-			back.append(id)
+		if Setting.is_stage_type(it["type"]):
+			stage.append(id)
 		else:
-			fore.append(id)
-	return fore if not fore.is_empty() else back
+			kit.append(id)
+	return kit if not kit.is_empty() else stage
 
 
 ## The pieces whose centre is inside the screen rectangle `r`, in item order;
