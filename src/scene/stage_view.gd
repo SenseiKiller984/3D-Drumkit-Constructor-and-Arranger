@@ -1,9 +1,10 @@
 class_name StageView
 extends Node3D
 ## Lighting and surroundings. Floor mode: a neutral studio with a 10 cm / 1 m
-## grid and a 1 m scale marker. Stage mode: a stage box (front edge toward -Z),
-## an optional riser, a dark hall and three spotlights. In High detail the
-## stage has plank, carpet and cloth surfaces, and metal reflects a dark hall
+## grid and a 1 m scale marker, and the riser as a carpeted box. Stage mode:
+## the stage's front edge marker (toward -Z), a dark hall and three
+## spotlights; the stage and the riser are decks, pieces KitView draws. In
+## High detail the riser box is carpeted, and metal reflects a dark hall
 ## instead of the daytime sky. With the room's walls on (set_walls), RoomView
 ## draws the room's floor: the open floor lies under it, darker.
 
@@ -152,7 +153,8 @@ func apply(env: Dictionary) -> void:
 	_light()
 	if _mode == "stage":
 		_build_stage(env)
-	_build_riser(env)
+	if not Setting.has_stage(env):
+		_build_riser(env)
 
 
 ## With the walls on, the open floor drops WALLS_FLOOR_DROP under the room's
@@ -210,8 +212,8 @@ func riser_top() -> float:
 	return _riser.position.y + _riser_height * 0.5
 
 
-## The riser, in floor and stage mode alike, on the base pieces use
-## (KitWorld.riser_base), so what stands on it sits on its top.
+## The riser box, in Floor (on a stage the riser is decks), on the base
+## pieces use (KitWorld.riser_base), so what stands on it sits on its top.
 func _build_riser(env: Dictionary) -> void:
 	_riser = null
 	var r: Dictionary = env.get("riser", {})
@@ -305,28 +307,13 @@ func spot_positions() -> Array[Vector3]:
 	return out
 
 
+## The stage's front edge marker and the spotlights. The stage itself is its
+## decks, pieces in the kit that KitView draws.
 func _build_stage(env: Dictionary) -> void:
 	var st: Dictionary = env.get("stage", {})
 	var w := float(st.get("width", 8.0))
 	var d := float(st.get("depth", 6.0))
 	var h := float(st.get("height", 0.6))
-	var deck: StandardMaterial3D
-	var cloth: StandardMaterial3D
-	if Detail.high():
-		deck = Pbr.surface("deck")
-		cloth = Pbr.surface("cloth")
-	else:
-		deck = Materials.drum("wood_dark", Color(0.3, 0.2, 0.12))
-		deck.albedo_color = Color(0.32, 0.25, 0.2)
-		deck.roughness = 0.55
-		deck.uv1_scale = Vector3(w * 3.0, d * 0.4, 1)
-		cloth = Materials.plastic(Color(0.02, 0.02, 0.022), 0.95)
-	var top := MeshKit.box(Vector3(w, 0.04, d), deck)
-	top.position = Vector3(0, h - 0.02, 0)
-	_stage_root.add_child(top)
-	var body := MeshKit.box(Vector3(w - 0.02, h - 0.04, d - 0.02), cloth)
-	body.position = Vector3(0, (h - 0.04) * 0.5, 0)
-	_stage_root.add_child(body)
 	# Front edge marker toward the audience (-Z).
 	var edge := MeshKit.box(Vector3(w, 0.012, 0.03), Materials.plastic(Color(0.85, 0.75, 0.3), 0.6))
 	edge.position = Vector3(0, h + 0.002, -d * 0.5 + 0.02)

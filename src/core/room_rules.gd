@@ -35,17 +35,13 @@ static func defaults(mode: String) -> Dictionary:
 
 
 ## Brings `doc` into line after the setting at `path` was written over
-## `before`, the value it had.
+## `before`, the value it had: a new setting gets its own room, then the
+## stage follows (StageRules.after_setting), then the hall fits round it.
 static func after_setting(doc: Dictionary, path: String, before: Variant = null) -> void:
 	var env: Dictionary = doc["environment"]
-	var room: Dictionary = env["room"]
-	if path == "environment.mode":
-		if MODES.has(before):
-			switch_room(doc, before, env["mode"])
-	elif path.begins_with("environment.stage.") and env["mode"] == "stage" and RoomGeometry.enabled(env):
-		var stage: Dictionary = env["stage"]
-		stage["width"] = minf(stage["width"], room["width"])
-		stage["depth"] = minf(stage["depth"], float(room["length"]) - AUDIENCE_FLOOR)
+	if path == "environment.mode" and MODES.has(before):
+		switch_room(doc, before, env["mode"])
+	StageRules.after_setting(doc, path)
 	enforce(doc)
 	if path == "environment.room.enabled":
 		place_pieces(doc)

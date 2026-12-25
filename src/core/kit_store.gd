@@ -568,9 +568,11 @@ func _placement_for_copy(work: Dictionary, item: Dictionary, world: Dictionary) 
 
 
 ## Mirrors the whole kit, unless that would put pieces through each other
-## (stand legs and pedals are not symmetric).
+## (stand legs and pedals are not symmetric). The riser goes with it, and its
+## decks follow it (StageRules.relay); the stage stays where it is.
 func mirror_kit() -> void:
 	var work := KitMirror.mirrored(doc)
+	StageRules.relay(work)
 	var all := {}
 	for it in doc["items"]:
 		all[it["id"]] = true

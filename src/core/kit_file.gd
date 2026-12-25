@@ -177,6 +177,8 @@ static func parse(text: String) -> Dictionary:
 	RoomRules.place_pieces(doc)
 	RoomRules.keep_pieces_inside(doc)
 	RoomRules.sync_trap_heights(doc)
+	# The Built for you pieces come from the settings, whatever the file had.
+	StageRules.relay(doc)
 	return {"doc": doc, "notes": notes}
 
 

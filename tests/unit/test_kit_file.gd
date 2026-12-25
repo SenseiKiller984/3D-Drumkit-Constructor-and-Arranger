@@ -1,6 +1,9 @@
 extends TestCase
 
 
+## A kit on a stage with the riser on, its decks laid out as the app keeps
+## them (StageRules.relay), after the kit's own pieces. The decks get fixed
+## ids, so every call gives the same kit.
 func _sample_doc() -> Dictionary:
 	var d := FixtureTypes.chain_doc()
 	d["name"] = "Sample"
@@ -10,6 +13,12 @@ func _sample_doc() -> Dictionary:
 	d["environment"]["riser"]["enabled"] = true
 	d["drummer"]["height_cm"] = 182.5
 	d["items"][0]["placement"] = KitDoc.floor_placement(0.123456789, -0.1, 33.3)
+	StageRules.relay(d)
+	var n := 0
+	for it in d["items"]:
+		if it.has("built"):
+			it["id"] = "deck%d" % n
+			n += 1
 	return d
 
 
@@ -502,12 +511,18 @@ func test_v5_round_trip() -> void:
 	env["stage"] = {"width": 10.0, "depth": 7.0, "height": 1.1, "build": "decks", "top": "carpet", "stairs": false,
 		"ramp": true, "wings": true, "canopy": true, "skirt": false, "kept": [_box("k1", 1.0), _box("k2", 2.0)]}
 	env["outdoor"] = {"time": "day", "crowd": 80.0}
+	env["riser"].merge({"enabled": true, "width": 2.0, "depth": 2.0}, true)
 	var outdoor_stage := StageRules.defaults("outdoor", "metric")
 	outdoor_stage.merge({"height": 1.4, "top": "black", "canopy": true, "kept": [_box("k3", 3.0)]}, true)
 	var outdoor_room := RoomRules.defaults("outdoor")
 	outdoor_room.merge({"stage": outdoor_stage, "pieces": [_box("o1", 4.0, "canopy"), _box("o2", 5.0)]})
 	env["room"]["saved"] = {"floor": RoomRules.defaults("floor"), "outdoor": outdoor_room}
 	d["items"] = [_box("b1", 0.0, "stage"), _box("b2", 6.0, "riser"), _box("b3", 7.0)]
+	# As the app keeps it: Deck by deck lays the riser out from its settings,
+	# its first deck taking b2's id.
+	StageRules.relay(d)
+	assert_eq(d["items"].map(func(it: Dictionary) -> String: return it.get("built", "")), ["stage", "riser", "riser", "riser", ""])
+	assert_eq(d["items"][1]["id"], "b2")
 	var r := KitFile.parse(KitFile.serialize(d))
 	assert_eq(r["notes"], PackedStringArray())
 	assert_eq(r["doc"], d)
@@ -521,6 +536,10 @@ func test_v5_marks_and_kept_layouts_are_cleaned() -> void:
 	var d := KitDoc.new_doc("Edited")
 	d["environment"]["mode"] = "stage"
 	d["environment"]["room"].merge(RoomRules.defaults("stage"), true)
+	# Deck by deck with the riser on: relay, at the end of parse, lays out the
+	# riser's decks alone, the first taking the id of the piece marked "riser".
+	d["environment"]["stage"]["build"] = "decks"
+	d["environment"]["riser"]["enabled"] = true
 	var post := {"id": "post", "type": "fx_post", "params": {"height": 100.0}, "placement": KitDoc.floor_placement(0, 0), "locked": false, "built": "stage"}
 	d["items"] = [post, _box("b1", 1.0, "lights"), _box("b2", 2.0, "riser")]
 	d["environment"]["stage"]["kept"] = [_box("b2", 3.0), "junk", {"id": "h", "type": "laser_harp", "params": {}, "placement": KitDoc.floor_placement(0, 0)},
@@ -529,7 +548,7 @@ func test_v5_marks_and_kept_layouts_are_cleaned() -> void:
 	var items: Array = r["doc"]["items"]
 	assert_false(items[0].has("built"), "a kit piece is never built for you")
 	assert_false(items[1].has("built"), "nor marked with what isn't a build")
-	assert_eq(items[2].get("built"), "riser")
+	assert_eq([items[2]["id"], items[2].get("built")], ["b2", "riser"], "a riser piece keeps its mark")
 	var kept: Array = r["doc"]["environment"]["stage"]["kept"]
 	assert_eq(kept.size(), 1, "only the stage box is kept")
 	assert_true(kept[0]["id"] != "b2", "with an id of its own")

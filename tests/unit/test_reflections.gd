@@ -111,20 +111,44 @@ func test_disabled_in_normal() -> void:
 	r.free()
 
 
+## In High detail the riser box in Floor is carpeted. On a stage StageView
+## draws no plank deck and no cloth body: the stage and the riser are decks
+## (pieces KitView draws), and the riser's decks have carpet tops.
 func test_high_stage_surfaces() -> void:
 	Detail.set_level("high")
 	var sv := StageView.new()
-	var env: Dictionary = KitDoc.new_doc("t")["environment"]
-	env["mode"] = "stage"
+	var d := KitDoc.new_doc("t")
+	var env: Dictionary = d["environment"]
 	env["riser"]["enabled"] = true
 	sv.apply(env)
+	assert_true(_has_carpet(_drawn(sv)), "carpeted riser box in Floor")
+	env["mode"] = "stage"
+	sv.apply(env)
+	var mats := _drawn(sv)
+	assert_false(mats.has(Pbr.surface("deck")), "no plank deck box on a stage")
+	assert_false(mats.has(Pbr.surface("cloth")), "nor a cloth body")
+	assert_false(_has_carpet(mats), "nor a riser box")
+	StageRules.relay(d)
+	var riser: Array = d["items"].filter(func(it: Dictionary) -> bool: return it.get("built", "") == "riser")
+	assert_eq(riser.size(), 3, "an 8 x 8 ft riser of decks")
+	var deck := PartRegistry.get_type("stage_deck").build(riser[0]["params"])
+	var deck_mats := []
+	for mi in deck.find_children("*", "MeshInstance3D", true, false):
+		deck_mats.append((mi as MeshInstance3D).material_override)
+	assert_true(_has_carpet(deck_mats), "the riser's decks are carpeted")
+	deck.free()
+	sv.free()
+
+
+func _drawn(sv: StageView) -> Array:
 	var mats := []
 	for mi in sv.find_children("*", "MeshInstance3D", true, false):
 		mats.append((mi as MeshInstance3D).material_override)
-	assert_true(mats.has(Pbr.surface("deck")), "plank deck")
-	assert_true(mats.has(Pbr.surface("cloth")), "cloth skirt")
-	var carpet := false
+	return mats
+
+
+func _has_carpet(mats: Array) -> bool:
 	for m in mats:
-		carpet = carpet or (m is StandardMaterial3D and (m as StandardMaterial3D).resource_name.begins_with("surface:carpet"))
-	assert_true(carpet, "carpeted riser")
-	sv.free()
+		if m is StandardMaterial3D and (m as StandardMaterial3D).resource_name.begins_with("surface:carpet"):
+			return true
+	return false

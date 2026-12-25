@@ -108,20 +108,52 @@ func _any_overlay(n: Node) -> bool:
 	return false
 
 
+## The views frame the kit, not the stage it stands on: the decks Built for
+## you lays out are drawn, but stay out of the kit's bounds.
+func test_camera_frame_skips_the_stage_decks() -> void:
+	var s := KitStore.new()
+	s.set_setting("environment.deck_set", "metric")
+	s.set_setting("environment.mode", "stage")
+	s.set_setting("environment.riser.enabled", true)
+	var v := KitView.new()
+	v.bind(s)
+	var built: Array = s.doc["items"].filter(func(it: Dictionary) -> bool: return it.has("built"))
+	assert_eq(built.size(), 30, "the stage's decks and the riser's")
+	assert_true(built.all(func(it: Dictionary) -> bool: return v.node_for(it["id"]) != null and v.node_for(it["id"]).visible), "all drawn")
+	assert_eq(v.items_box(), AABB(), "nothing of the kit yet")
+	s.add_item("throne", KitDoc.floor_placement(0, 0.35))
+	var throne := v.items_box()
+	assert_true(throne.size.x < 1.0 and throne.size.z < 1.0, "the throne alone: %s" % throne)
+	v.free()
+
+
 ## The drawn riser's top is where pieces on it stand, in floor and stage
-## mode, and also when the riser sits off the stage.
+## mode, and also when the riser sits off the stage. In Floor it is a box
+## StageView draws; on a stage it is decks, pieces KitView draws, and
+## StageView draws no box.
 func test_riser_is_drawn_where_pieces_stand() -> void:
 	var cases := [["floor", 0.0, 0.0], ["stage", 0.0, 0.0], ["stage", 6.0, 0.0]]
 	for c in cases:
-		var env: Dictionary = KitDoc.new_doc()["environment"]
+		var d := KitDoc.new_doc()
+		var env: Dictionary = d["environment"]
 		env["mode"] = c[0]
 		env["riser"]["enabled"] = true
 		env["riser"]["x"] = c[1]
 		env["riser"]["z"] = c[2]
+		StageRules.relay(d)
 		var sv := StageView.new()
 		sv.apply(env)
 		var top := sv.riser_top()
-		assert_near(top, KitWorld.surface_height(env, c[1], c[2]), 1e-6, "riser top, %s at x=%s" % [c[0], c[1]])
+		var want := KitWorld.surface_height(env, c[1], c[2])
+		var decks: Array = d["items"].filter(func(it: Dictionary) -> bool: return it.get("built", "") == "riser")
+		if c[0] == "floor":
+			assert_near(top, want, 1e-6, "riser top, %s at x=%s" % [c[0], c[1]])
+			assert_eq(decks.size(), 0, "no riser decks in Floor")
+		else:
+			assert_eq(top, -1.0, "no riser box on a stage, at x=%s" % c[1])
+			assert_eq(decks.size(), 3, "an 8 x 8 ft riser: one 8 x 4 ft deck and two 4 x 4 ft, at x=%s" % c[1])
+			for it in decks:
+				assert_near(float(it["params"]["height"]), want, 1e-6, "riser deck top, %s at x=%s" % [c[0], c[1]])
 		sv.free()
 	var off: Dictionary = KitDoc.new_doc()["environment"]
 	var sv2 := StageView.new()

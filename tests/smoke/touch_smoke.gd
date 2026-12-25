@@ -662,7 +662,9 @@ static func _room(main: Node) -> void:
 		drawn = drawn or (node != null and node.is_visible_in_tree())
 	check(not drawn, "no room surface is drawn")
 	check(is_zero_approx((main.stage_view.get_node("Floor") as Node3D).position.y), "the open floor is back at 0")
-	check(_count(main) == n0, "the same pieces as before the walls")
+	var decks := StageLayout.stage_specs(store.doc["environment"]).size() + StageLayout.riser_specs(store.doc["environment"]).size()
+	check(decks > 0 and SmokeRunner._built(store) == decks, "the stage is laid out in decks (%d of %d)" % [SmokeRunner._built(store), decks])
+	check(_count(main) - SmokeRunner._built(store) == n0, "the same pieces as before the walls, beside the decks")
 	var header := SmokeRunner._room_header(main)
 	check(header != null and not header.visible, "the catalog's Room section is hidden again")
 	for i in 3:

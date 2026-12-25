@@ -102,8 +102,10 @@ func test_trap_stands_in_its_corner_and_reaches_the_ceiling() -> void:
 	n.free()
 	assert_true(s.undo())
 	assert_near(float(KitDoc.find_item(s.doc, id)["params"]["fit_height"]), 2.6, 1e-9, "one undo")
-	# On a stage as wide as the hall, the back corners are on the stage.
+	# On a stage as wide as the hall, the back corners are on the stage: a
+	# 12 m hall takes 12 metric decks across.
 	var st := KitStore.new()
+	st.set_setting("environment.deck_set", "metric")
 	st.set_setting("environment.mode", "stage")
 	st.set_setting("environment.room.enabled", true)
 	st.set_setting("environment.stage.width", 12.0)

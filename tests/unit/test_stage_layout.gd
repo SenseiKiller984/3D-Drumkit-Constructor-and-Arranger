@@ -1,0 +1,316 @@
+extends TestCase
+## Built for you: the stage's and the riser's sliders lay them out in real
+## decks of the kit's deck set, in rows from the front with staggered joins,
+## and every change to them lays them out again, reusing the decks' ids.
+
+
+func _metric_stage() -> KitStore:
+	var s := KitStore.new()
+	s.set_setting("environment.deck_set", "metric")
+	s.set_setting("environment.mode", "stage")
+	return s
+
+
+func _decks(s: KitStore, built := "stage") -> Array:
+	return s.doc["items"].filter(func(it): return it["type"] == "stage_deck" and it.get("built", "") == built)
+
+
+func _ids(items: Array) -> Array:
+	return items.map(func(it: Dictionary) -> String: return it["id"])
+
+
+func _sizes(items: Array) -> Array:
+	var out := items.map(func(it: Dictionary) -> String: return it["params"]["size"])
+	out.sort()
+	return out
+
+
+## A laid-out deck's rectangle [x0, z0, x1, z1] in double precision: its size
+## in whole grid steps of `g` (a deck's Vector2 size is single precision).
+func _rect(d: Dictionary, g: float) -> Array:
+	var cells: Vector2 = (StageDecks.size_of(d["size"]) / g).round()
+	var w := cells.x * g
+	var dz := cells.y * g
+	if posmod(roundi(float(d["rot_y"]) / 90.0), 2) == 1:
+		var swap := w
+		w = dz
+		dz = swap
+	return [float(d["x"]) - w * 0.5, float(d["z"]) - dz * 0.5, float(d["x"]) + w * 0.5, float(d["z"]) + dz * 0.5]
+
+
+## Laid-out items as grid entries ({"size", "x", "z", "rot_y"}).
+func _as_grid(items: Array) -> Array:
+	return items.map(func(it: Dictionary) -> Dictionary:
+		var p: Dictionary = it["placement"]
+		return {"size": it["params"]["size"], "x": p["x"], "z": p["z"], "rot_y": p["rot_y"]})
+
+
+## The middle of what `items` cover: [x, z].
+func _centre(items: Array, g: float) -> Array:
+	var lo := Vector2(INF, INF)
+	var hi := -lo
+	for d in _as_grid(items):
+		var r := _rect(d, g)
+		lo = lo.min(Vector2(r[0], r[1]))
+		hi = hi.max(Vector2(r[2], r[3]))
+	return [(lo.x + hi.x) * 0.5, (lo.y + hi.y) * 0.5]
+
+
+func test_metric_8_by_6_lays_21_full_and_6_square_decks() -> void:
+	var g := StageLayout.grid(8.0, 6.0, "metric")
+	assert_eq(g.size(), 27)
+	assert_eq(g.filter(func(d): return d["size"] == "2x1").size(), 21)
+	assert_eq(g.filter(func(d): return d["size"] == "1x1").size(), 6)
+	assert_eq(g.filter(func(d): return d["rot_y"] == 0.0).size(), 27, "no deck is turned")
+
+
+func test_imperial_24_by_20_ft_lays_13_full_and_4_square() -> void:
+	var g := StageLayout.grid(7.3152, 6.096, "imperial")
+	assert_eq(g.size(), 17)
+	assert_eq(g.filter(func(d): return d["size"] == "8x4").size(), 13)
+	assert_eq(g.filter(func(d): return d["size"] == "4x4").size(), 4)
+
+
+func test_every_size_is_covered_without_overlaps() -> void:
+	var cases := []
+	for w in range(2, 21):
+		for d in range(2, 16):
+			cases.append(["metric", w, d])
+	for w in range(2, 17):
+		for d in range(2, 13):
+			cases.append(["imperial", w, d])
+	var bad := 0
+	for c in cases:
+		var deck_set: String = c[0]
+		var g := StageDecks.grid(deck_set)
+		var across: int = c[1]
+		var rows: int = c[2]
+		var width := across * g
+		var depth := rows * g
+		var name := "%s %d x %d steps" % c
+		var laid := StageLayout.grid(width, depth, deck_set)
+		var x0 := PackedFloat64Array()
+		var z0 := PackedFloat64Array()
+		var x1 := PackedFloat64Array()
+		var z1 := PackedFloat64Array()
+		var area := 0.0
+		var outside := 0
+		var misplaced := 0
+		for d in laid:
+			var r := _rect(d, g)
+			x0.append(r[0])
+			z0.append(r[1])
+			x1.append(r[2])
+			z1.append(r[3])
+			area += (r[2] - r[0]) * (r[3] - r[1])
+			if r[0] < -width * 0.5 - 1e-9 or r[2] > width * 0.5 + 1e-9 or r[1] < -depth * 0.5 - 1e-9 or r[3] > depth * 0.5 + 1e-9:
+				outside += 1
+			if d["size"] == StageDecks.square(deck_set):
+				# Rows count from the front (-Z); cells from the left (-X).
+				var row := roundi((float(d["z"]) + depth * 0.5) / g - 0.5)
+				var cell := roundi((float(d["x"]) + width * 0.5) / g - 0.5)
+				var right := cell == across - 1 and (across % 2 == 1) == (row % 2 == 0)
+				var left := cell == 0 and row % 2 == 1
+				if not (left or right):
+					misplaced += 1
+			elif d["size"] != StageDecks.full(deck_set):
+				misplaced += 1
+		var overlap := 0.0
+		for i in laid.size():
+			for j in range(i + 1, laid.size()):
+				var ox := minf(x1[i], x1[j]) - maxf(x0[i], x0[j])
+				var oz := minf(z1[i], z1[j]) - maxf(z0[i], z0[j])
+				if ox > 0.0 and oz > 0.0:
+					overlap += ox * oz
+		if absf(area - width * depth) > 1e-6 or overlap > 1e-9 or outside > 0 or misplaced > 0:
+			bad += 1
+			if bad <= 5:
+				fail("%s: area %s of %s, overlap %s, %d outside, %d squares or sizes where the rule has none" % [name, area, width * depth, overlap, outside, misplaced])
+	assert_eq(bad, 0, "every size tiles")
+
+
+func test_joins_are_staggered() -> void:
+	for across in [8, 7]:
+		var laid := StageLayout.grid(float(across), 6.0, "metric")
+		var joins := {}
+		for d in laid:
+			var r := _rect(d, 1.0)
+			var row := roundi(r[1] + 3.0)
+			if r[2] < across * 0.5 - 1e-9:
+				(joins.get_or_add(row, []) as Array).append(r[2])
+		assert_eq(joins.size(), 6, "W %d: every row has joins" % across)
+		for row in range(0, 5):
+			for x in joins[row]:
+				for y in joins[row + 1]:
+					if absf(x - y) < 1e-6:
+						fail("W %d: rows %d and %d both join at x %s" % [across, row, row + 1, x])
+
+
+func test_first_visit_lays_the_stage() -> void:
+	var s := _metric_stage()
+	assert_eq(_decks(s).size(), 27)
+	for it in _decks(s):
+		assert_eq([it["params"]["height"], it["params"]["top"], it["params"]["base"]], [0.6, "black", 0.0])
+	assert_eq(_sizes(_decks(s)).count("2x1"), 21)
+	var c := _centre(_decks(s), 1.0)
+	assert_near(c[0], 0.0, 1e-9, "centred on the origin")
+	assert_near(c[1], 0.0, 1e-9)
+	var ids := {}
+	for it in s.doc["items"]:
+		ids[it["id"]] = true
+	assert_eq(ids.size(), s.doc["items"].size(), "every id is unique")
+
+
+func test_a_slider_change_is_one_undo_step_and_keeps_ids() -> void:
+	var s := _metric_stage()
+	var before := _ids(_decks(s))
+	var steps := s._undo.size()
+	s.set_setting("environment.stage.width", 10.0)
+	assert_eq(s._undo.size(), steps + 1, "one undo step")
+	var after := _decks(s)
+	assert_eq(after.size(), 33)
+	assert_eq(_sizes(after).count("2x1"), 27)
+	assert_eq(_sizes(after).count("1x1"), 6)
+	assert_eq(_ids(after).slice(0, 27), before, "the first 27 ids reused in order")
+	assert_true(s.undo())
+	assert_eq(_decks(s).size(), 27)
+	assert_eq(s.doc["environment"]["stage"]["width"], 8.0)
+	assert_eq(_ids(_decks(s)), before)
+
+
+func test_sizes_snap_to_the_grid() -> void:
+	var s := _metric_stage()
+	s.set_setting("environment.stage.width", 7.4)
+	assert_eq(s.doc["environment"]["stage"]["width"], 7.0)
+	s.set_setting("environment.stage.depth", 5.6)
+	assert_eq(s.doc["environment"]["stage"]["depth"], 6.0)
+	s.set_setting("environment.riser.width", 2.4)
+	assert_eq(s.doc["environment"]["riser"]["width"], 2.0)
+	s.set_setting("environment.riser.depth", 3.6)
+	assert_eq(s.doc["environment"]["riser"]["depth"], 4.0)
+	var ft := KitStore.new()
+	ft.set_setting("environment.mode", "stage")
+	ft.set_setting("environment.stage.width", 7.0)
+	assert_near(ft.doc["environment"]["stage"]["width"], 7.3152, 1e-9, "24 ft")
+	ft.set_setting("environment.riser.width", 2.4)
+	assert_near(ft.doc["environment"]["riser"]["width"], 2.4384, 1e-9, "8 ft")
+	# The metric limits hold the imperial ones: 8-64 ft, 8-48 ft, risers 4-12 ft.
+	ft.set_setting("environment.stage.width", 20.0)
+	assert_near(ft.doc["environment"]["stage"]["width"], 19.5072, 1e-9, "64 ft")
+	ft.set_setting("environment.stage.width", 2.0)
+	assert_near(ft.doc["environment"]["stage"]["width"], 2.4384, 1e-9, "8 ft")
+	ft.set_setting("environment.stage.depth", 15.0)
+	assert_near(ft.doc["environment"]["stage"]["depth"], 14.6304, 1e-9, "48 ft")
+	ft.set_setting("environment.riser.depth", 4.0)
+	assert_near(ft.doc["environment"]["riser"]["depth"], 3.6576, 1e-9, "12 ft")
+	ft.set_setting("environment.riser.depth", 1.0)
+	assert_near(ft.doc["environment"]["riser"]["depth"], 1.2192, 1e-9, "4 ft")
+	var walled := _metric_stage()
+	walled.set_setting("environment.room.enabled", true)
+	walled.set_setting("environment.room.width", 9.5)
+	walled.set_setting("environment.stage.width", 20.0)
+	assert_eq(walled.doc["environment"]["stage"]["width"], 9.0, "the whole steps inside the hall")
+	assert_eq(walled.doc["environment"]["room"]["width"], 9.5)
+	assert_eq(_decks(walled).size(), 30, "and laid out at that size: 4 full and a square in each of 6 rows")
+
+
+func test_riser_is_built_from_decks_on_a_stage() -> void:
+	var s := _metric_stage()
+	s.set_setting("environment.riser.enabled", true)
+	s.set_setting("environment.riser.width", 2.0)
+	s.set_setting("environment.riser.depth", 2.0)
+	s.set_setting("environment.riser.z", 1.0)
+	s.set_setting("environment.riser.height", 0.4)
+	var riser := _decks(s, "riser")
+	assert_eq(_sizes(riser), ["1x1", "1x1", "2x1"])
+	for it in riser:
+		assert_eq([it["params"]["height"], it["params"]["base"], it["params"]["top"]], [1.0, 0.6, "carpet"])
+	var area := 0.0
+	for d in _as_grid(riser):
+		var r := _rect(d, 1.0)
+		area += (r[2] - r[0]) * (r[3] - r[1])
+		assert_true(r[0] >= -1.0 - 1e-9 and r[2] <= 1.0 + 1e-9 and r[1] >= 0.0 - 1e-9 and r[3] <= 2.0 + 1e-9, "inside the riser: %s" % [r])
+	assert_near(area, 4.0, 1e-9, "covering it")
+	assert_eq(_decks(s).size(), 27, "the stage's decks stay")
+	s.set_setting("environment.riser.enabled", false)
+	assert_eq(_decks(s, "riser").size(), 0, "a riser turned off takes its decks")
+
+
+func test_riser_in_the_practice_room_stays_a_box() -> void:
+	var s := KitStore.new()
+	s.set_setting("environment.deck_set", "metric")
+	s.set_setting("environment.riser.enabled", true)
+	assert_eq(s.doc["items"].filter(func(it): return it["type"] == "stage_deck").size(), 0)
+	s.set_setting("environment.mode", "stage")
+	assert_eq(_decks(s, "riser").size(), 3, "on the stage it is decks")
+	s.set_setting("environment.mode", "floor")
+	assert_eq(s.doc["items"].filter(func(it): return it["type"] == "stage_deck").size(), 0, "and back on the floor a box again")
+	var sv := StageView.new()
+	sv.apply(s.doc["environment"])
+	assert_near(sv.riser_top(), 0.4, 1e-6, "the box is drawn")
+	sv.free()
+
+
+func test_a_stage_draws_no_box_for_the_decks_or_the_riser() -> void:
+	var s := _metric_stage()
+	s.set_setting("environment.riser.enabled", true)
+	var sv := StageView.new()
+	sv.apply(s.doc["environment"])
+	assert_eq(sv.riser_top(), -1.0, "no riser box on a stage")
+	var drawn := sv.get_node("Stage").get_children()
+	assert_eq(drawn.size(), 1, "only the front edge's marker")
+	var edge := drawn[0] as Node3D
+	assert_near(edge.position.y, 0.6 + 0.002, 1e-6, "on the stage's front edge")
+	assert_near(edge.position.z, -3.0 + 0.02, 1e-6)
+	assert_eq(sv.spots().filter(func(l: SpotLight3D) -> bool: return l.visible).size(), 3, "the three spotlights stay")
+	sv.free()
+
+
+func test_deck_set_change_lays_again_and_units_never_do() -> void:
+	var s := _metric_stage()
+	var steps := s._undo.size()
+	s.set_setting("environment.deck_set", "imperial")
+	assert_eq(s._undo.size(), steps + 1, "one undo step")
+	assert_near(s.doc["environment"]["stage"]["width"], 8.5344, 1e-9, "28 ft")
+	assert_near(s.doc["environment"]["stage"]["depth"], 6.096, 1e-9, "20 ft")
+	var sizes := _sizes(_decks(s))
+	assert_eq(sizes.size(), 20, "7 x 5 steps")
+	assert_eq(sizes.count("8x4") + sizes.count("4x4"), 20, "every deck imperial")
+	assert_eq(sizes.count("4x4"), 5)
+	var items: Array = s.doc["items"].duplicate(true)
+	s.set_setting("units", "cm")
+	assert_eq(s.doc["units"], "cm")
+	assert_eq(s.doc["environment"]["deck_set"], "imperial", "units never change the deck set")
+	assert_eq(s.doc["items"], items, "nor the decks")
+	assert_true(s.undo())
+	assert_true(s.undo())
+	assert_eq(s.doc["environment"]["stage"]["width"], 8.0, "undo brings the metric stage back")
+	assert_eq(_sizes(_decks(s)).count("2x1"), 21)
+
+
+func test_mirror_flips_the_riser_decks() -> void:
+	var s := _metric_stage()
+	s.set_setting("environment.riser.enabled", true)
+	s.set_setting("environment.riser.x", 1.0)
+	assert_near(_centre(_decks(s, "riser"), 1.0)[0], 1.0, 1e-9)
+	s.mirror_kit()
+	assert_eq(s.doc["environment"]["riser"]["x"], -1.0)
+	assert_near(_centre(_decks(s, "riser"), 1.0)[0], -1.0, 1e-9, "the riser decks follow it")
+	assert_eq(_decks(s).size(), 27)
+	assert_near(_centre(_decks(s), 1.0)[0], 0.0, 1e-9, "the stage stays where it is")
+
+
+func test_a_file_lays_its_stage_again() -> void:
+	var s := _metric_stage()
+	s.set_setting("environment.riser.enabled", true)
+	var ids := _ids(_decks(s)) + _ids(_decks(s, "riser"))
+	var parsed: Dictionary = KitFile.parse(KitFile.serialize(s.doc))["doc"]
+	var back := KitStore.new(parsed)
+	assert_eq(_ids(_decks(back)) + _ids(_decks(back, "riser")), ids, "the decks keep their ids")
+	assert_eq(back.doc["items"], s.doc["items"])
+	var raw: Dictionary = JSON.parse_string(KitFile.serialize(s.doc))
+	raw["items"] = []
+	raw["environment"]["stage"]["width"] = 10.0
+	var bare := KitStore.new(KitFile.parse(JSON.stringify(raw))["doc"])
+	assert_eq(_decks(bare).size(), 33, "a stage file without its decks gets them")
+	assert_eq(_decks(bare, "riser").size(), 3)

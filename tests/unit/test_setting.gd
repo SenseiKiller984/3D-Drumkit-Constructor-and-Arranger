@@ -51,6 +51,15 @@ func _ids(s: KitStore) -> Array:
 	return s.doc["items"].map(func(it: Dictionary) -> String: return it["id"])
 
 
+## The items Built for you did not lay out.
+func _unbuilt(items: Array) -> Array:
+	return items.filter(func(it: Dictionary) -> bool: return not it.has("built"))
+
+
+func _built_ids(s: KitStore) -> Array:
+	return s.doc["items"].filter(func(it: Dictionary) -> bool: return it.has("built")).map(func(it: Dictionary) -> String: return it["id"])
+
+
 func test_new_kit_has_a_deck_set_and_an_outdoor_dict() -> void:
 	var env: Dictionary = KitDoc.new_doc()["environment"]
 	assert_eq(env["deck_set"], "imperial")
@@ -167,11 +176,17 @@ func test_the_kit_comes_with_you() -> void:
 		{"type": "snare_drum", "params": {}, "placement": {"kind": "mount", "parent_ref": "s", "socket": "basket"}},
 	])
 	assert_eq(ids.size(), 2)
-	var kit: Array = s.doc["items"].duplicate(true)
+	var kit: Array = _unbuilt(s.doc["items"]).duplicate(true)
+	assert_eq(kit.size(), 2, "the kit, beside the stage's 27 decks")
+	var stage_decks := _built_ids(s)
+	assert_eq(stage_decks.size(), 27)
 	s.set_setting("environment.mode", "outdoor")
-	assert_eq(s.doc["items"], kit, "on Outdoor")
+	assert_eq(_unbuilt(s.doc["items"]), kit, "on Outdoor")
+	var outdoor_decks := _built_ids(s)
+	assert_eq(outdoor_decks.size(), 27, "with decks of its own")
+	assert_false(outdoor_decks.any(func(id: String) -> bool: return stage_decks.has(id)), "not the indoor stage's")
 	s.set_setting("environment.mode", "floor")
-	assert_eq(s.doc["items"], kit, "and on the Floor")
+	assert_eq(s.doc["items"], kit, "and on the Floor, which has no decks")
 
 
 func test_walls_never_show_outdoors() -> void:
@@ -196,18 +211,26 @@ func test_walls_never_show_outdoors() -> void:
 func test_stage_pieces_and_what_is_on_them_go_with_their_setting() -> void:
 	PartRegistry.register(FxStageBox.new())
 	var s := _metric()
-	s.set_setting("environment.mode", "stage")
+	# The kit's post first, so it comes before the stage's pieces in the items
+	# (the kit stays first through a switch).
 	var post := s.add_item("fx_post", KitDoc.floor_placement(0, 0))
+	s.set_setting("environment.mode", "stage")
 	var box := s.add_item("fx_stage_box", KitDoc.floor_placement(2, 1, 90))
 	var disc := s.add_item("fx_disc", KitDoc.mount_placement(box, "top"))
 	assert_false([post, box, disc].has(""), "all three added")
 	assert_true(Setting.is_stage_type("fx_stage_box"))
-	assert_eq(Setting.setting_pieces(s.doc), {box: true, disc: true}, "the stage piece and what is on it")
+	var decks := _built_ids(s)
+	assert_eq(decks.size(), 27, "beside the stage's own decks")
+	var own := {box: true, disc: true}
+	for id in decks:
+		own[id] = true
+	assert_eq(Setting.setting_pieces(s.doc), own, "the stage piece and what is on it, and the decks")
 	var on_stage: Array = s.doc["items"].duplicate(true)
 	s.set_setting("environment.mode", "outdoor")
-	assert_eq(_ids(s), [post], "Outdoor has none of the indoor stage's pieces")
+	assert_eq(_ids(s), [post] + _built_ids(s), "Outdoor has none of the indoor stage's pieces, only decks of its own")
+	assert_false(_built_ids(s).any(func(id: String) -> bool: return decks.has(id)))
 	var saved: Dictionary = s.doc["environment"]["room"]["saved"]["stage"]
-	assert_eq(saved["pieces"].map(func(it: Dictionary) -> String: return it["id"]), [box, disc], "kept in item order")
+	assert_eq(saved["pieces"].map(func(it: Dictionary) -> String: return it["id"]), decks + [box, disc], "kept in item order")
 	var outdoor_box := s.add_item("fx_stage_box", KitDoc.floor_placement(-2, 1))
 	assert_true(outdoor_box != "")
 	var outdoors: Array = s.doc["items"].duplicate(true)

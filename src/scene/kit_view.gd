@@ -79,13 +79,11 @@ var _mic_level := ""  # the detail level the mic cables were built at
 var drummer: DrummerView
 
 
-## Bounds of the kit's pieces (not the drummer figure, nor the room's panels
-## and traps), in this node's space.
+## Bounds of the kit's pieces (not the drummer figure, nor the setting's
+## pieces: the room's panels and traps, the stage's decks and what is on
+## them), in this node's space.
 func items_box() -> AABB:
-	var room := {}
-	for it in _store.doc["items"]:
-		if RoomPieces.is_room_piece(it):
-			room[it["id"]] = true
+	var room := Setting.setting_pieces(_store.doc)
 	var box := AABB()
 	var has := false
 	for id in _nodes:
