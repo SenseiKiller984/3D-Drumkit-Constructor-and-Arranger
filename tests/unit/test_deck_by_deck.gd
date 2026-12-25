@@ -389,9 +389,15 @@ func test_round_trip_through_all_three_settings_loses_nothing() -> void:
 	s.set_setting("environment.riser.enabled", true)
 	var snare := s.add_item("snare_stand", KitDoc.floor_placement(0.3, 0.3))
 	assert_true(snare != "", "setup: a snare stand on the riser")
-	# Until the truss (Task 7) a PA wing of the user's own stands for the gear.
+	# A PA wing of the user's own beside the stage.
 	var wing := s.add_item("pa_wing", KitDoc.floor_placement(6.0, 0.0))
 	assert_true(wing != "", "setup: a PA wing beside the stage")
+	# A box truss over the stage's front, with a hoist up to the hall's ceiling.
+	var truss := s.add_item("box_truss", KitDoc.floor_placement(0.0, -2.5), {"length": "3", "trim": 5.0})
+	var hoist := s.add_item("chain_hoist", KitDoc.mount_placement(truss, "top_pick", 0.5))
+	assert_true(truss != "" and hoist != "", "setup: a truss and its hoist")
+	var rig := _rig(s.doc)
+	assert_eq(rig.keys(), [truss, hoist], "setup: the Stage's rig")
 	var stage := _structure(s.doc)
 	var stage_riser := _decks(s, "riser")
 	_assert_lands(s, snare, "Stage")
@@ -401,20 +407,33 @@ func test_round_trip_through_all_three_settings_loses_nothing() -> void:
 	var outdoor := _structure(s.doc)
 	assert_eq(_of(s, "pa_wing", "stage").size(), 2, "setup: Outdoor's wings")
 	var outdoor_riser := _decks(s, "riser")
+	assert_eq(_rig(s.doc), {}, "the truss stays with the Stage")
 	_assert_lands(s, snare, "Outdoor")
 	s.set_setting("environment.mode", "floor")
 	assert_eq(_structure(s.doc), {}, "the Floor has no stage")
+	assert_eq(_rig(s.doc), {}, "nor truss")
 	_assert_lands(s, snare, "Floor")
 	s.set_setting("environment.mode", "stage")
 	assert_eq(s.doc["environment"]["stage"]["build"], "decks", "the Stage built by hand")
 	assert_eq(_structure(s.doc), stage, "the Stage's own decks, stairs and wing, with their ids")
+	assert_eq(_rig(s.doc), rig, "its truss and hoist, with their ids, the chain to the hall's ceiling")
 	assert_eq(_decks(s, "riser"), stage_riser, "its riser")
 	_assert_lands(s, snare, "Stage again")
 	s.set_setting("environment.mode", "outdoor")
 	assert_eq(s.doc["environment"]["stage"]["build"], "auto", "Outdoor built for you")
 	assert_eq(_structure(s.doc), outdoor, "Outdoor's own, with their ids")
+	assert_eq(_rig(s.doc), {}, "and no truss")
 	assert_eq(_decks(s, "riser"), outdoor_riser, "its riser")
 	_assert_lands(s, snare, "Outdoor again")
+
+
+## The truss pieces, towers and hoists of `doc`, as id -> item.
+func _rig(doc: Dictionary) -> Dictionary:
+	var out := {}
+	for it: Dictionary in doc["items"]:
+		if ["box_truss", "truss_corner", "truss_tower", "chain_hoist"].has(it["type"]):
+			out[it["id"]] = it
+	return out
 
 
 ## The kit is all there, every id is unique, the surface is in step, and the

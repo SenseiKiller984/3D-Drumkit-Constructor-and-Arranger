@@ -22,6 +22,9 @@ var background: bool = false
 ## A floor piece that stands on the ground (y 0) wherever it is, even over
 ## the stage or the riser: a stage deck, whose own height says how tall it is.
 var on_ground: bool = false
+## Metres its shapes are taken in all round when checked for overlaps
+## (Overlap): truss pieces meet face to face, and ends that touch don't count.
+var overlap_inset: float = 0.0
 
 
 func sockets(_p: Dictionary) -> Array[Socket]:

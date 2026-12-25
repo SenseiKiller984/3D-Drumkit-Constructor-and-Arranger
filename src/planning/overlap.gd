@@ -11,7 +11,9 @@ class_name Overlap
 ## to is an overlap). A Sound piece is the exception: it also never overlaps
 ## anything it is mounted on further down the chain (a mic on a rim clip sits
 ## over its drum's rim by design). Background pieces (the rug) never overlap
-## anything.
+## anything. A piece with an overlap inset (PartType.overlap_inset: truss,
+## towers, hoists) is checked with its shapes taken in that much all round,
+## so truss pieces meeting face to face don't count.
 
 const SLACK := 0.001
 const GJK_STEPS := 64
@@ -132,8 +134,9 @@ static func _world_shapes(e: Dictionary) -> Array:
 		e["shapes"] = kept["shapes"]
 		return e["shapes"]
 	var shapes: Array = []
+	var inset: float = (e["type"] as PartType).overlap_inset
 	for s in local:
-		var w := to_world(s, xf)
+		var w := to_world(shrunk(s, inset) if inset > 0.0 else s, xf)
 		var bd := bounds(w)
 		w["bc"] = bd["center"]
 		w["br"] = bd["radius"]

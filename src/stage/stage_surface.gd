@@ -12,13 +12,19 @@ const EDGE := 1e-6
 ## The pieces that make tops, by type id: {"name", "stand", "rect":
 ## Callable(item) -> Rect2 on the ground, "y": Callable(item) -> its top's
 ## height}. A deck built for the riser is "the riser". Nothing stands on
-## the stairs or the ramp, but they are part of the stage's outline.
+## the stairs, the ramp, the truss or its towers, but they are part of the
+## stage's outline, so the hall grows round them too: a truss piece over
+## the rectangle round its footprint, up to its top; a tower over all it
+## stands on, up to its height.
 static var SOURCES := {
 	"stage_deck": {"name": "the stage", "stand": true, "rect": _deck_rect, "y": _height},
 	"pa_wing": {"name": "the PA wing", "stand": true, "rect": _top_rect, "y": _height},
 	"loading_dock": {"name": "the loading dock", "stand": true, "rect": _top_rect, "y": _height},
 	"stage_stairs": {"name": "the stairs", "stand": false, "rect": _stairs_rect, "y": _height},
 	"loading_ramp": {"name": "the ramp", "stand": false, "rect": _ramp_rect, "y": _height},
+	"box_truss": {"name": "the truss", "stand": false, "rect": _truss_rect, "y": _truss_top},
+	"truss_corner": {"name": "the truss", "stand": false, "rect": _truss_rect, "y": _truss_top},
+	"truss_tower": {"name": "the truss", "stand": false, "rect": _tower_rect, "y": _height},
 }
 ## Metres on a side of a cell of the index top_at looks in (a full deck's
 ## length), and where the cells start, off the deck grids so a deck's edge
@@ -131,6 +137,18 @@ static func _turned(it: Dictionary, size: Vector2) -> Rect2:
 
 static func _height(it: Dictionary) -> float:
 	return float(it["params"]["height"])
+
+
+static func _truss_rect(it: Dictionary) -> Rect2:
+	return TrussCommon.bounds(TrussCommon.corners(it, TrussCommon.size_of(it)))
+
+
+static func _truss_top(it: Dictionary) -> float:
+	return float(it["params"]["trim"]) + TrussCommon.SIZE
+
+
+static func _tower_rect(it: Dictionary) -> Rect2:
+	return TrussTower.reach(it)
 
 
 ## The index in `surface` of the highest standing top with (x, z) on it

@@ -4,7 +4,9 @@ class_name StageSnap
 ##   nearest edges of the other decks within DECK_REACH, on X and on Z apart;
 ## - stairs, the loading ramp and the loading dock meet the nearest free
 ##   edge with their local +Z end, facing in, and a PA wing's side goes
-##   flush with one.
+##   flush with one;
+## - a box truss's or a corner's end face goes flush against the nearest
+##   free face of other truss, or of a tower's sleeve, within TRUSS_REACH.
 ## A free edge is a run along one line of the sides of standing tops
 ## (environment.surface) of one height, with the ground beyond it: a join
 ## between two decks is no edge, and an edge runs on across the joins along
@@ -17,6 +19,9 @@ const REACH := 0.5
 const BEYOND := 0.01
 ## Metres a deck's edge can be from another deck's and still go to it.
 const DECK_REACH := 0.15
+## Metres (on X, Z) a truss piece's end face can be from a free face and
+## still go to it.
+const TRUSS_REACH := 0.3
 ## The pieces that meet an edge with their local +Z end, facing in.
 const FACING := ["stage_stairs", "loading_ramp", "loading_dock"]
 ## Of those, the ones that climb to the deck: they take its top as `height`.
@@ -25,10 +30,10 @@ const CLIMBING := ["stage_stairs", "loading_ramp"]
 const SIDES := [Vector2(-1, 0), Vector2(1, 0), Vector2(0, -1), Vector2(0, 1)]
 
 
-## Whether pieces of `type_id` go where snap puts them: decks, and the
-## pieces that go to a deck's edge.
+## Whether pieces of `type_id` go where snap puts them: decks, the pieces
+## that go to a deck's edge, and truss pieces.
 static func snaps(type_id: String) -> bool:
-	return type_id == "stage_deck" or type_id == "pa_wing" or FACING.has(type_id)
+	return type_id == "stage_deck" or type_id == "pa_wing" or FACING.has(type_id) or TrussCommon.PIECES.has(type_id)
 
 
 ## Where `item` goes when placed at (x, z) turned `rot_y` in `doc`:
@@ -43,6 +48,7 @@ static func snaps(type_id: String) -> bool:
 ##   own.
 ## - A PA wing within REACH of one: turned to the nearest quarter turn, its
 ##   side facing the edge flush with it, slid along it the same way.
+## - A box truss or a corner: by its end faces (_truss).
 ## - Anything else, or nothing in reach, as given.
 ## Of two edges as near, the one whose free run holds the piece wins, then
 ## the one whose line is nearer (x, z).
@@ -53,6 +59,8 @@ static func snap(doc: Dictionary, item: Dictionary, x: float, z: float, rot_y: f
 	var type_id: String = item["type"]
 	if type_id == "stage_deck":
 		return _deck(doc, item, out)
+	if TrussCommon.PIECES.has(type_id):
+		return _truss(doc, item, out)
 	if not snaps(type_id):
 		return out
 	var rect_of: Callable = StageSurface.SOURCES[type_id]["rect"]
@@ -153,6 +161,58 @@ static func _deck(doc: Dictionary, item: Dictionary, out: Dictionary) -> Diction
 	if step[1] != INF:
 		out["z"] = float(out["z"]) + step[1]
 	return out
+
+
+## A truss piece at `out`'s spot: of its end faces (TrussCommon.faces) and
+## the free faces of `doc` (TrussCommon.free_faces), the nearest pair within
+## TRUSS_REACH on (X, Z) meet flush, the piece turned to face the other. A
+## box truss is the same either way round: of the two turns, the nearer
+## the one it was put at. Against a truss piece it takes that piece's trim.
+## Against a tower's sleeve it keeps its own, and the sleeve follows it
+## (StageRules.sync); but a sleeve already carrying a truss carries one
+## beam, at its height. Nothing in reach: `out` as given.
+static func _truss(doc: Dictionary, item: Dictionary, out: Dictionary) -> Dictionary:
+	var here := {"type": item["type"], "params": out["params"], "placement": KitDoc.floor_placement(out["x"], out["z"], out["rot_y"])}
+	var targets := TrussCommon.free_faces(doc, item.get("id", ""))
+	var mine := {}
+	var there := {}
+	var best := TRUSS_REACH + StageSurface.EDGE
+	for a in TrussCommon.faces(here):
+		for b in targets:
+			var d := (a["at"] as Vector2).distance_to(b["at"])
+			if d < best:
+				best = d
+				mine = a
+				there = b
+	if there.is_empty():
+		return out
+	var rot := TrussCommon.heading(-(there["out"] as Vector2)) - TrussCommon.heading(mine["normal"])
+	if item["type"] == "box_truss" and _turn_gap(rot + 180.0, out["rot_y"]) < _turn_gap(rot, out["rot_y"]) - StageSurface.EDGE:
+		# Its other end meets the face then: the same spot, turned round.
+		rot += 180.0
+		mine = {"offset": -(mine["offset"] as Vector2)}
+	# In (-180, 180].
+	rot = -wrapf(-rot, -180.0, 180.0)
+	var at: Vector2 = (there["at"] as Vector2) - TrussCommon.turn(mine["offset"], rot)
+	out["x"] = at.x
+	out["z"] = at.y
+	out["rot_y"] = rot
+	var other: Dictionary = there["item"]
+	var trim := -1.0
+	if not there.get("sleeve", false):
+		trim = float(other["params"]["trim"])
+	elif float(other["params"].get("sleeve", 0.0)) > 0.0:
+		trim = float(other["params"]["sleeve"])
+	if trim >= 0.0:
+		var params: Dictionary = out["params"]
+		params["trim"] = trim
+		out["params"] = ParamDef.sanitize(PartRegistry.get_type(item["type"]).params, params, doc.get("free_mode", false))
+	return out
+
+
+## Degrees between turns `a` and `b`, the short way round.
+static func _turn_gap(a: float, b: float) -> float:
+	return absf(wrapf(a - b, -180.0, 180.0))
 
 
 ## The standing tops of `doc`'s surface, but `own_id`'s.

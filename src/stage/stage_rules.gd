@@ -13,6 +13,13 @@ const STRUCTURE := ["stage_deck", "stage_stairs", "loading_ramp", "loading_dock"
 const MOVE_ONE := "Choose Deck by deck on the Kit tab to move a single deck."
 const RISER_OWN := "The riser is built from its settings on the Kit tab."
 const OVERLAP := "Decks can't overlap."
+const CEILING := "The truss would go through the ceiling."
+const THROUGH_STAGE := "The truss would go through the stage."
+const TOWER_ON_GROUND := "A truss tower stands on the ground, not on the stage."
+const NO_ANCHOR := "Outdoors a chain hoist hangs from the roof canopy's grid."
+## The rig: truss pieces, towers and hoists, which sync keeps in step with
+## each other (_sync_rig) and refusal checks (_rig_fault).
+const RIG := ["box_truss", "truss_corner", "truss_tower", "chain_hoist"]
 ## Metres two tops' footprints may overlap each way and still not count.
 const OVERLAP_SLACK := 0.01
 ## The pieces with a top to stand on at their own height: none of them may go
@@ -239,7 +246,10 @@ static func _add_built(doc: Dictionary, fresh: Array, specs: Array[Dictionary], 
 ## - two of the decks, PA wings and loading dock (STANDING) newly through
 ##   each other at one level, their footprints overlapping by more than
 ##   OVERLAP_SLACK each way and their tops less than a deck's frame
-##   (StageDecks.THICKNESS) apart: OVERLAP.
+##   (StageDecks.THICKNESS) apart: OVERLAP;
+## - a truss piece, tower or hoist newly at fault (_rig_fault): through the
+##   ceiling or the stage, a tower on the stage, a hoist with nothing to
+##   hang from.
 ## An edit that left every stage piece as it was (sync kept the surface)
 ## needs no look.
 static func refusal(before: Dictionary, after: Dictionary) -> String:
@@ -259,7 +269,8 @@ static func refusal(before: Dictionary, after: Dictionary) -> String:
 			for kind in kinds:
 				if _built(after, kind) != _built(laid, kind):
 					return MOVE_ONE if kind == "stage" else RISER_OWN
-	return _top_overlap(before, after)
+	var overlap := _top_overlap(before, after)
+	return overlap if overlap != "" else _rig_refusal(before, after)
 
 
 ## The pieces of `doc` built for you as `kind`, in item order.
@@ -312,16 +323,140 @@ static func at_level(a: Dictionary, b: Dictionary) -> bool:
 	return absf(float(a["params"]["height"]) - float(b["params"]["height"])) < StageDecks.THICKNESS - StageSurface.EDGE
 
 
+## The first fault (_rig_fault) of a truss piece, tower or hoist of
+## `after` that it didn't have in `before` (a piece new, moved, or with a
+## deck raised under it); "" when there is none. One that was already at
+## fault so (a file made elsewhere) doesn't stop an edit.
+static func _rig_refusal(before: Dictionary, after: Dictionary) -> String:
+	var faults := {}
+	for it: Dictionary in after["items"]:
+		if RIG.has(it["type"]):
+			var fault := _rig_fault(after, it)
+			if fault != "":
+				faults[it["id"]] = fault
+	if faults.is_empty():
+		return ""
+	var was := {}
+	for it: Dictionary in before["items"]:
+		if faults.has(it["id"]):
+			was[it["id"]] = _rig_fault(before, it)
+	for it: Dictionary in after["items"]:
+		if faults.has(it["id"]) and was.get(it["id"], "") != faults[it["id"]]:
+			return faults[it["id"]]
+	return ""
+
+
+## What is wrong with `it`, a truss piece, tower or hoist of `doc`, or "":
+## - a truss piece whose top is over the hall's ceiling indoors (the
+##   setting's room height, walls on or off): CEILING;
+## - one whose trim is under a standing top of the surface its footprint
+##   reaches over (TrussCommon.reaches_over, by more than a micrometre):
+##   THROUGH_STAGE;
+## - a tower whose base plate reaches over a standing top: TOWER_ON_GROUND;
+## - outdoors, a hoist with nothing to hang from (hoist_anchor): NO_ANCHOR.
+static func _rig_fault(doc: Dictionary, it: Dictionary) -> String:
+	var env: Dictionary = doc["environment"]
+	var p: Dictionary = it["params"]
+	if it["type"] == "chain_hoist":
+		return NO_ANCHOR if Setting.is_outdoor(env) and is_nan(_hoist_top(doc, it)) else ""
+	if it["placement"]["kind"] != "floor":
+		return ""
+	var low := 0.0
+	var pts: PackedVector2Array
+	if it["type"] == "truss_tower":
+		pts = TrussTower.plate_corners(it)
+	else:
+		low = float(p["trim"])
+		if not Setting.is_outdoor(env) and low + TrussCommon.SIZE > float(env["room"]["height"]) + StageSurface.EDGE:
+			return CEILING
+		pts = TrussCommon.corners(it, TrussCommon.size_of(it))
+	for top: Dictionary in env.get("surface", []):
+		if top["stand"] and float(top["y"]) > low + StageSurface.EDGE:
+			var r := Rect2(top["x0"], top["z0"], float(top["x1"]) - float(top["x0"]), float(top["z1"]) - float(top["z0"]))
+			if TrussCommon.reaches_over(pts, r, StageSurface.EDGE):
+				return TOWER_ON_GROUND if it["type"] == "truss_tower" else THROUGH_STAGE
+	return ""
+
+
+## The height chain hoists in `env` hang from at `spot` (a point on the
+## truss they stand on): indoors the hall's ceiling, the setting's own room
+## height whether the walls show or not; outdoors nothing yet (NAN).
+static func hoist_anchor(env: Dictionary, _spot: Vector3) -> float:
+	return NAN if Setting.is_outdoor(env) else float(env["room"]["height"])
+
+
+## The height chain hoist `it` of `doc` hangs from (hoist_anchor), at its
+## spot on its box truss worked out from the truss's placement
+## (TrussCommon.pick_spot); NAN when it hangs from nothing, or stands on no
+## truss on the floor.
+static func _hoist_top(doc: Dictionary, it: Dictionary) -> float:
+	var spot: Variant = _hoist_spot(doc, it)
+	return NAN if spot == null else hoist_anchor(doc["environment"], spot)
+
+
+## Where chain hoist `it` of `doc` stands on its truss, or null.
+static func _hoist_spot(doc: Dictionary, it: Dictionary) -> Variant:
+	var p: Dictionary = it["placement"]
+	if p["kind"] != "mount":
+		return null
+	var truss := KitDoc.find_item(doc, p["parent"])
+	if truss.is_empty() or truss["type"] != "box_truss" or truss["placement"]["kind"] != "floor":
+		return null
+	return TrussCommon.pick_spot(truss, p["socket"], float(p["along"]))
+
+
+## Keeps the rig in step: each tower's sleeve at the trim of the first truss
+## piece with an end face against its sleeve block (TrussTower.sleeve_faces),
+## else 0 (the block parks); each hoist's chain from its body's top
+## (ChainHoist.BODY, on its truss: _hoist_spot) up to what it hangs from
+## (hoist_anchor), else 0. Rounded to a micrometre, as a deck's base.
+static func _sync_rig(doc: Dictionary) -> void:
+	var trusses: Array[Dictionary] = []
+	var towers: Array[Dictionary] = []
+	var hoists: Array[Dictionary] = []
+	for it: Dictionary in doc["items"]:
+		if TrussCommon.PIECES.has(it["type"]) and it["placement"]["kind"] == "floor":
+			trusses.append(it)
+		elif it["type"] == "truss_tower" and it["placement"]["kind"] == "floor":
+			towers.append(it)
+		elif it["type"] == "chain_hoist":
+			hoists.append(it)
+	var free: bool = doc.get("free_mode", false)
+	if not towers.is_empty():
+		var sleeve_def := PartRegistry.get_type("truss_tower").param("sleeve")
+		var ends := trusses.map(func(t: Dictionary) -> Array: return TrussCommon.faces(t))
+		for tower in towers:
+			var sleeve := 0.0
+			var faces := TrussTower.sleeve_faces(tower)
+			for i in trusses.size():
+				if TrussCommon.meets(ends[i], faces):
+					sleeve = float(trusses[i]["params"]["trim"])
+					break
+			tower["params"]["sleeve"] = sleeve_def.clamp_value(sleeve, free)
+	if not hoists.is_empty():
+		var chain_def := PartRegistry.get_type("chain_hoist").param("chain")
+		for hoist in hoists:
+			var chain := 0.0
+			var spot: Variant = _hoist_spot(doc, hoist)
+			if spot != null:
+				var top := hoist_anchor(doc["environment"], spot)
+				if not is_nan(top):
+					chain = roundf((top - (spot as Vector3).y - ChainHoist.BODY.y) * 1e6) / 1e6
+			hoist["params"]["chain"] = chain_def.clamp_value(chain, free)
+
+
 ## Works out what follows from the stage pieces: each deck stands at the
 ## nearest quarter turn, however it was turned (a field, a turn, a file), as
 ## its footprint and top are; each deck's legs reach the highest other top
 ## under its centre lower than its own by at least a deck's frame
 ## (StageDecks.THICKNESS), or the ground; then
-## environment.surface is the setting's tops (StageSurface.tops). When
-## `before` (the kit this one was made from) has the same stage pieces, the
-## same setting and the same riser, its surface is the surface: a drum drag
-## does no stage work. When it has other stage pieces but the same built
-## ones, the built ones are laid out again first (_follow).
+## environment.surface is the setting's tops (StageSurface.tops); last the
+## rig follows (_sync_rig: towers' sleeves, hoists' chains). When `before`
+## (the kit this one was made from) has the same stage pieces, the same
+## setting, the same riser and the same hall height, its surface is the
+## surface: a drum drag does no stage work. When it has other stage pieces
+## but the same built ones, the built ones are laid out again first
+## (_follow).
 static func sync(doc: Dictionary, before: Dictionary = {}) -> void:
 	var env: Dictionary = doc["environment"]
 	if not before.is_empty():
@@ -359,6 +494,7 @@ static func sync(doc: Dictionary, before: Dictionary = {}) -> void:
 			deck["params"]["base"] = base
 			top["base"] = base
 	env["surface"] = tops
+	_sync_rig(doc)
 
 
 ## With the riser on, when an edit (`doc`, made from `before`) changed stage
@@ -377,12 +513,14 @@ static func _follow(doc: Dictionary, before: Dictionary) -> void:
 
 
 ## Whether `a` and `b` have the same stage pieces in the same order (each
-## the same item: id, type, params, placement, build mark), the same setting
-## and the same riser, and `b` a surface.
+## the same item: id, type, params, placement, build mark), the same
+## setting, the same riser and the same hall height (hoists hang from its
+## ceiling), and `b` a surface.
 static func _same_stage(a: Dictionary, b: Dictionary) -> bool:
 	var ea: Dictionary = a["environment"]
 	var eb: Dictionary = b["environment"]
-	if not eb.has("surface") or ea["mode"] != eb["mode"] or ea["riser"] != eb["riser"]:
+	if not eb.has("surface") or ea["mode"] != eb["mode"] or ea["riser"] != eb["riser"] \
+			or ea["room"]["height"] != eb["room"]["height"]:
 		return false
 	var ia: Array = a["items"]
 	var ib: Array = b["items"]

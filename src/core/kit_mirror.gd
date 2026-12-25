@@ -26,6 +26,10 @@ static func mirrored(doc: Dictionary) -> Dictionary:
 					p["socket"] = s.mirror_id
 				if s != null and s.kind == Socket.HOOP:
 					p["along"] = fposmod(1.0 - float(p["along"]), 1.0)  # round the other way
+				elif s != null and s.is_tube() and s.mirror_id == s.id:
+					# A tube or line that mirrors onto itself runs across the
+					# centre line (a truss's chords): the other way along it.
+					p["along"] = 1.0 - float(p["along"])
 		var t := PartRegistry.get_type(it["type"])
 		if t != null:
 			it["params"] = mirror_params(t.params, it["params"])

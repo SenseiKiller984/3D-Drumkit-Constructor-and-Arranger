@@ -81,15 +81,15 @@ func show_for(doc: Dictionary, view: KitView, ids: PackedStringArray) -> void:
 
 ## The height of the ring round the floor pieces `ids` turning about
 ## `centre`: just over what stands under the centre; or, when each of them
-## stands on the ground with a top of its own (PartType.on_ground: a deck),
-## just over the highest of their tops, so a deck's ring is on the deck even
-## under the riser.
+## has a top to stand on at its own height (StageRules.STANDING: a deck, a
+## PA wing, the dock), just over the highest of their tops, so a deck's ring
+## is on the deck even under the riser. A truss tower's height is no top:
+## its ring stays down by its base.
 static func height_for(doc: Dictionary, ids: PackedStringArray, centre: Vector2) -> float:
 	var top := -INF
 	for id in ids:
 		var it := KitDoc.find_item(doc, id)
-		var t := PartRegistry.get_type(it.get("type", ""))
-		if t == null or not t.on_ground or not it["params"].has("height"):
+		if it.is_empty() or not StageRules.STANDING.has(it["type"]) or not it["params"].has("height"):
 			top = -INF
 			break
 		top = maxf(top, float(it["params"]["height"]))

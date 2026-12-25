@@ -45,10 +45,16 @@ func test_builds_are_finite_and_sane() -> void:
 			var b := MeshKit.aabb_of(n)
 			var label := "%s (%s)" % [t.id, set[0]]
 			# A stage piece is as big as a stage needs: a 1:4 ramp up to a 2 m
-			# deck runs 8 m.
+			# deck runs 8 m, and the tallest truss tower stands 10 m.
 			var most := 10.0 if t.category == "stage" else 5.0
+			# A chain hoist is as tall as its body and its chain, which rises
+			# as far as the hall's ceiling.
+			var tall := ChainHoist.BODY.y + float(set[1]["chain"]) if t.id == "chain_hoist" else most
+			# Up to its bound and no further, but for float noise: the
+			# tallest tower is exactly 10 m.
+			var over := func(v: float, bound: float) -> bool: return v > bound + 1e-5
 			assert_true(b.size.length() > 0.001, label + " is empty")
-			assert_true(b.size.x < most and b.size.y < most and b.size.z < most, label + " is over %s m: %s" % [most, b.size])
+			assert_false(over.call(b.size.x, most) or over.call(b.size.y, tall) or over.call(b.size.z, most), label + " is over %s m: %s" % [[most, tall], b.size])
 			assert_true(_finite(b.position) and _finite(b.size), label + " not finite")
 			n.free()
 
