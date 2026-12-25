@@ -136,10 +136,29 @@ static func canopy(tops: Array) -> Dictionary:
 
 
 ## The scrims Built for you hangs on canopy `canopy_id`'s walls
-## (CANOPY_WALLS), each CANOPY_SCRIM: the user's, not built.
-static func canopy_scrims(canopy_id: String) -> Array[Dictionary]:
+## (CANOPY_WALLS) but those in `open`, each CANOPY_SCRIM: the user's, not
+## built.
+static func canopy_scrims(canopy_id: String, open: Array[String] = []) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for wall: String in CANOPY_WALLS:
+		if open.has(wall):
+			continue
 		out.append({"type": "scrim_wall", "params": CANOPY_SCRIM.duplicate(), "built": "",
 			"placement": KitDoc.mount_placement(canopy_id, wall, 0.5, RoofCanopy.WALLS[wall])})
+	return out
+
+
+## The walls of `canopy` that stairs or a loading ramp of `items` (on the
+## floor) come through (RoofCanopy.walls_crossed): those a scrim would
+## hang across them on. None with no canopy.
+static func open_walls(canopy: Dictionary, items: Array) -> Array[String]:
+	var out: Array[String] = []
+	if canopy.is_empty():
+		return out
+	for it: Dictionary in items:
+		if (it["type"] == "stage_stairs" or it["type"] == "loading_ramp") and it["placement"]["kind"] == "floor":
+			var r: Rect2 = (StageSurface.SOURCES[it["type"]]["rect"] as Callable).call(it)
+			for wall in RoofCanopy.walls_crossed(canopy, r):
+				if not out.has(wall):
+					out.append(wall)
 	return out

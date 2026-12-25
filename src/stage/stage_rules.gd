@@ -171,9 +171,12 @@ static func start_again(doc: Dictionary) -> void:
 ## on the highest top under its centre of the stage pieces it doesn't build
 ## (StageSurface.under): the stage just laid out, or the decks laid by hand.
 ## The canopy goes up outdoors with its switch on (StageLayout.canopy), over
-## the stage just laid out, with its scrims when it is new; Deck by deck it
-## keeps its size, and goes up only with `place` (the switch just turned on)
-## when there is none. With its switch off, or not outdoors, there is none.
+## the stage just laid out, with its scrims when it is new, none on a wall
+## the stairs or the ramp come through (StageLayout.open_walls); a wall they
+## come to come through has its scrim taken down, and none is hung back when
+## they go. Deck by deck it keeps its size and its scrims, and goes up only
+## with `place` (the switch just turned on) when there is none. With its
+## switch off, or not outdoors, there is none.
 ## The old pieces' ids go to new ones of their own kind and type, in order,
 ## so a piece that only moved is moved, not rebuilt, and is never rebuilt as
 ## another (a ramp as a wing, a riser deck as a stage deck); any more get
@@ -189,10 +192,11 @@ static func relay(doc: Dictionary, place := false) -> void:
 	var old := {}
 	var kept: Array = []
 	var at := -1
-	var had_canopy := false
+	var was := {}
 	for it: Dictionary in doc["items"]:
 		var kind: String = it.get("built", "")
-		had_canopy = had_canopy or kind == "canopy"
+		if kind == "canopy" and was.is_empty():
+			was = it
 		if cleared.has(kind):
 			if at < 0:
 				at = kept.size()
@@ -209,13 +213,22 @@ static func relay(doc: Dictionary, place := false) -> void:
 		var below := StageSurface.tops({"environment": env, "items": kept + fresh})
 		var base := StageSurface.under(below, float(riser["x"]), float(riser["z"]))
 		_add_built(doc, fresh, StageLayout.riser_specs(env, base), old)
-	if canopy and (kinds.has("canopy") or (place and not had_canopy)):
+	var gone := {}
+	if canopy and (kinds.has("canopy") or (place and was.is_empty())):
 		var reused: bool = not old.get(_key("canopy", "roof_canopy"), []).is_empty()
 		_add_built(doc, fresh, [StageLayout.canopy(StageSurface.tops({"environment": env, "items": kept + fresh}))], old)
+		var laid: Dictionary = fresh[-1]
+		var open := StageLayout.open_walls(laid, kept + fresh)
 		if not reused:
-			_add_built(doc, fresh, StageLayout.canopy_scrims(fresh[-1]["id"]), {})
+			_add_built(doc, fresh, StageLayout.canopy_scrims(laid["id"], open), {})
+		else:
+			var had := StageLayout.open_walls(was, doc["items"])
+			for it: Dictionary in kept:
+				var p: Dictionary = it["placement"]
+				if it["type"] == "scrim_wall" and p["kind"] == "mount" and p["parent"] == laid["id"] \
+						and open.has(p["socket"]) and not had.has(p["socket"]):
+					gone[it["id"]] = true
 	var items: Array = kept.slice(0, at) + fresh + kept.slice(at)
-	var gone := {}
 	for ids: Array in old.values():
 		for id: String in ids:
 			for d in KitDoc.descendants_of(doc, id):
@@ -261,7 +274,8 @@ static func _add_built(doc: Dictionary, fresh: Array, specs: Array[Dictionary], 
 ## - a piece Built for you lays out (the stage's and the canopy's in Built
 ##   for you, the riser's either way) moved, removed, edited or copied, so
 ##   that it is no longer as its settings lay it out (relay): MOVE_ONE,
-##   CANOPY_OWN or RISER_OWN;
+##   CANOPY_OWN or RISER_OWN. The canopy taken away has turned its switch
+##   off (sync), so its settings lay none out;
 ## - two of the decks, PA wings and loading dock (STANDING) newly through
 ##   each other at one level, their footprints overlapping by more than
 ##   OVERLAP_SLACK each way and their tops less than a deck's frame
@@ -348,11 +362,12 @@ static func at_level(a: Dictionary, b: Dictionary) -> bool:
 ## under its centre lower than its own by at least a deck's frame
 ## (StageDecks.THICKNESS), or the ground; then
 ## environment.surface is the setting's tops (StageSurface.tops); last the
-## rig follows (StageRig.sync: towers' sleeves, hoists' chains, scrims). When `before`
-## (the kit this one was made from) has the same stage pieces, the same
-## setting, the same riser and the same hall height, its surface is the
-## surface: a drum drag does no stage work. When it has other stage pieces
-## but the same built ones, the built ones are laid out again first
+## rig follows (StageRig.sync: towers' sleeves, hoists' chains, scrims).
+## When `before` (the kit this one was made from) has the same stage pieces,
+## the same setting, the same riser and the same hall height, its surface is
+## the surface: a drum drag does no stage work. When it has other stage
+## pieces, a canopy taken away turns its switch off (_canopy_taken), and
+## with the same built ones the built ones are laid out again first
 ## (_follow).
 static func sync(doc: Dictionary, before: Dictionary = {}) -> void:
 	var env: Dictionary = doc["environment"]
@@ -360,6 +375,7 @@ static func sync(doc: Dictionary, before: Dictionary = {}) -> void:
 		if _same_stage(doc, before):
 			env["surface"] = before["environment"]["surface"]
 			return
+		_canopy_taken(doc)
 		_follow(doc, before)
 	var decks := {}
 	for it: Dictionary in doc["items"]:
@@ -392,6 +408,19 @@ static func sync(doc: Dictionary, before: Dictionary = {}) -> void:
 			top["base"] = base
 	env["surface"] = tops
 	StageRig.sync(doc)
+
+
+## Outdoors with the canopy switch on, when an edit left no canopy built for
+## it (the user took it away): the switch goes off in the same edit, so it
+## never reads on with no canopy, and nothing lays one out again.
+static func _canopy_taken(doc: Dictionary) -> void:
+	var env: Dictionary = doc["environment"]
+	if not Setting.is_outdoor(env) or not env["stage"]["canopy"]:
+		return
+	for it: Dictionary in doc["items"]:
+		if it.get("built", "") == "canopy":
+			return
+	env["stage"]["canopy"] = false
 
 
 ## With the riser on, when an edit (`doc`, made from `before`) changed stage

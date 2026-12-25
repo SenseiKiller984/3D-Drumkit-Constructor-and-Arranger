@@ -17,8 +17,9 @@ const ROOF_THICK := 0.02
 const PITCH := 10.0
 
 
-## A metric kit outdoors (a first visit's 8 × 6 m stage, 0.6 m high), with
-## the roof canopy on unless `canopy` is false.
+## A metric kit outdoors (a first visit's 8 × 6 m stage, 0.6 m high, its
+## stairs on the left edge), with the roof canopy on unless `canopy` is
+## false.
 func _outdoor(canopy := true) -> KitStore:
 	var s := KitStore.new()
 	s.set_setting("environment.deck_set", "metric")
@@ -26,6 +27,18 @@ func _outdoor(canopy := true) -> KitStore:
 	if canopy:
 		s.set_setting("environment.stage.canopy", true)
 	return s
+
+
+## The walls of the kit's canopy with a scrim on, in WALLS order.
+func _hung(s: KitStore) -> Array:
+	var walls := _walls(s, _canopy(s).get("id", ""))
+	return WALLS.filter(func(w: String) -> bool: return walls.has(w))
+
+
+func _ids(items: Array) -> Array:
+	var out := items.map(func(it: Dictionary) -> String: return it["id"])
+	out.sort()
+	return out
 
 
 func _of(s: KitStore, type_id: String) -> Array:
@@ -87,11 +100,12 @@ func _assert_size(it: Dictionary, want: Array, what: String) -> void:
 		assert_near(float(got[i]), float(want[i]), 1e-6, "%s: %s of %s, want %s" % [what, ["width", "depth", "clear", "x", "z", "rot_y"][i], got, want])
 
 
-## The three scrims hang on `canopy`'s back and side walls, as long as each
-## wall and dropping its clear height, centred on it.
-func _assert_walls(s: KitStore, canopy: Dictionary, what: String) -> void:
+## Scrims hang on `canopy`'s walls `want` (its back and both sides unless
+## said), as long as each wall and dropping its clear height, centred on it.
+func _assert_walls(s: KitStore, canopy: Dictionary, what: String, want: Array = WALLS) -> void:
 	var walls := _walls(s, canopy["id"])
-	assert_eq(walls.keys(), WALLS, what + ": a scrim on the back wall and each side")
+	assert_eq(WALLS.filter(func(w: String) -> bool: return walls.has(w)), want, what + ": a scrim on each of " + str(want))
+	assert_eq(walls.size(), want.size(), what + ": one scrim a wall")
 	var cp: Dictionary = canopy["params"]
 	for wall: String in walls:
 		var it: Dictionary = walls[wall]
@@ -389,11 +403,15 @@ func test_canopy_off_takes_its_walls() -> void:
 	s.set_setting("environment.stage.canopy", true)
 	_assert_size(_canopy(s), [9.2, 7.2, 6.0, 0.0, 0.0, 0.0], "on: round the decks laid by hand")
 	_assert_walls(s, _canopy(s), "Deck by deck")
-	# Removed by hand, it stays away until the switch goes on again.
+	# Removed by hand, it turns its switch off: a slider doesn't bring it
+	# back, the switch does.
 	s.remove(PackedStringArray([_canopy(s)["id"]]))
 	assert_eq(_of(s, "roof_canopy") + _of(s, "scrim_wall"), [], "removed by hand, with its scrims")
+	assert_false(s.doc["environment"]["stage"]["canopy"], "and its switch off")
 	s.set_setting("environment.stage.width", 10.0)
 	assert_eq(_of(s, "roof_canopy"), [], "a slider doesn't bring it back")
+	s.set_setting("environment.stage.canopy", true)
+	_assert_walls(s, _canopy(s), "the switch on again")
 
 
 func test_canopy_is_for_outdoors() -> void:
@@ -422,10 +440,9 @@ func test_canopy_built_for_you_is_the_sliders() -> void:
 	s.update_params(id, {"clear": 7.0})
 	assert_eq(notices.size(), 2, "so is its clear height")
 	assert_eq(s.set_placement(id, KitDoc.floor_placement(1.0, 0.0)), SIZES_ITSELF, "and a move")
-	s.remove(PackedStringArray([id]))
-	assert_eq(notices[-1], SIZES_ITSELF, "and taking it away")
-	assert_eq(_canopy(s).get("id"), id, "still up")
 	assert_true(s.duplicate_items(PackedStringArray([id])).is_empty(), "nor a copy")
+	assert_eq(notices[-1], SIZES_ITSELF, "a copy is refused so")
+	assert_eq(_canopy(s).get("id"), id, "still up")
 	for build in ["auto", "decks"]:
 		s.set_setting("environment.stage.build", build)
 		var back: String = _walls(s, id)["back_wall"]["id"]
@@ -580,3 +597,127 @@ func test_a_mirrored_canopy_keeps_its_walls() -> void:
 	assert_eq(mp["socket"], "right_wall", "the left wall's scrim goes to the right wall")
 	var got: Vector3 = (KitWorld.compute(m)["xforms"][left] as Transform3D).origin
 	assert_vec_near(got, Vector3(-at.x, at.y, at.z), 1e-6, "where its mirror image hangs")
+
+
+## Removing the canopy by hand turns its switch off in the same step, so the
+## switch never reads on with no canopy; one undo puts back the canopy, its
+## scrims and the switch.
+func _assert_removing_turns_the_switch_off(s: KitStore, what: String) -> void:
+	var notices := []
+	s.notice.connect(func(t: String) -> void: if t == SIZES_ITSELF: notices.append(t))
+	var id: String = _canopy(s)["id"]
+	var scrims := _ids(_of(s, "scrim_wall"))
+	assert_eq(scrims.size(), 3, what + ": setup: three scrims")
+	var steps := s._undo.size()
+	s.remove(PackedStringArray([id]))
+	assert_eq(notices, [], what + ": not refused")
+	assert_eq(_of(s, "roof_canopy") + _of(s, "scrim_wall"), [], what + ": the canopy goes, with its scrims")
+	assert_false(s.doc["environment"]["stage"]["canopy"], what + ": its switch off")
+	assert_eq(s._undo.size(), steps + 1, what + ": in one step")
+	s.set_setting("environment.stage.width", 10.0)
+	assert_eq(_of(s, "roof_canopy"), [], what + ": a slider doesn't bring it back")
+	assert_true(s.undo() and s.undo(), what + ": undo the slider, then the removal")
+	assert_eq(_canopy(s).get("id"), id, what + ": the canopy back")
+	assert_eq(_ids(_of(s, "scrim_wall")), scrims, what + ": all three scrims back")
+	assert_true(s.doc["environment"]["stage"]["canopy"], what + ": and its switch on")
+
+
+func test_removing_the_canopy_turns_its_switch_off() -> void:
+	var s := _outdoor()
+	s.set_setting("environment.stage.build", "decks")
+	_assert_removing_turns_the_switch_off(s, "Deck by deck")
+
+
+func test_removing_the_built_canopy_turns_its_switch_off() -> void:
+	var s := _outdoor()
+	_assert_removing_turns_the_switch_off(s, "Built for you")
+	# With the riser on too, which lays Built for you out again on an edit.
+	var r := _outdoor()
+	r.set_setting("environment.riser.enabled", true)
+	_assert_removing_turns_the_switch_off(r, "Built for you with the riser")
+
+
+## Stairs whose footprint crosses a wall's line leave it open. The first
+## visit's stairs (0.56 m long for 0.6 m) stay inside the canopy's 0.6 m
+## margin; on a 1 m stage they are 1.12 m long, through its left wall.
+## Built for you hangs no scrim there, and takes one down when the stairs
+## come to cross its wall: when the stage rises, or when the PA wings move
+## the stairs to the back edge (on a stage 3 m deep the left wing is in
+## their way). It hangs none back.
+func test_stairs_leave_their_wall_open() -> void:
+	var low := _outdoor()
+	var r: Rect2 = (StageSurface.SOURCES["stage_stairs"]["rect"] as Callable).call(_of(low, "stage_stairs")[0])
+	assert_true(r.position.x > -4.6, "setup: the first visit's stairs inside the margin: %s" % r)
+	assert_eq(_hung(low), WALLS, "so the first visit has all three scrims")
+	var s := _outdoor(false)
+	s.set_setting("environment.stage.height", 1.0)
+	s.set_setting("environment.stage.depth", 3.0)
+	s.set_setting("environment.stage.canopy", true)
+	r = (StageSurface.SOURCES["stage_stairs"]["rect"] as Callable).call(_of(s, "stage_stairs")[0])
+	assert_true(r.position.x < -4.6 and r.end.x > -4.6, "setup: the stairs cross the left wall: %s" % r)
+	_assert_walls(s, _canopy(s), "a 1 m stage", ["back_wall", "right_wall"])
+	var right: String = _walls(s, _canopy(s)["id"])["right_wall"]["id"]
+	s.set_setting("environment.stage.wings", true)
+	r = (StageSurface.SOURCES["stage_stairs"]["rect"] as Callable).call(_of(s, "stage_stairs")[0])
+	assert_true(r.position.y < 2.1 and r.end.y > 2.1, "setup: the stairs on the back edge, through the back wall: %s" % r)
+	assert_eq(_hung(s), ["right_wall"], "the back scrim taken down, the left not hung again")
+	assert_eq(_walls(s, _canopy(s)["id"])["right_wall"]["id"], right, "the right scrim as it was")
+	assert_true(s.undo(), "undo")
+	assert_eq(_hung(s), ["back_wall", "right_wall"], "the back scrim back")
+	# A stage raised under its canopy: the stairs come through, the scrim
+	# comes down, in the same step.
+	var steps := low._undo.size()
+	low.set_setting("environment.stage.height", 1.0)
+	assert_eq(_hung(low), ["back_wall", "right_wall"], "raised to 1 m: the left scrim comes down")
+	assert_eq(low._undo.size(), steps + 1, "in the same step")
+	low.set_setting("environment.stage.height", 0.6)
+	assert_eq(_hung(low), ["back_wall", "right_wall"], "lowered again: not hung back")
+
+
+func test_turning_the_ramp_on_takes_the_back_scrim_down() -> void:
+	var s := _outdoor()
+	var id: String = _canopy(s)["id"]
+	var scrims := _ids(_of(s, "scrim_wall"))
+	assert_eq(_hung(s), WALLS, "setup: three scrims")
+	var steps := s._undo.size()
+	s.set_setting("environment.stage.ramp", true)
+	var ramp := _of(s, "loading_ramp")
+	assert_eq(ramp.size(), 1, "setup: the ramp")
+	var r: Rect2 = (StageSurface.SOURCES["loading_ramp"]["rect"] as Callable).call(ramp[0])
+	assert_true(r.position.y < 3.6 and r.end.y > 3.6, "setup: the ramp crosses the back wall: %s" % r)
+	assert_eq(_hung(s), ["left_wall", "right_wall"], "the back scrim comes down")
+	assert_eq(s._undo.size(), steps + 1, "in the same step as the ramp")
+	assert_eq(_canopy(s)["id"], id, "the same canopy")
+	assert_true(s.undo(), "undo")
+	assert_eq(_of(s, "loading_ramp"), [], "no ramp")
+	assert_eq(_ids(_of(s, "scrim_wall")), scrims, "and the back scrim back")
+
+
+func test_turning_the_ramp_off_leaves_the_back_wall_open() -> void:
+	var s := _outdoor()
+	s.set_setting("environment.stage.ramp", true)
+	assert_eq(_hung(s), ["left_wall", "right_wall"], "setup: the ramp through the back wall")
+	s.set_setting("environment.stage.ramp", false)
+	assert_eq(_of(s, "loading_ramp"), [], "setup: no ramp")
+	assert_eq(_hung(s), ["left_wall", "right_wall"], "the back wall stays open")
+	# Nor does the canopy growing round a wider stage hang it back.
+	s.set_setting("environment.stage.width", 12.0)
+	assert_eq(_hung(s), ["left_wall", "right_wall"], "a slider doesn't hang it back")
+
+
+## Deck by deck the stage is the user's: stairs or a ramp through a scrim
+## take nothing down.
+func test_deck_by_deck_stairs_dont_take_a_scrim_down() -> void:
+	var s := _outdoor()
+	s.set_setting("environment.stage.build", "decks")
+	var scrims := _ids(_of(s, "scrim_wall"))
+	assert_eq(scrims.size(), 3, "setup: three scrims")
+	var run := StageStairs.run(0.6)
+	var stairs := s.add_item("stage_stairs", KitDoc.floor_placement(-4.0 - run * 0.5, 1.5, 90.0))
+	assert_true(stairs != "", "stairs by hand on the left edge")
+	var ramp := s.add_item("loading_ramp", KitDoc.floor_placement(2.0, 3.0 + LoadingRamp.run(0.6) * 0.5, 180.0))
+	assert_true(ramp != "", "a ramp by hand on the back edge")
+	assert_eq(_ids(_of(s, "scrim_wall")), scrims, "all three scrims still up")
+	s.set_setting("environment.stage.ramp", true)
+	s.set_setting("environment.riser.enabled", true)
+	assert_eq(_ids(_of(s, "scrim_wall")), scrims, "nor do the switches take one down")

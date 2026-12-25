@@ -62,6 +62,32 @@ static func covers(canopy: Dictionary, x: float, z: float) -> bool:
 	return absf(v.x) <= float(p["width"]) * 0.5 + StageSurface.EDGE and absf(v.y) <= float(p["depth"]) * 0.5 + StageSurface.EDGE
 
 
+## The walls (WALLS) of `canopy` (on the floor) whose line the rectangle
+## `r` (on X, Z: a stair's or a ramp's footprint) crosses inside the
+## wall's length, by more than a micrometre.
+static func walls_crossed(canopy: Dictionary, r: Rect2) -> Array[String]:
+	var at: Dictionary = canopy["placement"]
+	var c := Vector2(float(at["x"]), float(at["z"]))
+	var pts := PackedVector2Array()
+	for q in [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]:
+		pts.append(TrussCommon.turn(q - c, -float(at["rot_y"])))
+	var own := TrussCommon.bounds(pts)
+	var w := float(canopy["params"]["width"]) * 0.5
+	var d := float(canopy["params"]["depth"]) * 0.5
+	var e := StageSurface.EDGE
+	var along_x := minf(own.end.x, w) - maxf(own.position.x, -w) > e
+	var along_z := minf(own.end.y, d) - maxf(own.position.y, -d) > e
+	var through := func(lo: float, hi: float, line: float) -> bool: return lo < line - e and hi > line + e
+	var out: Array[String] = []
+	if along_x and through.call(own.position.y, own.end.y, d):
+		out.append("back_wall")
+	if along_z and through.call(own.position.x, own.end.x, -w):
+		out.append("left_wall")
+	if along_z and through.call(own.position.x, own.end.x, w):
+		out.append("right_wall")
+	return out
+
+
 ## Metres long the wall `socket_id` of a canopy with settings `p` is: its
 ## back the width, its sides the depth; 0 for no wall.
 static func wall_length(p: Dictionary, socket_id: String) -> float:
