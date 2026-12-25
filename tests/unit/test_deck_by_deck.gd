@@ -749,3 +749,108 @@ func test_a_file_opens_with_its_decks_at_a_quarter_turn() -> void:
 	var r := KitFile.parse(KitFile.serialize(d))
 	assert_false(r.has("error"), "setup: it opens")
 	assert_eq(KitDoc.find_item(r["doc"], deck["id"])["placement"]["rot_y"], 90.0, "100° opens at 90°")
+
+
+# --- Fix round 1 ------------------------------------------------------------
+
+## Deck by deck, two 2 × 1 decks of the user's own edge to edge beside the
+## stage at (8, 0) and (10, 0), selected: {"s", "inter", "ids"}.
+func _deck_pair() -> Dictionary:
+	var s := _by_hand()
+	var a := s.add_item("stage_deck", KitDoc.floor_placement(8.0, 0.0), {"size": "2x1"})
+	var b := s.add_item("stage_deck", KitDoc.floor_placement(10.0, 0.0), {"size": "2x1"})
+	assert_true(a != "" and b != "", "setup: two decks")
+	var inter := Interaction.new()
+	inter.store = s
+	inter.select(PackedStringArray([a, b]))
+	return {"s": s, "inter": inter, "ids": PackedStringArray([a, b])}
+
+
+## The pair turned a quarter turn anticlockwise about (9, 0): a 2 m column,
+## edge to edge, each deck at rot_y 90.
+func _assert_column(s: KitStore, ids: PackedStringArray, what: String) -> void:
+	var a := KitDoc.find_item(s.doc, ids[0])
+	var b := KitDoc.find_item(s.doc, ids[1])
+	_assert_place(a["placement"], [9.0, 1.0, 90.0], what + ": the first deck")
+	_assert_place(b["placement"], [9.0, -1.0, 90.0], what + ": the second deck")
+	var ra := StageDecks.footprint_of(a)
+	var rb := StageDecks.footprint_of(b)
+	assert_near(ra.position.y, rb.end.y, 1e-6, what + ": edge to edge")
+	assert_near(ra.size.y + rb.size.y, 4.0, 1e-6, what + ": a column 4 m long, 1 m wide")
+	assert_near(ra.size.x, 1.0, 1e-6)
+
+
+## A ring drag of a group with decks in it turns the group in whole quarter
+## turns, places and decks together, in one undo step.
+func test_a_group_with_decks_turns_by_the_ring_in_quarter_turns() -> void:
+	var pair := _deck_pair()
+	var s: KitStore = pair["s"]
+	var inter: Interaction = pair["inter"]
+	var was := s.doc.duplicate(true)
+	s.begin_gesture()
+	inter._begin_turn(Vector2(9.0, 0.0))
+	for i in range(1, 45):
+		inter._turn_to(2.0 * i)  # to 88°, a step at a time
+	s.end_gesture()
+	_assert_column(s, pair["ids"], "turned by the ring")
+	assert_true(s.undo())
+	assert_eq(s.doc, was, "undone in one step")
+	inter.free()
+
+
+## A turn key or button press on a group with decks turns it a whole
+## quarter turn the way asked, in one undo step; one that can't be made is
+## refused, saying why.
+func test_a_press_turns_a_group_with_decks_a_quarter_turn() -> void:
+	var pair := _deck_pair()
+	var s: KitStore = pair["s"]
+	var inter: Interaction = pair["inter"]
+	var toasts := []
+	inter.toast_requested.connect(func(t: String) -> void: toasts.append(t))
+	var was := s.doc.duplicate(true)
+	inter.rotate_selection(15.0)
+	_assert_column(s, pair["ids"], "Q/E")
+	assert_true(s.undo())
+	assert_eq(s.doc, was, "undone in one step")
+	# The panel's Rotate +15° turns the same way (Interaction.turn_floor).
+	assert_eq(Interaction.turn_floor(s, pair["ids"], 15.0), "")
+	_assert_column(s, pair["ids"], "Rotate +15°")
+	assert_true(s.undo())
+	assert_eq(s.doc, was, "undone in one step")
+	assert_eq(toasts, [])
+	# A deck where the column would go: the turn is refused, nothing moves.
+	assert_true(s.add_item("stage_deck", KitDoc.floor_placement(9.0, 1.5), {"size": "1x1"}) != "", "setup: a deck in the way")
+	var blocked := s.doc.duplicate(true)
+	inter.rotate_selection(15.0)
+	assert_eq(s.doc, blocked, "nothing turned")
+	assert_eq(toasts, [OVERLAP], "saying why")
+	inter.free()
+
+
+## A catalog click adds at the view's centre: a deck there over a full
+## stage goes edge to edge beside it, and stairs to the nearest free edge.
+func test_a_clicked_stage_piece_goes_where_it_fits() -> void:
+	var s := _by_hand()
+	var notices := []
+	s.notice.connect(func(t: String) -> void: notices.append(t))
+	var plan := PlanAdd.plan(s.doc, "stage_deck", "", Vector2.ZERO)
+	var ids := s.add_items(DropPlan.snap_specs(s.doc, plan["specs"], true), plan.get("updates", {}), true)
+	assert_eq(ids.size(), 1, "one deck added")
+	assert_eq(notices, [], "with no refusal")
+	var r := StageDecks.footprint_of(KitDoc.find_item(s.doc, ids[0]))
+	assert_near(r.position.x, 4.0, 1e-6, "edge to edge with the stage's right side")
+	assert_true(r.position.y >= -3.0 - 1e-6 and r.end.y <= 3.0 + 1e-6, "beside it")
+	assert_eq(_decks(s).size(), 28)
+	# On a free spot a deck stays at the centre.
+	var off := PlanAdd.plan(s.doc, "stage_deck", "", Vector2(0.0, -8.0))
+	ids = s.add_items(DropPlan.snap_specs(s.doc, off["specs"], true), off.get("updates", {}), true)
+	assert_eq(ids.size(), 1)
+	_assert_place(KitDoc.find_item(s.doc, ids[0])["placement"], [0.0, -8.0, 0.0], "where it was asked for")
+	# Stairs go to the nearest free edge, however far.
+	plan = PlanAdd.plan(s.doc, "stage_stairs", "", Vector2(1.0, -2.0))
+	ids = s.add_items(DropPlan.snap_specs(s.doc, plan["specs"], true), plan.get("updates", {}), true)
+	assert_eq(ids.size(), 1)
+	var stairs := KitDoc.find_item(s.doc, ids[0])
+	var run := (StageSurface.SOURCES["stage_stairs"]["rect"] as Callable).call({"params": stairs["params"], "placement": KitDoc.floor_placement(0, 0, 0)}).size.y as float
+	_assert_place(stairs["placement"], [1.0, -3.0 - run * 0.5, 0.0], "against the front edge, facing in")
+	assert_eq(notices, [])

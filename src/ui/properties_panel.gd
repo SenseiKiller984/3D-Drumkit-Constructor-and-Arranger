@@ -496,7 +496,9 @@ func _rotate(degrees: float) -> void:
 	if Interaction.floor_ids(store.doc, selection).is_empty():
 		toast_requested.emit("Only pieces standing on the floor can be turned.")
 		return
-	store.rotate_floor(selection, degrees, Interaction.selection_centre(store.doc, selection))
+	var reason := Interaction.turn_floor(store, selection, degrees)
+	if reason != "":
+		toast_requested.emit(reason)
 
 
 func _duplicate() -> void:

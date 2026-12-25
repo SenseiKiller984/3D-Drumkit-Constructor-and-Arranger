@@ -9,8 +9,8 @@ extends Node
 ## selection; dragging empty space orbits, Shift-dragging box-selects (not
 ## the pieces built for you, nor a deck under the kit: box_picks); right
 ## or middle drag pans; the wheel zooms. Keys: Delete, Ctrl+Z, Ctrl+Shift+Z or
-## Ctrl+Y, Ctrl+D, Q/E turn 15° (Shift 5°; a single stage piece a quarter
-## turn), 1-4 views, Esc.
+## Ctrl+Y, Ctrl+D, Q/E turn 15° (Shift 5°; a single stage piece, or pieces
+## with a deck among them, a quarter turn: turn_floor), 1-4 views, Esc.
 
 signal selection_changed(ids: PackedStringArray)
 signal toast_requested(text: String)
@@ -63,6 +63,11 @@ var _turn_got := 0.0
 ## While a drag moves or turns a single stage piece that StageSnap places
 ## (snaps): its floor placement when the drag took hold of it; else {}.
 var _snap_start := {}
+## The point (x, z) a ring drag turns the selection about.
+var _turn_centre := Vector2.ZERO
+## While a ring drag turns a selection with a deck in it (turns_in_quarters):
+## its floor pieces' placements when the drag took hold (quarter_hold); else {}.
+var _quarter_start := {}
 var _block_shown := false
 var _hover := ""
 var _box: Panel
@@ -297,23 +302,17 @@ func try_mount(id: String, parent_id: String, socket_id: String, along: float) -
 	return reason
 
 
-## Turns the selection: floor pieces around their shared centre, a single
-## stage piece StageSnap places a quarter turn the way asked (snap_step), or
-## a single mounted piece about its mount.
+## Turns the selection: floor pieces around their shared centre
+## (turn_floor), or a single mounted piece about its mount.
 func rotate_selection(degrees: float) -> void:
 	var on_floor := floor_ids(store.doc, selection)
 	if not on_floor.is_empty():
 		if floor_ids(store.doc, selection, true).is_empty():
 			toast_requested.emit("Locked pieces can't be turned.")
 			return
-		if snaps(store.doc, selection):
-			# A deck and the pieces that meet its edges turn in quarter turns.
-			var p: Dictionary = KitDoc.find_item(store.doc, selection[0])["placement"]
-			var reason := snap_step(store, selection[0], p, Vector2.ZERO, signf(degrees) * 90.0)
-			if reason != "":
-				toast_requested.emit(reason)
-			return
-		store.rotate_floor(selection, degrees, selection_centre(store.doc, selection))
+		var reason := turn_floor(store, selection, degrees)
+		if reason != "":
+			toast_requested.emit(reason)
 		return
 	if selection.size() == 1:
 		var it := KitDoc.find_item(store.doc, selection[0])
@@ -323,6 +322,59 @@ func rotate_selection(degrees: float) -> void:
 			var reason := store.set_placement(selection[0], p)
 			if reason != "":
 				toast_requested.emit(reason)
+
+
+## Turns the floor pieces of `ids` by `degrees` about their shared centre,
+## as Q/E and the turn buttons do: a single stage piece StageSnap places
+## (snap_step), or pieces with a deck among them (quarter_step), a whole
+## quarter turn the way asked; anything else as far as it goes
+## (KitStore.rotate_floor). Returns why a quarter turn can't be made, or "".
+static func turn_floor(s: KitStore, ids: PackedStringArray, degrees: float) -> String:
+	if snaps(s.doc, ids):
+		var p: Dictionary = KitDoc.find_item(s.doc, ids[0])["placement"]
+		return snap_step(s, ids[0], p, Vector2.ZERO, signf(degrees) * 90.0)
+	if turns_in_quarters(s.doc, ids):
+		return quarter_step(s, quarter_hold(s.doc, ids), signf(degrees) * 90.0, selection_centre(s.doc, ids))
+	s.rotate_floor(ids, degrees, selection_centre(s.doc, ids))
+	return ""
+
+
+## Whether turning `ids` goes in whole quarter turns, places and decks
+## together: a deck stands at a quarter turn (StageRules.sync), so pieces
+## with a deck on the floor among them turn so. A single stage piece
+## StageSnap places turns its own way (snaps).
+static func turns_in_quarters(doc: Dictionary, ids: PackedStringArray) -> bool:
+	if snaps(doc, ids):
+		return false
+	for id in floor_ids(doc, ids):
+		if KitDoc.find_item(doc, id)["type"] == "stage_deck":
+			return true
+	return false
+
+
+## The unlocked floor pieces of `ids`, as id -> placement: what a quarter
+## turn (quarter_step) turns, and from where.
+static func quarter_hold(doc: Dictionary, ids: PackedStringArray) -> Dictionary:
+	var out := {}
+	for id in floor_ids(doc, ids, true):
+		out[id] = (KitDoc.find_item(doc, id)["placement"] as Dictionary).duplicate()
+	return out
+
+
+## The pieces of `start` (id -> floor placement) turned about `centre` by
+## `turn` degrees rounded to whole quarter turns, from those placements, as
+## one checked edit (KitStore.apply_changes, which a gesture keeps in one
+## undo step): all of them or none. Returns "" or why they can't turn; they
+## then stay as they were.
+static func quarter_step(s: KitStore, start: Dictionary, turn: float, centre: Vector2) -> String:
+	var q := roundf(turn / 90.0) * 90.0
+	var b := Basis(Vector3.UP, deg_to_rad(q))
+	var changes: Array = []
+	for id: String in start:
+		var p: Dictionary = start[id]
+		var v := b * Vector3(float(p["x"]) - centre.x, 0.0, float(p["z"]) - centre.y)
+		changes.append({"id": id, "placement": KitDoc.floor_placement(centre.x + v.x, centre.y + v.z, wrapf(float(p["rot_y"]) + q, -180.0, 180.0))})
+	return s.apply_changes(changes)
 
 
 func _refresh_ring() -> void:
@@ -479,10 +531,7 @@ func _left_down(pos: Vector2, shift: bool) -> void:
 	if ring.visible and not shift and press_on_ring(not pick_exact(pos, RING_MASK).is_empty(), not exact.is_empty(), exact.is_empty() and not pick_near(pos, RING_MASK).is_empty()):
 		_mode = Mode.ROTATE
 		_ring_angle = _angle_on_ring(pos)
-		_turn_want = 0.0
-		_turn_got = 0.0
-		_snap_start = _snap_hold()
-		_block_shown = false
+		_begin_turn(ring.centre)
 		ring.set_active(true)
 		store.begin_gesture()
 		return
@@ -541,14 +590,7 @@ func _motion(pos: Vector2, rel: Vector2) -> void:
 			var a := _angle_on_ring(pos)
 			var delta := rad_to_deg(wrapf(a - _ring_angle, -PI, PI))
 			if absf(delta) > 0.0:
-				_turn_want += delta
-				if not _snap_start.is_empty():
-					_snap_drag(Vector2.ZERO, _turn_want)
-				else:
-					var got := store.rotate_floor(selection, _turn_want - _turn_got, ring.centre)
-					_turn_got += got
-					_changed = _changed or got != 0.0
-					_toast_block(absf(_turn_want - _turn_got) > BLOCK_TOAST_DEG)
+				_turn_to(_turn_want + delta)
 			_ring_angle = a
 		Mode.BOX:
 			var r := Rect2(_press_pos, pos - _press_pos).abs()
@@ -566,6 +608,44 @@ static func drag_step(s: KitStore, ids: PackedStringArray, want: Vector2, got: V
 	if left.length() <= 0.0:
 		return got
 	return got + s.move_floor(ids, left.x, left.y)
+
+
+## A ring drag takes hold of the selection, to turn it about `centre`.
+func _begin_turn(centre: Vector2) -> void:
+	_turn_want = 0.0
+	_turn_got = 0.0
+	_turn_centre = centre
+	_snap_start = _snap_hold()
+	_quarter_start = quarter_hold(store.doc, selection) if turns_in_quarters(store.doc, selection) else {}
+	_block_shown = false
+
+
+## One step of a ring drag: the selection turned `want` degrees in all since
+## the drag took hold (_begin_turn), as far as it goes; a single stage piece
+## StageSnap places where it puts it (_snap_drag); pieces with a deck among
+## them by the nearest whole quarter turn (quarter_step). A refused turn is
+## said once per drag.
+func _turn_to(want: float) -> void:
+	_turn_want = want
+	if not _snap_start.is_empty():
+		_snap_drag(Vector2.ZERO, _turn_want)
+		return
+	if not _quarter_start.is_empty():
+		var q := roundf(want / 90.0) * 90.0
+		if q == _turn_got:
+			return
+		_turn_got = q
+		var before := store.doc
+		var reason := quarter_step(store, _quarter_start, q, _turn_centre)
+		_changed = _changed or not is_same(store.doc, before)
+		if reason != "" and not _block_shown:
+			_block_shown = true
+			toast_requested.emit(reason)
+		return
+	var got := store.rotate_floor(selection, _turn_want - _turn_got, _turn_centre)
+	_turn_got += got
+	_changed = _changed or got != 0.0
+	_toast_block(absf(_turn_want - _turn_got) > BLOCK_TOAST_DEG)
 
 
 ## Whether a drag of `ids` goes where StageSnap puts it: they are one deck,

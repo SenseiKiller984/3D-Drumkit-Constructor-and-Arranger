@@ -626,15 +626,13 @@ func _copy_refused(work: Dictionary, root_id: String, copied: Dictionary, item: 
 
 
 ## The spots edge to edge beside floor deck `item`, turned as it is: to +X,
-## -X, +Z and -Z of it.
+## -X, +Z and -Z of it (StageDecks.beside).
 static func _beside(item: Dictionary) -> Array[Dictionary]:
 	var p: Dictionary = item["placement"]
-	var size := StageDecks.footprint(0.0, 0.0, float(p["rot_y"]), StageDecks.size_of(item["params"]["size"])).size
-	var x := float(p["x"])
-	var z := float(p["z"])
+	var r := StageDecks.footprint_of(item)
 	var out: Array[Dictionary] = []
-	for step: Vector2 in [Vector2(size.x, 0), Vector2(-size.x, 0), Vector2(0, size.y), Vector2(0, -size.y)]:
-		out.append(KitDoc.floor_placement(x + step.x, z + step.y, p["rot_y"]))
+	for at in StageDecks.beside(r, r.size, r.get_center()):
+		out.append(KitDoc.floor_placement(at.x, at.y, p["rot_y"]))
 	return out
 
 

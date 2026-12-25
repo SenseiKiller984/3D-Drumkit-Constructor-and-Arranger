@@ -281,27 +281,30 @@ static func _deck_overlap(before: Dictionary, after: Dictionary) -> String:
 		decks.append(it)
 	for i in moved:
 		for j in decks.size():
-			if j != i and _through(decks[i], decks[j]):
+			if j != i and through(decks[i], decks[j]):
 				var a: Dictionary = was.get(decks[i]["id"], {})
 				var b: Dictionary = was.get(decks[j]["id"], {})
-				if a.is_empty() or b.is_empty() or not _through(a, b):
+				if a.is_empty() or b.is_empty() or not through(a, b):
 					return OVERLAP
 	return ""
 
 
-## Whether decks `a` and `b` are through each other at one level.
-static func _through(a: Dictionary, b: Dictionary) -> bool:
-	if absf(float(a["params"]["height"]) - float(b["params"]["height"])) >= StageDecks.THICKNESS - StageSurface.EDGE:
+## Whether decks `a` and `b` are through each other at one level: at one
+## level (at_level), their footprints overlapping by more than OVERLAP_SLACK
+## each way.
+static func through(a: Dictionary, b: Dictionary) -> bool:
+	if not at_level(a, b):
 		return false
-	var ra := _footprint(a)
-	var rb := _footprint(b)
+	var ra := StageDecks.footprint_of(a)
+	var rb := StageDecks.footprint_of(b)
 	return minf(ra.end.x, rb.end.x) - maxf(ra.position.x, rb.position.x) > OVERLAP_SLACK \
 		and minf(ra.end.y, rb.end.y) - maxf(ra.position.y, rb.position.y) > OVERLAP_SLACK
 
 
-static func _footprint(deck: Dictionary) -> Rect2:
-	var p: Dictionary = deck["placement"]
-	return StageDecks.footprint(float(p["x"]), float(p["z"]), float(p["rot_y"]), StageDecks.size_of(deck["params"]["size"]))
+## Whether decks `a` and `b` are at one level: their tops less than a deck's
+## frame (StageDecks.THICKNESS) apart.
+static func at_level(a: Dictionary, b: Dictionary) -> bool:
+	return absf(float(a["params"]["height"]) - float(b["params"]["height"])) < StageDecks.THICKNESS - StageSurface.EDGE
 
 
 ## Works out what follows from the stage pieces: each deck stands at the

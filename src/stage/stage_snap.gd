@@ -46,7 +46,9 @@ static func snaps(type_id: String) -> bool:
 ## - Anything else, or nothing in reach, as given.
 ## Of two edges as near, the one whose free run holds the piece wins, then
 ## the one whose line is nearer (x, z).
-static func snap(doc: Dictionary, item: Dictionary, x: float, z: float, rot_y: float) -> Dictionary:
+##
+## `reach`: metres a piece can be from a free edge and still go to it.
+static func snap(doc: Dictionary, item: Dictionary, x: float, z: float, rot_y: float, reach: float = REACH) -> Dictionary:
 	var out := {"x": x, "z": z, "rot_y": rot_y, "params": (item["params"] as Dictionary).duplicate(true)}
 	var type_id: String = item["type"]
 	if type_id == "stage_deck":
@@ -67,11 +69,11 @@ static func snap(doc: Dictionary, item: Dictionary, x: float, z: float, rot_y: f
 		if facing:
 			return unturned.size.x
 		return turned.size.y if n.x != 0.0 else turned.size.x
-	var run := _nearest(_runs(_standing(doc, item.get("id", "")), here), Vector2(x, z), along)
+	var run := _nearest(_runs(_standing(doc, item.get("id", "")), here, reach), Vector2(x, z), along)
 	if run.is_empty():
 		return out
 	var n: Vector2 = run["n"]
-	var reach: float
+	var depth: float
 	if facing:
 		# Turned so local +Z, (sin, cos) of rot_y on (X, Z), points in: -n.
 		out["rot_y"] = (90.0 if n.x < 0.0 else -90.0) if n.x != 0.0 else (180.0 if n.y > 0.0 else 0.0)
@@ -80,18 +82,51 @@ static func snap(doc: Dictionary, item: Dictionary, x: float, z: float, rot_y: f
 			params["height"] = float(run["y"])
 			out["params"] = ParamDef.sanitize(PartRegistry.get_type(type_id).params, params, doc.get("free_mode", false))
 		# From its +Z end to its centre: half its length along its own Z.
-		reach = (at.call(0.0) as Rect2).size.y * 0.5
+		depth = (at.call(0.0) as Rect2).size.y * 0.5
 	else:
 		out["rot_y"] = quarter
-		reach = (turned.size.x if n.x != 0.0 else turned.size.y) * 0.5
+		depth = (turned.size.x if n.x != 0.0 else turned.size.y) * 0.5
 	var line: float = run["line"]
 	if n.x != 0.0:
-		out["x"] = line + n.x * reach
+		out["x"] = line + n.x * depth
 		out["z"] = _slide(z, run, along.call(n))
 	else:
-		out["z"] = line + n.y * reach
+		out["z"] = line + n.y * depth
 		out["x"] = _slide(x, run, along.call(n))
 	return out
+
+
+## Where `item` goes when a catalog click adds it at (x, z), the view's
+## centre, turned `rot_y`, as snap has it:
+## - a deck there when it is through no deck at its level
+##   (StageRules.through); else edge to edge beside the outline of the decks
+##   at its level, on the first side (+X, -X, +Z, -Z: StageDecks.beside)
+##   where it is through none; then snapped;
+## - stairs, a ramp or a dock at the nearest free edge, however far;
+## - anything else as snap has it.
+static func click(doc: Dictionary, item: Dictionary, x: float, z: float, rot_y: float) -> Dictionary:
+	var type_id: String = item["type"]
+	if FACING.has(type_id):
+		return snap(doc, item, x, z, rot_y, INF)
+	if type_id != "stage_deck":
+		return snap(doc, item, x, z, rot_y)
+	var quarter := roundf(rot_y / 90.0) * 90.0
+	var deck := {"params": item["params"], "placement": KitDoc.floor_placement(x, z, quarter)}
+	var level: Array = doc["items"].filter(func(it: Dictionary) -> bool:
+		return it["type"] == "stage_deck" and it["placement"]["kind"] == "floor" and it["id"] != item.get("id", "") \
+			and StageRules.at_level(it, deck))
+	var clear := func() -> bool:
+		return not level.any(func(it: Dictionary) -> bool: return StageRules.through(it, deck))
+	if clear.call():
+		return snap(doc, item, x, z, rot_y)
+	var outline := StageDecks.footprint_of(level[0])
+	for it: Dictionary in level:
+		outline = outline.merge(StageDecks.footprint_of(it))
+	for at in StageDecks.beside(outline, StageDecks.footprint_of(deck).size, Vector2(x, z)):
+		deck["placement"] = KitDoc.floor_placement(at.x, at.y, quarter)
+		if clear.call():
+			return snap(doc, item, at.x, at.y, quarter)
+	return snap(doc, item, x, z, rot_y)
 
 
 ## A deck at `out`'s spot: turned to the nearest quarter turn, then each way
@@ -128,29 +163,29 @@ static func _standing(doc: Dictionary, own_id: String) -> Array:
 		return top["stand"] and (own_id == "" or top["id"] != own_id))
 
 
-## The free runs of `tops` within REACH of `here`, on the lines of the sides
-## in reach: each {"n": the outward normal on (X, Z), "line": the line's X
-## (n along X) or Z, "y": the height of its tops, "lo", "hi": its ends along
-## the line}.
-static func _runs(tops: Array, here: Rect2) -> Array[Dictionary]:
+## The free runs of `tops` within `reach` of `here`, on the lines of the
+## sides in reach: each {"n": the outward normal on (X, Z), "line": the
+## line's X (n along X) or Z, "y": the height of its tops, "lo", "hi": its
+## ends along the line}.
+static func _runs(tops: Array, here: Rect2, reach: float) -> Array[Dictionary]:
 	var lines: Array[Dictionary] = []
 	var out: Array[Dictionary] = []
 	for top: Dictionary in tops:
 		var x0 := float(top["x0"])
 		var z0 := float(top["z0"])
-		if _gap(here, Rect2(x0, z0, float(top["x1"]) - x0, float(top["z1"]) - z0)) > REACH + StageSurface.EDGE:
+		if _gap(here, Rect2(x0, z0, float(top["x1"]) - x0, float(top["z1"]) - z0)) > reach + StageSurface.EDGE:
 			continue
 		var y := float(top["y"])
 		for n: Vector2 in SIDES:
 			var side := _side(top, n)
-			if _gap(here, _on_line(n, side[0], side[1], side[2])) > REACH + StageSurface.EDGE:
+			if _gap(here, _on_line(n, side[0], side[1], side[2])) > reach + StageSurface.EDGE:
 				continue
 			if lines.any(func(l: Dictionary) -> bool:
 					return l["n"] == n and absf(float(l["line"]) - side[0]) <= StageSurface.EDGE and absf(float(l["y"]) - y) <= StageSurface.EDGE):
 				continue
 			lines.append({"n": n, "line": side[0], "y": y})
 			for run in _free(tops, n, side[0], y):
-				if _gap(here, _on_line(n, run["line"], run["lo"], run["hi"])) <= REACH + StageSurface.EDGE:
+				if _gap(here, _on_line(n, run["line"], run["lo"], run["hi"])) <= reach + StageSurface.EDGE:
 					out.append(run)
 	return out
 

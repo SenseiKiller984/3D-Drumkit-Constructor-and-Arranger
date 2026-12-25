@@ -55,6 +55,21 @@ static func footprint(x: float, z: float, rot_y: float, size: Vector2) -> Rect2:
 	return Rect2(x - s.x * 0.5, z - s.y * 0.5, s.x, s.y)
 
 
+## The footprint (x, z) of `deck`, a stage_deck item on the floor.
+static func footprint_of(deck: Dictionary) -> Rect2:
+	var p: Dictionary = deck["placement"]
+	return footprint(float(p["x"]), float(p["z"]), float(p["rot_y"]), size_of(deck["params"]["size"]))
+
+
+## The centres (x, z) of a deck `size` (x, z, as it lies) edge to edge beside
+## `rect`: past its +X, -X, +Z and -Z sides in turn, each level with `at`
+## along that side. A deck's copy goes beside the deck, and a deck a click
+## adds beside the stage (StageSnap.click).
+static func beside(rect: Rect2, size: Vector2, at: Vector2) -> Array[Vector2]:
+	return [Vector2(rect.end.x + size.x * 0.5, at.y), Vector2(rect.position.x - size.x * 0.5, at.y),
+		Vector2(at.x, rect.end.y + size.y * 0.5), Vector2(at.x, rect.position.y - size.y * 0.5)]
+
+
 ## `metres` to the nearest whole number of grid steps of `deck_set`, kept to
 ## the whole steps inside `lo`..`hi`.
 static func snap(metres: float, deck_set: String, lo: float, hi: float) -> float:

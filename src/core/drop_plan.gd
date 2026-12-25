@@ -48,7 +48,7 @@ static func _compute(store: KitStore, type_id: String, target_id: String, at: Ve
 	var plan := PlanAdd.plan(store.doc, type_id, target_id, at, "multi_clamp", route, room_hit)
 	if plan.has("error"):
 		return _nothing(_drop_error(type_id, target_id, plan["error"]))
-	var specs := _snapped(store.doc, plan["specs"])
+	var specs := snap_specs(store.doc, plan["specs"])
 	var updates: Dictionary = plan.get("updates", {})
 	var trial := store.try_add(specs, updates, false)
 	var target := ""
@@ -62,7 +62,9 @@ static func _compute(store: KitStore, type_id: String, target_id: String, at: Ve
 
 ## `specs` with each stage piece on the floor that StageSnap places put
 ## where it puts it, with any params that come with it (the stairs' height).
-static func _snapped(doc: Dictionary, specs: Array) -> Array:
+## `by_click`: they are added by a catalog click at the view's centre, so
+## they go where StageSnap.click puts them.
+static func snap_specs(doc: Dictionary, specs: Array, by_click: bool = false) -> Array:
 	var out := []
 	for spec: Dictionary in specs:
 		var p: Dictionary = spec["placement"]
@@ -71,7 +73,9 @@ static func _snapped(doc: Dictionary, specs: Array) -> Array:
 			out.append(spec)
 			continue
 		var params := ParamDef.sanitize(t.params, spec.get("params", {}), doc["free_mode"])
-		var r := StageSnap.snap(doc, {"type": spec["type"], "params": params}, float(p["x"]), float(p["z"]), float(p["rot_y"]))
+		var item := {"type": spec["type"], "params": params}
+		var r := StageSnap.click(doc, item, float(p["x"]), float(p["z"]), float(p["rot_y"])) if by_click \
+			else StageSnap.snap(doc, item, float(p["x"]), float(p["z"]), float(p["rot_y"]))
 		var own: Dictionary = spec.duplicate(true)
 		own["placement"] = KitDoc.floor_placement(r["x"], r["z"], r["rot_y"])
 		var given: Dictionary = own.get("params", {})

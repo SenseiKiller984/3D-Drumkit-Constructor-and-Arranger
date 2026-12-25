@@ -1026,7 +1026,8 @@ func add_part(type_id: String, at: Vector2, route: String = "") -> void:
 	if plan.has("error"):
 		show_toast(plan["error"])
 		return
-	var ids := store.add_items(plan["specs"], plan.get("updates", {}), true)
+	# A stage piece goes where it fits by the decks (StageSnap.click).
+	var ids := store.add_items(DropPlan.snap_specs(store.doc, plan["specs"], true), plan.get("updates", {}), true)
 	if ids.size() > 0:
 		select(PackedStringArray([ids[ids.size() - 1]]))
 		show_if_faded(ids[ids.size() - 1])
