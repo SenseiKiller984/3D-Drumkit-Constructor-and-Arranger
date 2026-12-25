@@ -251,6 +251,40 @@ func test_hoist_chain_reaches_the_hall_ceiling_even_with_walls_off() -> void:
 	assert_near(float(KitDoc.find_item(after, hoist)["params"]["chain"]), 5.31, 0.001, "the chain follows the hall's height")
 
 
+## A hoist stands on the truss's top with its 0.40 m body, so a truss
+## carrying one needs trim + 0.29 + 0.40 under the hall's ceiling: its chain
+## is never less than nothing.
+func test_a_hoist_cant_go_through_the_ceiling() -> void:
+	var s := _metric()
+	assert_near(float(s.doc["environment"]["room"]["height"]), 6.0, 1e-9, "setup: the Stage's 6 m hall")
+	var notices := []
+	s.notice.connect(func(t: String) -> void: notices.append(t))
+	var hoist_on := func(truss: String) -> Dictionary:
+		return s.try_add([{"type": "chain_hoist", "params": {}, "placement": KitDoc.mount_placement(truss, "top_pick", 0.5)}])
+	var high := _add(s, "box_truss", 0.0, -5.0, {"trim": 5.7})
+	assert_eq(hoist_on.call(high)["reason"], CEILING, "a hoist on a truss at 5.7 m: 5.7 + 0.29 + 0.40 is over the 6 m hall")
+	var mid := _add(s, "box_truss", 3.0, -5.0, {"trim": 5.4})
+	assert_eq(hoist_on.call(mid)["reason"], CEILING, "nor at 5.4 m: 6 - (5.4 + 0.29 + 0.40) = -0.09")
+	var low := _add(s, "box_truss", -3.0, -5.0, {"trim": 5.3})
+	var got: Dictionary = hoist_on.call(low)
+	assert_eq(got["reason"], "", "at 5.3 m it fits")
+	var hoist := s.add_item("chain_hoist", KitDoc.mount_placement(low, "top_pick", 0.5))
+	assert_true(hoist != "", "a hoist on the 5.3 m truss")
+	assert_near(float(_params(s, hoist)["chain"]), 0.01, 1e-6, "with 1 cm of chain to the ceiling")
+	# Raising a truss that carries a hoist stops where the hoist meets the
+	# ceiling, and says why.
+	s.update_params(low, {"trim": 5.4})
+	assert_eq(notices, [CEILING], "raising it to 5.4 m is refused")
+	assert_true(float(_params(s, low)["trim"]) <= 6.0 - 0.29 - 0.40 + 1e-6, "the truss stops with the hoist under the ceiling: %s" % _params(s, low)["trim"])
+	assert_true(float(_params(s, hoist)["chain"]) >= 0.0, "and its chain is never less than nothing")
+	# With the walls on, the same.
+	s.set_setting("environment.room.enabled", true)
+	assert_eq(hoist_on.call(mid)["reason"], CEILING, "walls on or off")
+	# A truss without a hoist still goes up to the ceiling itself.
+	s.update_params(mid, {"trim": 5.7})
+	assert_near(float(_params(s, mid)["trim"]), 5.7, 1e-9, "a bare truss at 5.7 m")
+
+
 func test_truss_cant_go_through_the_ceiling_or_the_stage() -> void:
 	var s := _metric()
 	var add := func(p: Dictionary, x: float, z: float, rot := 0.0) -> String:

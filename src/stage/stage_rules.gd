@@ -348,7 +348,9 @@ static func _rig_refusal(before: Dictionary, after: Dictionary) -> String:
 
 ## What is wrong with `it`, a truss piece, tower or hoist of `doc`, or "":
 ## - a truss piece whose top is over the hall's ceiling indoors (the
-##   setting's room height, walls on or off): CEILING;
+##   setting's room height, walls on or off): CEILING; a box truss carrying
+##   a hoist counts the hoist's body (ChainHoist.BODY) in its top, so the
+##   hoist's chain is never less than nothing;
 ## - one whose trim is under a standing top of the surface its footprint
 ##   reaches over (TrussCommon.reaches_over, by more than a micrometre):
 ##   THROUGH_STAGE;
@@ -367,8 +369,10 @@ static func _rig_fault(doc: Dictionary, it: Dictionary) -> String:
 		pts = TrussTower.plate_corners(it)
 	else:
 		low = float(p["trim"])
-		if not Setting.is_outdoor(env) and low + TrussCommon.SIZE > float(env["room"]["height"]) + StageSurface.EDGE:
-			return CEILING
+		if not Setting.is_outdoor(env):
+			var top := low + TrussCommon.SIZE + (ChainHoist.BODY.y if _carries_hoist(doc, it["id"]) else 0.0)
+			if top > float(env["room"]["height"]) + StageSurface.EDGE:
+				return CEILING
 		pts = TrussCommon.corners(it, TrussCommon.size_of(it))
 	for top: Dictionary in env.get("surface", []):
 		if top["stand"] and float(top["y"]) > low + StageSurface.EDGE:
@@ -376,6 +380,14 @@ static func _rig_fault(doc: Dictionary, it: Dictionary) -> String:
 			if TrussCommon.reaches_over(pts, r, StageSurface.EDGE):
 				return TOWER_ON_GROUND if it["type"] == "truss_tower" else THROUGH_STAGE
 	return ""
+
+
+## Whether a chain hoist of `doc` stands on the truss `truss_id`.
+static func _carries_hoist(doc: Dictionary, truss_id: String) -> bool:
+	for it: Dictionary in doc["items"]:
+		if it["type"] == "chain_hoist" and it["placement"]["kind"] == "mount" and it["placement"]["parent"] == truss_id:
+			return true
+	return false
 
 
 ## The height chain hoists in `env` hang from at `spot` (a point on the
