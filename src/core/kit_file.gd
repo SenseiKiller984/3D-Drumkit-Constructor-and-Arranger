@@ -95,7 +95,10 @@ static func parse(text: String) -> Dictionary:
 	# and each stage's put-aside layout (_KEPT).
 	var raw_items: Array = []
 	var raw_where: Array[String] = []
-	var lists := {"": [raw.get("items", []), _dig(raw, "environment.room.hidden_pieces")], _KEPT: [_dig(raw, "environment.stage.kept")]}
+	var lists := {"": [raw.get("items", []), _dig(raw, "environment.room.hidden_pieces")]}
+	# The Floor has no layout put aside of its own (RoomRules.switch_room).
+	if env["mode"] != "floor":
+		lists[_KEPT] = [_dig(raw, "environment.stage.kept")]
 	for setting: String in saved:
 		lists[setting] = [_dig(raw, "environment.room.saved.%s.pieces" % setting)]
 		if saved[setting].has("stage"):

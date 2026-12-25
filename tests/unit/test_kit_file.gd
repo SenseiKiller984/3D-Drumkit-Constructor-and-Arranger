@@ -536,3 +536,42 @@ func test_v5_marks_and_kept_layouts_are_cleaned() -> void:
 	assert_eq(kept[0]["placement"], KitDoc.floor_placement(3.0, 0.0))
 	assert_eq(Array(r["notes"]), ["Skipped 1 unknown part: 'laser_harp'.", "Removed 1 piece whose mount was missing."])
 	_drop_box()
+
+
+## A kit left on the Floor keeps the Stage setting's put-aside layout whole:
+## the Floor has none of its own, so nothing in the file collides with it.
+func test_a_floor_kit_keeps_the_stage_layout_whole() -> void:
+	PartRegistry.register(FxStageBox.new())
+	var s := KitStore.new()
+	s.set_setting("environment.deck_set", "metric")
+	s.set_setting("environment.mode", "stage")
+	var box := _box("k1", 1.0)
+	var disc := {"id": "k2", "type": "fx_disc", "params": {}, "placement": KitDoc.mount_placement("k1", "top"), "locked": false}
+	s.doc["environment"]["stage"]["kept"] = [box, disc]
+	s.set_setting("environment.mode", "floor")
+	assert_eq(s.doc["environment"]["stage"]["kept"], [], "the Floor keeps no layout of its own")
+	var r := KitFile.parse(KitFile.serialize(s.doc))
+	assert_eq(r["notes"], PackedStringArray())
+	assert_eq(r["doc"], s.doc)
+	var back := KitStore.new(r["doc"])
+	back.set_setting("environment.mode", "stage")
+	assert_eq(back.doc["environment"]["stage"]["kept"], [box, disc], "both pieces, their ids and the mount")
+	_drop_box()
+
+
+## A Floor file's own stage.kept, written by hand, opens empty, and the Stage
+## setting's layout keeps its ids.
+func test_a_floor_file_opens_with_no_stage_layout_of_its_own() -> void:
+	PartRegistry.register(FxStageBox.new())
+	var d := KitDoc.new_doc("Floor")
+	d["environment"]["stage"]["kept"] = [_box("k1", 1.0)]
+	var stage := StageRules.defaults("stage", "imperial")
+	stage["kept"] = [_box("k1", 2.0)]
+	var hall := RoomRules.defaults("stage")
+	hall["stage"] = stage
+	d["environment"]["room"]["saved"] = {"stage": hall}
+	var r := KitFile.parse(KitFile.serialize(d))
+	assert_eq(r["notes"], PackedStringArray())
+	assert_eq(r["doc"]["environment"]["stage"]["kept"], [])
+	assert_eq(r["doc"]["environment"]["room"]["saved"]["stage"]["stage"]["kept"], [_box("k1", 2.0)])
+	_drop_box()

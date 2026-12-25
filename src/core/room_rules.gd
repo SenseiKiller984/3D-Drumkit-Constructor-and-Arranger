@@ -58,10 +58,11 @@ static func after_setting(doc: Dictionary, path: String, before: Variant = null)
 ## setting pieces (Setting.setting_pieces, in item order, then the room pieces
 ## put away) and, for a stage setting, its stage settings. Gives `doc` what
 ## setting `to` kept, or on a first visit its defaults and no pieces; the
-## Floor has no stage and leaves environment.stage as it is. The kit comes
-## along. A hall's panels never land on a practice room's walls, and come
-## back where they were; the stage pieces come back where they were too. The
-## limits (enforce) come after.
+## Floor has no stage and leaves environment.stage as it is, but for the
+## layout put aside (stage.kept), which only the stage setting keeps. The kit
+## comes along. A hall's panels never land on a practice room's walls, and
+## come back where they were; the stage pieces come back where they were too.
+## The limits (enforce) come after.
 static func switch_room(doc: Dictionary, from: String, to: String) -> void:
 	if from == to:
 		return
@@ -94,6 +95,10 @@ static func switch_room(doc: Dictionary, from: String, to: String) -> void:
 	saved.erase(to)
 	if to != "floor":
 		env["stage"] = back_stage if back_stage is Dictionary else StageRules.defaults(to, env["deck_set"])
+	else:
+		# The layout put aside is the stage setting's, kept in saved[from]:
+		# the Floor never brings it back, so it keeps no copy.
+		env["stage"]["kept"] = []
 	var hidden: Array = []
 	for it: Dictionary in back_pieces:
 		if RoomPieces.is_room_piece(it):
