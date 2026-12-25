@@ -44,8 +44,11 @@ func test_builds_are_finite_and_sane() -> void:
 			var n := t.build(set[1])
 			var b := MeshKit.aabb_of(n)
 			var label := "%s (%s)" % [t.id, set[0]]
+			# A stage piece is as big as a stage needs: a 1:4 ramp up to a 2 m
+			# deck runs 8 m.
+			var most := 10.0 if t.category == "stage" else 5.0
 			assert_true(b.size.length() > 0.001, label + " is empty")
-			assert_true(b.size.x < 5.0 and b.size.y < 5.0 and b.size.z < 5.0, label + " is over 5 m: %s" % b.size)
+			assert_true(b.size.x < most and b.size.y < most and b.size.z < most, label + " is over %s m: %s" % [most, b.size])
 			assert_true(_finite(b.position) and _finite(b.size), label + " not finite")
 			n.free()
 

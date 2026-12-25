@@ -1078,16 +1078,11 @@ func load_starter(kit_name: String) -> void:
 
 
 ## Swaps in a starter's pieces and name; units, environment and drummer
-## settings stay as they are, and so do the room's panels and traps. One undo
-## step. The starter is a new kit, so the open file is forgotten and Save asks
-## where to save it.
+## settings stay as they are, and so do the room's panels and traps and the
+## stage's pieces (KitStore.with_starter). One undo step. The starter is a
+## new kit, so the open file is forgotten and Save asks where to save it.
 func apply_starter(kit_name: String) -> void:
-	var doc := StarterKits.build(kit_name)
-	for key in ["units", "free_mode", "environment", "drummer"]:
-		var v: Variant = store.doc[key]
-		doc[key] = v.duplicate(true) if v is Dictionary else v
-	RoomPieces.carry_over(store.doc, doc)
-	store.replace_doc(doc)
+	store.replace_doc(KitStore.with_starter(store.doc, StarterKits.build(kit_name)))
 	file_actions.forget_path()
 	select(PackedStringArray())
 	set_view(camera_rig.preset if camera_rig.preset != "" else "front")

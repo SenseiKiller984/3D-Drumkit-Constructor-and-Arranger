@@ -179,11 +179,11 @@ func test_the_kit_comes_with_you() -> void:
 	var kit: Array = _unbuilt(s.doc["items"]).duplicate(true)
 	assert_eq(kit.size(), 2, "the kit, beside the stage's 27 decks")
 	var stage_decks := _built_ids(s)
-	assert_eq(stage_decks.size(), 27)
+	assert_eq(stage_decks.size(), 28, "27 decks and the stairs")
 	s.set_setting("environment.mode", "outdoor")
 	assert_eq(_unbuilt(s.doc["items"]), kit, "on Outdoor")
 	var outdoor_decks := _built_ids(s)
-	assert_eq(outdoor_decks.size(), 27, "with decks of its own")
+	assert_eq(outdoor_decks.size(), 28, "with decks and stairs of its own")
 	assert_false(outdoor_decks.any(func(id: String) -> bool: return stage_decks.has(id)), "not the indoor stage's")
 	s.set_setting("environment.mode", "floor")
 	assert_eq(s.doc["items"], kit, "and on the Floor, which has no decks")
@@ -220,7 +220,7 @@ func test_stage_pieces_and_what_is_on_them_go_with_their_setting() -> void:
 	assert_false([post, box, disc].has(""), "all three added")
 	assert_true(Setting.is_stage_type("fx_stage_box"))
 	var decks := _built_ids(s)
-	assert_eq(decks.size(), 27, "beside the stage's own decks")
+	assert_eq(decks.size(), 28, "beside the stage's own decks and stairs")
 	var own := {box: true, disc: true}
 	for id in decks:
 		own[id] = true

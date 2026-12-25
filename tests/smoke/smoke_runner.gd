@@ -1475,7 +1475,7 @@ static func _page_button(main: Node, text: String) -> Button:
 
 
 ## A starter kit chosen with the walls on replaces the kit, not the room: a
-## panel keeps its id and place (RoomPieces.carry_over) and the walls stay
+## panel keeps its id and place (KitStore.with_starter) and the walls stay
 ## on. Undone at the end.
 static func _starter_keeps_the_room(main: Node) -> void:
 	var store: KitStore = main.store

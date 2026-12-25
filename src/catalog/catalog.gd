@@ -36,7 +36,7 @@ static func _types() -> Array[PartType]:
 		MicStand.new("overhead_boom_stand"), RimClip.new(),
 		MixingConsole.new(), StageBox.new(), DiBox.new(),
 		DrumRug.new(),
-		StageDeck.new(),
+		StageDeck.new(), PaWing.new(), LoadingDock.new(), StageStairs.new(), LoadingRamp.new(),
 		AcousticPanel.new("wall_panel"), AcousticPanel.new("ceiling_panel"), BassTrap.new(),
 	]
 

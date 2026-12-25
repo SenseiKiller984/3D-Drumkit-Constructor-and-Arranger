@@ -198,18 +198,17 @@ func test_file_keeps_room_pieces_and_cleans_bad_ones() -> void:
 
 
 ## A starter kit replaces the kit, not the room: main.apply_starter keeps the
-## environment and carries the room pieces over, in one undo step.
+## environment and carries the room pieces over (KitStore.with_starter), in
+## one undo step.
 func test_starter_kit_keeps_room_pieces() -> void:
 	var s := _walled()
 	var p := s.add_item("wall_panel", KitDoc.surface_placement("left", 1.0, 1.5))
 	var t := s.add_item("bass_trap", KitDoc.corner_placement("back_left"))
 	assert_true(p != "" and t != "", "added")
 	var before := s.doc.duplicate(true)
-	var doc := StarterKits.build("Rock 5-piece")
-	var kit_ids := (doc["items"] as Array).map(func(it: Dictionary) -> String: return it["id"])
-	doc["environment"] = s.doc["environment"].duplicate(true)
-	RoomPieces.carry_over(s.doc, doc)
-	s.replace_doc(doc)
+	var starter := StarterKits.build("Rock 5-piece")
+	var kit_ids := (starter["items"] as Array).map(func(it: Dictionary) -> String: return it["id"])
+	s.replace_doc(KitStore.with_starter(s.doc, starter))
 	for id in [p, t]:
 		var it := KitDoc.find_item(s.doc, id)
 		assert_false(it.is_empty(), id + " kept")
@@ -224,7 +223,7 @@ func test_starter_kit_keeps_room_pieces() -> void:
 	clash["items"][0]["id"] = p
 	var first_type: String = clash["items"][0]["type"]
 	var n: int = (clash["items"] as Array).size()
-	RoomPieces.carry_over(s.doc, clash)
+	clash = KitStore.with_starter(s.doc, clash)
 	assert_eq((clash["items"] as Array).size(), n + 1, "only the trap is added")
 	assert_eq(KitDoc.find_item(clash, p).get("type"), first_type, "the starter's piece keeps the id")
 

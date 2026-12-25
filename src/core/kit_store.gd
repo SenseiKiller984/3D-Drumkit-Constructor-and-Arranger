@@ -125,11 +125,36 @@ func load_doc(d: Dictionary) -> void:
 	changed.emit("load")
 
 
-## Swaps in a whole new kit (a starter, a new empty kit) as one undo step.
+## `starter`'s pieces and name in `current`'s units, free mode, environment
+## and drummer, with `current`'s setting pieces carried over after them
+## (Setting.setting_pieces: the room's panels and traps, the stage's pieces
+## and what hangs on them), with the same ids and places, skipping an id the
+## starter already uses: what applying a starter kit swaps in
+## (main.apply_starter). A starter replaces the kit, not the setting.
+static func with_starter(current: Dictionary, starter: Dictionary) -> Dictionary:
+	var doc := starter.duplicate(true)
+	for key in ["units", "free_mode", "environment", "drummer"]:
+		var v: Variant = current[key]
+		doc[key] = v.duplicate(true) if v is Dictionary else v
+	var used := {}
+	for it: Dictionary in doc["items"]:
+		used[it["id"]] = true
+	var keep := Setting.setting_pieces(current)
+	for it: Dictionary in current["items"]:
+		if keep.has(it["id"]) and not used.has(it["id"]):
+			doc["items"].append(it.duplicate(true))
+	return doc
+
+
+## Swaps in a whole new kit (a starter, a new empty kit) as one undo step. On
+## a stage the Built for you pieces are laid out again from its settings
+## (StageRules.relay), then the kit settles like any edit (_settle).
 func replace_doc(d: Dictionary) -> void:
 	_snapshot()
 	doc = d.duplicate(true)
-	StageRules.sync(doc)
+	if Setting.has_stage(doc["environment"]):
+		StageRules.relay(doc)
+	_settle(doc)
 	changed.emit("load")
 
 

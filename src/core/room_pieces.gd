@@ -103,19 +103,6 @@ static func base_height(env: Dictionary, corner: String) -> float:
 	return KitWorld.surface_height(env, probe.x, probe.z)
 
 
-## Adds `from`'s room pieces to `doc`'s items, with the same ids and
-## placements, skipping an id `doc` already uses: a starter kit replacing the
-## kit keeps the room's panels and traps. Pieces put away while the walls are
-## off travel with `environment.room.hidden_pieces` instead.
-static func carry_over(from: Dictionary, doc: Dictionary) -> void:
-	var used := {}
-	for it in doc["items"]:
-		used[it["id"]] = true
-	for it in from["items"]:
-		if is_room_piece(it) and not used.has(it["id"]):
-			doc["items"].append(it.duplicate(true))
-
-
 ## The first corner with no room piece in it, back corners first, or "".
 static func free_corner(doc: Dictionary) -> String:
 	var taken := {}

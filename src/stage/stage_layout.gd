@@ -5,6 +5,8 @@ class_name StageLayout
 
 ## The riser decks' top.
 const RISER_TOP := "carpet"
+## Metres on a side of a PA wing Built for you lays out.
+const WING := 2.0
 
 
 ## The decks that tile a `width` × `depth` rectangle (whole grid steps of
@@ -44,15 +46,43 @@ static func _deck(size_id: String, cell: int, cells: int, across: int, z: float,
 
 
 ## The stage Built for you lays out for the setting in use: its decks at the
-## stage's height with the stage's top, standing on the ground. None in Floor.
+## stage's height with the stage's top, standing on the ground, then the
+## pieces its switches turn on, in this order (with W, D the stage's width
+## and depth, -Z the audience and stage left -X):
+## - the stairs: against the left edge, centred D / 4 back, facing in; or,
+##   when the left PA wing would be in their way, on the back edge centred
+##   W / 4 left of centre, facing in;
+## - the loading ramp: on the back edge, centred W / 4 right of centre,
+##   facing in;
+## - two PA wings, WING on a side at the stage's height with its top,
+##   against the side edges, their fronts flush with the stage's.
+## None in Floor.
 static func stage_specs(env: Dictionary) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	if not Setting.has_stage(env):
 		return out
 	var stage: Dictionary = env["stage"]
-	var params := {"height": float(stage["height"]), "top": stage["top"], "base": 0.0}
-	for d in grid(float(stage["width"]), float(stage["depth"]), env["deck_set"]):
-		out.append(_spec(d, 0.0, 0.0, params, "stage"))
+	var w := float(stage["width"])
+	var d := float(stage["depth"])
+	var h := float(stage["height"])
+	var params := {"height": h, "top": stage["top"], "base": 0.0}
+	for g in grid(w, d, env["deck_set"]):
+		out.append(_spec(g, 0.0, 0.0, params, "stage"))
+	if stage["stairs"]:
+		var run := StageStairs.run(h)
+		var across: float = PartRegistry.get_type("stage_stairs").param("width").default_value
+		var at := KitDoc.floor_placement(-w * 0.5 - run * 0.5, d * 0.25, 90.0)
+		var left_wing := Rect2(-w * 0.5 - WING, -d * 0.5, WING, WING)
+		if stage["wings"] and Rect2(-w * 0.5 - run, d * 0.25 - across * 0.5, run, across).intersects(left_wing):
+			at = KitDoc.floor_placement(-w * 0.25, d * 0.5 + run * 0.5, 180.0)
+		out.append({"type": "stage_stairs", "params": {"height": h}, "placement": at, "built": "stage"})
+	if stage["ramp"]:
+		var at := KitDoc.floor_placement(w * 0.25, d * 0.5 + LoadingRamp.run(h) * 0.5, 180.0)
+		out.append({"type": "loading_ramp", "params": {"height": h}, "placement": at, "built": "stage"})
+	if stage["wings"]:
+		for side in [-1.0, 1.0]:
+			var at := KitDoc.floor_placement(side * (w * 0.5 + WING * 0.5), -d * 0.5 + WING * 0.5)
+			out.append({"type": "pa_wing", "params": {"width": WING, "depth": WING, "height": h, "top": stage["top"]}, "placement": at, "built": "stage"})
 	return out
 
 

@@ -82,6 +82,44 @@ static func deck_top(root: Node3D, rect: Rect2, height: float, top_kind: String,
 		root.add_child(along_z)
 
 
+## `t`'s defaults with `keys` (such as "height" and "top") taken from the
+## stage's settings in `doc`, within `t`'s limits: a piece from the catalog
+## comes the way the stage is built.
+static func stage_defaults(t: PartType, doc: Dictionary, keys: Array) -> Dictionary:
+	var p := t.defaults()
+	var stage: Dictionary = doc.get("environment", {}).get("stage", {})
+	for k: String in keys:
+		p[k] = stage.get(k, p[k])
+	return ParamDef.sanitize(t.params, p, false)
+
+
+## A solid whose outline across it is `zy`, a convex polygon of (z, y)
+## points in order round it, running along X from `x0` to `x1`: a ramp's
+## plate, its side rails.
+static func prism(zy: PackedVector2Array, x0: float, x1: float, mat: Material) -> MeshInstance3D:
+	var quads := []
+	var mid := Vector2.ZERO
+	for q in zy:
+		mid += q
+	mid /= zy.size()
+	var at := func(q: Vector2, x: float) -> Vector3: return Vector3(x, q.y, q.x)
+	for i in zy.size():
+		var a := zy[i]
+		var b := zy[(i + 1) % zy.size()]
+		var out := Vector2(b.y - a.y, a.x - b.x).normalized()
+		if out.dot((a + b) * 0.5 - mid) < 0.0:
+			out = -out
+		var n := Vector3(0.0, out.y, out.x)
+		quads.append([at.call(a, x0), at.call(b, x0), at.call(b, x1), at.call(a, x1), n, n, n, n])
+	# Each end fanned from the first point, as quads with a repeated corner.
+	for i in range(1, zy.size() - 1):
+		for end: Array in [[x0, Vector3.LEFT], [x1, Vector3.RIGHT]]:
+			var x: float = end[0]
+			var n: Vector3 = end[1]
+			quads.append([at.call(zy[0], x), at.call(zy[i], x), at.call(zy[i + 1], x), at.call(zy[i + 1], x), n, n, n, n])
+	return MeshKit.instance(MeshKit.quads_mesh(quads), mat)
+
+
 ## The four legs under a deck top over `rect` (local XZ) at `height`,
 ## standing on `base`: square legs in from each corner on foot plates, or
 ## scaffold uprights when they are that long, with cross braces by the leg

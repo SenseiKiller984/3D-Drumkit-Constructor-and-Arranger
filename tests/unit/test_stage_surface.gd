@@ -129,7 +129,10 @@ func test_tops_have_names_and_an_outline() -> void:
 	assert_true(_decks(s, "riser").any(func(it): return it["id"] == riser["id"]), "a riser deck's")
 	assert_eq(StageSurface.top_at(env, 3, -2)["name"], "the stage")
 	assert_eq(StageSurface.top_at(env, 5, 0), {}, "nothing off the stage")
-	assert_eq(StageSurface.outline(env), AABB(Vector3(-4, 0, -3), Vector3(8, 1.0, 6)))
+	# All of them: the stairs at stage left too.
+	var all := StageSurface.outline(env)
+	assert_vec_near(all.position, Vector3(-4.0 - StageStairs.run(0.6), 0, -3), 1e-5, "all the tops")
+	assert_vec_near(all.size, Vector3(8.0 + StageStairs.run(0.6), 1.0, 6), 1e-5, "all the tops")
 	assert_eq(StageSurface.outline(env, ["the riser"]), AABB(Vector3(-1, 0, 0), Vector3(2, 1.0, 2)))
 	assert_eq(StageSurface.outline(env, ["the stage"]), AABB(Vector3(-4, 0, -3), Vector3(8, 0.6, 6)))
 	s.set_setting("environment.mode", "floor")
@@ -177,13 +180,13 @@ func test_an_edit_to_a_deck_moves_what_stands_on_it() -> void:
 
 func test_files_never_store_the_surface() -> void:
 	var s := _with_riser()
-	assert_eq(s.doc["environment"]["surface"].size(), 30, "setup: 27 stage decks and 3 riser decks")
+	assert_eq(s.doc["environment"]["surface"].size(), 31, "setup: 27 stage decks, the stairs and 3 riser decks")
 	var text := KitFile.serialize(s.doc)
 	var raw: Dictionary = JSON.parse_string(text)
 	assert_false(raw["environment"].has("surface"), "the file has no surface")
 	var parsed: Dictionary = KitFile.parse(text)["doc"]
 	assert_eq(parsed["environment"]["surface"], StageSurface.tops(parsed), "it is worked out again")
-	assert_eq(parsed["environment"]["surface"].size(), 30)
+	assert_eq(parsed["environment"]["surface"].size(), 31)
 
 
 func test_undo_keeps_the_surface_in_step() -> void:
@@ -342,7 +345,7 @@ func test_sync_is_fast_on_the_largest_stage() -> void:
 	s.set_setting("environment.stage.depth", 15.0)
 	s.set_setting("environment.riser.enabled", true)
 	var doc: Dictionary = s.doc
-	assert_eq(doc["environment"]["surface"].size(), 157 + 3, "setup: 157 stage decks and 3 riser decks")
+	assert_eq(doc["environment"]["surface"].size(), 157 + 1 + 3, "setup: 157 stage decks, the stairs and 3 riser decks")
 	var work := func() -> void: StageRules.sync(doc)
 	work.call()
 	var best := INF
@@ -352,3 +355,37 @@ func test_sync_is_fast_on_the_largest_stage() -> void:
 		runs += 1
 	assert_true(best <= 3.0, "%.2f ms at the reference speed (budget 3, best of %d)" % [best, runs])
 	assert_eq(doc["environment"]["surface"], StageSurface.tops(doc), "and it still matches")
+
+
+## Applying a starter kit swaps the kit, not the setting: on a stage with the
+## riser and the walls on, the stage's decks, the riser's and the room's trap
+## stay, the surface is theirs and the trap still stands on the stage, in one
+## undo step (main.apply_starter).
+func test_a_starter_kit_keeps_the_stage() -> void:
+	var s := _with_riser()
+	s.set_setting("environment.room.enabled", true)
+	# The hall as wide as the stage: its back corners are on the stage.
+	s.set_setting("environment.room.width", 8.0)
+	var trap := s.add_item("bass_trap", KitDoc.corner_placement("back_left"))
+	assert_true(trap != "", "setup: a trap")
+	var env: Dictionary = s.doc["environment"]
+	assert_true(RoomPieces.base_height(env, "back_left") > 0.5, "setup: the trap's corner is on the stage")
+	var built := func(what: String) -> Array:
+		return s.doc["items"].filter(func(it: Dictionary) -> bool: return it.get("built", "") == what).map(
+			func(it: Dictionary) -> String: return it["id"])
+	var stage_ids: Array = built.call("stage")
+	var riser_ids: Array = built.call("riser")
+	assert_eq(stage_ids.size(), StageLayout.stage_specs(env).size(), "setup: the stage is built")
+	assert_true(riser_ids.size() > 0, "setup: the riser is built")
+	var before := s.doc.duplicate(true)
+	s.replace_doc(KitStore.with_starter(s.doc, StarterKits.build("Rock 5-piece")))
+	env = s.doc["environment"]
+	assert_eq(built.call("stage"), stage_ids, "the stage's pieces stay")
+	assert_eq(built.call("riser"), riser_ids, "the riser's decks stay")
+	assert_eq(env["surface"], StageSurface.tops(s.doc), "the surface is the decks'")
+	assert_false(KitDoc.find_item(s.doc, trap).is_empty(), "the trap stays")
+	assert_near(KitDoc.find_item(s.doc, trap)["params"]["fit_height"], RoomRules.trap_fit_height(env, "back_left"), 1e-9,
+		"the trap stands on the stage")
+	assert_true(s.doc["items"].any(func(it: Dictionary) -> bool: return it["type"] == "kick_drum"), "the starter is in")
+	assert_true(s.undo())
+	assert_eq(s.doc, before, "one undo step")

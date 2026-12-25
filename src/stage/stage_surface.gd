@@ -11,9 +11,14 @@ class_name StageSurface
 const EDGE := 1e-6
 ## The pieces that make tops, by type id: {"name", "stand", "rect":
 ## Callable(item) -> Rect2 on the ground, "y": Callable(item) -> its top's
-## height}. A deck built for the riser is "the riser".
+## height}. A deck built for the riser is "the riser". Nothing stands on
+## the stairs or the ramp, but they are part of the stage's outline.
 static var SOURCES := {
-	"stage_deck": {"name": "the stage", "stand": true, "rect": _deck_rect, "y": _deck_y},
+	"stage_deck": {"name": "the stage", "stand": true, "rect": _deck_rect, "y": _height},
+	"pa_wing": {"name": "the PA wing", "stand": true, "rect": _top_rect, "y": _height},
+	"loading_dock": {"name": "the loading dock", "stand": true, "rect": _top_rect, "y": _height},
+	"stage_stairs": {"name": "the stairs", "stand": false, "rect": _stairs_rect, "y": _height},
+	"loading_ramp": {"name": "the ramp", "stand": false, "rect": _ramp_rect, "y": _height},
 }
 ## Metres on a side of a cell of the index top_at looks in (a full deck's
 ## length), and where the cells start, off the deck grids so a deck's edge
@@ -101,11 +106,30 @@ static func _top(x0: float, z0: float, x1: float, z1: float, y: float, base: flo
 
 
 static func _deck_rect(it: Dictionary) -> Rect2:
+	return _turned(it, StageDecks.size_of(it["params"]["size"]))
+
+
+## A PA wing's or the loading dock's top: its width × depth (the dock's
+## plate is a bridge to the truck, not a top).
+static func _top_rect(it: Dictionary) -> Rect2:
+	return _turned(it, Vector2(float(it["params"]["width"]), float(it["params"]["depth"])))
+
+
+static func _stairs_rect(it: Dictionary) -> Rect2:
+	return _turned(it, Vector2(float(it["params"]["width"]), StageStairs.run(float(it["params"]["height"]))))
+
+
+static func _ramp_rect(it: Dictionary) -> Rect2:
+	return _turned(it, Vector2(float(it["params"]["width"]), LoadingRamp.run(float(it["params"]["height"]))))
+
+
+## The rectangle a piece `size` (along its own X × Z) covers where `it` is placed.
+static func _turned(it: Dictionary, size: Vector2) -> Rect2:
 	var p: Dictionary = it["placement"]
-	return StageDecks.footprint(float(p["x"]), float(p["z"]), float(p["rot_y"]), StageDecks.size_of(it["params"]["size"]))
+	return StageDecks.footprint(float(p["x"]), float(p["z"]), float(p["rot_y"]), size)
 
 
-static func _deck_y(it: Dictionary) -> float:
+static func _height(it: Dictionary) -> float:
 	return float(it["params"]["height"])
 
 
