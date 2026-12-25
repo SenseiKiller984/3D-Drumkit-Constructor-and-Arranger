@@ -2,7 +2,7 @@ class_name KitDoc
 ## Helpers for the kit document: a plain, JSON-safe Dictionary.
 
 const FORMAT := "drumkit"
-const VERSION := 4
+const VERSION := 5
 
 
 static func new_doc(p_name: String = "Untitled kit") -> Dictionary:
@@ -16,8 +16,10 @@ static func new_doc(p_name: String = "Untitled kit") -> Dictionary:
 		"free_mode": false,
 		"environment": {
 			"mode": "floor",
-			"stage": {"width": 8.0, "depth": 6.0, "height": 0.6},
-			"riser": {"enabled": false, "width": 2.4, "depth": 2.4, "height": 0.4, "x": 0.0, "z": 0.0},
+			"deck_set": "imperial",
+			"stage": StageRules.defaults("stage", "imperial"),
+			"outdoor": {"time": "night", "crowd": 30.0},
+			"riser": {"enabled": false, "width": 2.4384, "depth": 2.4384, "height": 0.4, "x": 0.0, "z": 0.0},
 			"room": room,
 		},
 		"drummer": {"visible": false, "height_cm": 175.0, "show_reach": false},

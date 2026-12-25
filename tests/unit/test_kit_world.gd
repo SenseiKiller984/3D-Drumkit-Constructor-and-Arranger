@@ -4,12 +4,14 @@ extends TestCase
 func test_new_doc_shape() -> void:
 	var d := KitDoc.new_doc("My kit")
 	assert_eq(d["format"], "drumkit")
-	assert_eq(d["version"], 4)
+	assert_eq(d["version"], 5)
 	assert_eq(d["name"], "My kit")
 	assert_eq(d["units"], "in")
 	assert_eq(d["free_mode"], false)
 	assert_eq(d["environment"]["mode"], "floor")
-	assert_eq(d["environment"]["stage"], {"width": 8.0, "depth": 6.0, "height": 0.6})
+	assert_eq(d["environment"]["deck_set"], "imperial")
+	assert_eq(d["environment"]["stage"], StageRules.defaults("stage", "imperial"))
+	assert_eq(d["environment"]["outdoor"], {"time": "night", "crowd": 30.0})
 	assert_eq(d["drummer"], {"visible": false, "height_cm": 175.0, "show_reach": false})
 	assert_eq(d["items"], [])
 
@@ -26,6 +28,9 @@ func test_new_ids_are_unique() -> void:
 func test_surface_heights_floor_stage_riser() -> void:
 	var env: Dictionary = KitDoc.new_doc()["environment"]
 	assert_eq(KitWorld.surface_height(env, 0, 0), 0.0)
+	# The 8 x 6 m stage a metric kit's first visit gives.
+	env["deck_set"] = "metric"
+	env["stage"] = StageRules.defaults("stage", "metric")
 	env["mode"] = "stage"
 	assert_near(KitWorld.surface_height(env, 0, 0), 0.6)
 	assert_near(KitWorld.surface_height(env, 4.0, 0), 0.6)
@@ -146,7 +151,8 @@ func test_a_ray_meets_the_riser_top_first() -> void:
 
 func test_a_ray_into_the_riser_side_stands_on_its_edge() -> void:
 	var p: Variant = KitWorld.ray_surface_point(_env("floor", true), Vector3(0, 0.2, 5), Vector3(0, 0, -1))
-	assert_vec_near(p, Vector3(0, 0.4, 1.2), 1e-5)
+	# The back edge of a new kit's 8 x 8 ft riser.
+	assert_vec_near(p, Vector3(0, 0.4, 1.2192), 1e-5)
 
 
 func test_beyond_the_deck_edge_a_ray_meets_the_hall_floor() -> void:

@@ -10,8 +10,9 @@ const CORNERS := ["back_left", "back_right", "front_left", "front_right"]
 const DRUMMER_SPOT := Vector2(0.0, 0.35)
 
 
+## Whether the room's walls stand: turned on, and never outdoors.
 static func enabled(env: Dictionary) -> bool:
-	return env.get("room", {}).get("enabled", false)
+	return Setting.walls(env)
 
 
 ## (width, height, length) in metres.

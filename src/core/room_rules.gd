@@ -16,78 +16,101 @@ const HALL := {
 ## Metres of floor a hall keeps in front of the stage.
 const AUDIENCE_FLOOR := 2.0
 ## The settings (environment.mode) that each keep a room of their own.
-const MODES := ["floor", "stage"]
-## What each setting keeps of its own room while the other is in use
+const MODES := Setting.MODES
+## What each setting keeps of its own room while another is in use
 ## (environment.room.saved): its size, the kit's spot and the materials. It
-## keeps its room pieces too, under "pieces" when it has any (switch_room).
-## Whether the walls are on, how hard you play and the audience stay with the
-## room whichever setting it is.
+## keeps its setting pieces too (Setting.setting_pieces: room pieces, on the
+## walls or put away, and stage pieces), under "pieces" when it has any, and
+## a stage setting its stage settings under "stage" (switch_room). Whether
+## the walls are on, how hard you play and the audience stay with the room
+## whichever setting it is.
 const OWN := ["length", "width", "height", "from_back", "from_left", "materials"]
 
 
-## The room a setting ("floor" or "stage") starts with: size, kit spot and
-## materials.
+## The room a setting starts with: size, kit spot and materials. The Floor
+## has the practice room and the stage settings the hall (unused outdoors,
+## but always a valid room).
 static func defaults(mode: String) -> Dictionary:
-	return (HALL if mode == "stage" else PRACTICE).duplicate(true)
+	return (PRACTICE if mode == "floor" else HALL).duplicate(true)
 
 
-## Brings `doc` into line after the setting at `path` was written.
-static func after_setting(doc: Dictionary, path: String) -> void:
+## Brings `doc` into line after the setting at `path` was written over
+## `before`, the value it had.
+static func after_setting(doc: Dictionary, path: String, before: Variant = null) -> void:
 	var env: Dictionary = doc["environment"]
 	var room: Dictionary = env["room"]
 	if path == "environment.mode":
-		switch_room(doc, env["mode"])
+		if MODES.has(before):
+			switch_room(doc, before, env["mode"])
 	elif path.begins_with("environment.stage.") and env["mode"] == "stage" and RoomGeometry.enabled(env):
 		var stage: Dictionary = env["stage"]
 		stage["width"] = minf(stage["width"], room["width"])
 		stage["depth"] = minf(stage["depth"], float(room["length"]) - AUDIENCE_FLOOR)
 	enforce(doc)
 	if path == "environment.room.enabled":
-		set_walls(doc, room["enabled"])
+		place_pieces(doc)
 	if path.begins_with("environment."):
 		keep_pieces_inside(doc)
 	sync_trap_heights(doc)
 
 
-## Keeps the room of the setting being left in `room.saved`, with its room
-## pieces (on the walls or put away), and gives `doc` the room of setting
-## `to`: the one it kept, pieces and all, or on a first visit its defaults
-## and no pieces. A hall's panels never land on a practice room's walls, and
-## come back where they were. The limits (enforce) come after. Only a change
-## of setting comes here, and there are two, so the one being left is the
-## other.
-static func switch_room(doc: Dictionary, to: String) -> void:
-	var room: Dictionary = doc["environment"]["room"]
-	var from := "floor" if to == "stage" else "stage"
+## Keeps what setting `from` has of its own in `room.saved`: its room, its
+## setting pieces (Setting.setting_pieces, in item order, then the room pieces
+## put away) and, for a stage setting, its stage settings. Gives `doc` what
+## setting `to` kept, or on a first visit its defaults and no pieces; the
+## Floor has no stage and leaves environment.stage as it is. The kit comes
+## along. A hall's panels never land on a practice room's walls, and come
+## back where they were; the stage pieces come back where they were too. The
+## limits (enforce) come after.
+static func switch_room(doc: Dictionary, from: String, to: String) -> void:
+	if from == to:
+		return
+	var env: Dictionary = doc["environment"]
+	var room: Dictionary = env["room"]
 	var saved: Dictionary = room.get_or_add("saved", {})
 	var own := {}
 	for k in OWN:
 		own[k] = room[k].duplicate(true) if room[k] is Dictionary else room[k]
+	var going := Setting.setting_pieces(doc)
 	var pieces: Array = []
 	var kept: Array = []
 	for it in doc["items"]:
-		if RoomPieces.is_room_piece(it):
+		if going.has(it["id"]):
 			pieces.append(it)
 		else:
 			kept.append(it)
 	pieces.append_array(room.get("hidden_pieces", []))
 	if not pieces.is_empty():
 		own["pieces"] = pieces
+	if from != "floor":
+		own["stage"] = (env["stage"] as Dictionary).duplicate(true)
 	var back: Dictionary = (saved[to] as Dictionary).duplicate(true) if saved.has(to) else defaults(to)
 	var back_pieces: Array = back.get("pieces", [])
+	var back_stage: Variant = back.get("stage")
 	back.erase("pieces")
+	back.erase("stage")
 	saved[from] = own
 	room.merge(back, true)
 	saved.erase(to)
+	if to != "floor":
+		env["stage"] = back_stage if back_stage is Dictionary else StageRules.defaults(to, env["deck_set"])
+	var hidden: Array = []
+	for it: Dictionary in back_pieces:
+		if RoomPieces.is_room_piece(it):
+			hidden.append(it)
+		else:
+			kept.append(it)
 	doc["items"] = kept
-	room["hidden_pieces"] = back_pieces
+	room["hidden_pieces"] = hidden
 	place_pieces(doc)
 
 
 ## `raw` (a file's environment.room.saved) made safe: only the settings there
-## are, each keeping only what a setting keeps (OWN), within the room's
-## limits, and that setting's defaults for anything missing or bad.
-static func clean_saved(raw: Variant) -> Dictionary:
+## are, each keeping only what a setting keeps (OWN, and a stage setting's
+## "stage", StageRules.clean with decks of `deck_set`), within the limits,
+## and that setting's defaults for anything missing or bad. KitFile cleans the
+## pieces.
+static func clean_saved(raw: Variant, deck_set: String) -> Dictionary:
 	var out := {}
 	if typeof(raw) != TYPE_DICTIONARY:
 		return out
@@ -109,6 +132,8 @@ static func clean_saved(raw: Variant) -> Dictionary:
 					room["materials"][surface] = v
 		room["from_back"] = minf(room["from_back"], room["length"])
 		room["from_left"] = minf(room["from_left"], room["width"])
+		if mode != "floor" and r.has("stage"):
+			room["stage"] = StageRules.clean(r["stage"], mode, deck_set)
 		out[mode] = room
 	return out
 

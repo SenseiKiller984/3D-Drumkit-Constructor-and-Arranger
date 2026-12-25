@@ -9,9 +9,11 @@ func _stage(s: KitStore) -> Dictionary:
 	return s.doc["environment"]["stage"]
 
 
-## A fresh kit on a stage with the walls on: hall 20 x 12 x 6, stage 8 x 6.
+## A fresh kit on a stage with the walls on: hall 20 x 12 x 6, stage 8 x 6
+## (metric decks).
 func _walled_stage() -> KitStore:
 	var s := KitStore.new()
+	s.set_setting("environment.deck_set", "metric")
 	s.set_setting("environment.mode", "stage")
 	s.set_setting("environment.room.enabled", true)
 	return s
@@ -19,7 +21,7 @@ func _walled_stage() -> KitStore:
 
 func test_new_kits_have_walls_off_and_a_practice_room() -> void:
 	var d := KitDoc.new_doc()
-	assert_eq(d["version"], 4)
+	assert_eq(d["version"], 5)
 	var want := RoomRules.PRACTICE.duplicate(true)
 	want.merge({"enabled": false, "audience": "empty", "playing": "medium", "hidden_pieces": [], "saved": {}})
 	assert_eq(d["environment"]["room"], want)
@@ -106,12 +108,15 @@ func test_undo_each_switch() -> void:
 
 ## A stage grown while the hall was away, or while it was there with the
 ## walls off, still gets a hall that fits round it when the hall comes back.
+## Each stage setting keeps its own stage, so the one way it grows while the
+## hall is away is a version 4 kit, saved on the floor, whose stage outgrew
+## the hall it kept.
 func test_a_grown_stage_gets_a_hall_that_fits() -> void:
-	var s := _walled_stage()
-	s.set_setting("environment.room.length", 9.0)
-	s.set_setting("environment.mode", "floor")
-	s.set_setting("environment.stage.width", 16.0)
-	s.set_setting("environment.stage.depth", 14.0)
+	var hall := RoomRules.defaults("stage")
+	hall["length"] = 9.0
+	var r := KitFile.parse(JSON.stringify({"format": "drumkit", "version": 4, "units": "cm", "environment": {"mode": "floor",
+		"stage": {"width": 16.0, "depth": 14.0, "height": 0.6}, "room": {"enabled": true, "saved": {"stage": hall}}}}))
+	var s := KitStore.new(r["doc"])
 	s.set_setting("environment.mode", "stage")
 	assert_eq(_room(s)["width"], 16.0, "the hall widens round the stage")
 	assert_eq(_room(s)["length"], 14.0 + RoomRules.AUDIENCE_FLOOR, "and lengthens")

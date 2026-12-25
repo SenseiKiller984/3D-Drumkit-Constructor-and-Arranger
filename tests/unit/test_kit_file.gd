@@ -39,7 +39,7 @@ func test_not_a_kit_file() -> void:
 
 
 func test_newer_version_refused() -> void:
-	assert_eq(KitFile.parse("{\"format\":\"drumkit\",\"version\":5,\"items\":[]}")["error"], "This kit was made by a newer version of the app.")
+	assert_eq(KitFile.parse("{\"format\":\"drumkit\",\"version\":6,\"items\":[]}")["error"], "This kit was made by a newer version of the app.")
 
 
 func test_missing_sections_are_filled() -> void:
@@ -231,11 +231,11 @@ func test_missing_or_unknown_kind_opens_as_a_crash() -> void:
 		assert_false(_cym(r, i)["params"].has("kind"), str(i))
 
 
-func test_a_kit_saved_now_says_version_4_and_reopens_the_same() -> void:
-	assert_eq(KitDoc.VERSION, 4)
+func test_a_kit_saved_now_says_version_5_and_reopens_the_same() -> void:
+	assert_eq(KitDoc.VERSION, 5)
 	var d := StarterKits.build("Metal double-kick")
 	var text := KitFile.serialize(d)
-	assert_eq(JSON.parse_string(text)["version"], 4.0)
+	assert_eq(JSON.parse_string(text)["version"], 5.0)
 	var r := KitFile.parse(text)
 	assert_eq(r["notes"], PackedStringArray())
 	assert_eq(KitFile.serialize(r["doc"]), text)
@@ -270,7 +270,7 @@ func test_saved_rooms_round_trip() -> void:
 	var r := KitFile.parse(KitFile.serialize(s.doc))
 	assert_eq(r["notes"].size(), 0)
 	assert_eq(r["doc"], s.doc)
-	assert_eq(r["doc"]["version"], 4)
+	assert_eq(r["doc"]["version"], 5)
 	var back := KitStore.new(r["doc"])
 	back.set_setting("environment.mode", "floor")
 	assert_eq(back.doc["environment"]["room"]["length"], 6.0)
@@ -327,7 +327,8 @@ func test_version_2_opens_with_walls_off() -> void:
 
 
 func test_a_bad_room_is_repaired() -> void:
-	var r := KitFile.parse(JSON.stringify({"format": "drumkit", "version": 3, "environment": {"mode": "stage",
+	# Metric, so a 15 m stage is on the deck grid.
+	var r := KitFile.parse(JSON.stringify({"format": "drumkit", "version": 3, "units": "cm", "environment": {"mode": "stage",
 			"stage": {"width": 15.0}, "room": {"enabled": true, "width": 5.0, "materials": {"floor": "lava", "left": "acoustic_tiles"}}}}))
 	var room: Dictionary = r["doc"]["environment"]["room"]
 	assert_true(room["enabled"])
@@ -356,7 +357,7 @@ func _rock_raw(version: int) -> Dictionary:
 func test_version_3_opens_with_starting_values() -> void:
 	var r := KitFile.parse(JSON.stringify(_rock_raw(3)))
 	assert_eq(r["notes"], PackedStringArray())
-	assert_eq(r["doc"]["version"], 4)
+	assert_eq(r["doc"]["version"], 5)
 	assert_eq(Importance.of(r["doc"], _item_of(r["doc"], "ride_cymbal")), "often")
 	assert_eq(Importance.of(r["doc"], _item_of(r["doc"], "snare_drum")), "every_bar")
 
@@ -411,3 +412,127 @@ func test_bad_saved_room_pieces_are_dropped() -> void:
 	assert_eq(pieces.map(func(it: Dictionary) -> String: return it["id"]), ["p1"], "only the panel with a place is kept")
 	assert_eq(r["doc"]["items"], [], "nothing from the saved room lands in the kit")
 	assert_true("Removed 2 room pieces that had no valid place." in r["notes"], str(r["notes"]))
+
+
+# --- version 5: three settings, each with its own stage ----------------------
+
+## A stand-in for a stage piece until the stage pieces exist: a floor piece in
+## the "stage" category.
+class FxStageBox:
+	extends PartType
+
+	func _init() -> void:
+		id = "fx_stage_box"
+		name = "Fixture stage box"
+		category = "stage"
+		mounts_on = PackedStringArray(["floor"])
+
+	func sockets(_p: Dictionary) -> Array[Socket]:
+		return [Socket.at("top", Socket.CYMBAL_POST, "Box top", Vector3(0, 0.05, 0), Vector3.UP)]
+
+	func build(_p: Dictionary) -> Node3D:
+		return FixtureTypes.box()
+
+
+## Takes the fixture out of the registry again, so that only the test that
+## adds it ever sees it.
+func _drop_box() -> void:
+	PartRegistry._types.erase("fx_stage_box")
+
+
+func _box(id: String, x: float, built := "") -> Dictionary:
+	var it := {"id": id, "type": "fx_stage_box", "params": {}, "placement": KitDoc.floor_placement(x, 0.0), "locked": false}
+	if built != "":
+		it["built"] = built
+	return it
+
+
+func _v4(units: String, mode: String, stage: Dictionary) -> Dictionary:
+	var env := {"mode": mode, "stage": stage, "riser": {"enabled": true, "width": 2.4, "depth": 2.4, "height": 0.4, "x": 0.0, "z": 0.0}}
+	return KitFile.parse(JSON.stringify({"format": "drumkit", "version": 4, "units": units, "environment": env}))
+
+
+func test_v4_file_opens_as_v5_rounding_sizes_up() -> void:
+	var r := _v4("cm", "stage", {"width": 7.5, "depth": 5.5, "height": 0.6})
+	assert_eq(r["notes"], PackedStringArray())
+	assert_eq(r["doc"]["version"], 5)
+	var env: Dictionary = r["doc"]["environment"]
+	assert_eq(env["deck_set"], "metric")
+	assert_eq([env["stage"]["width"], env["stage"]["depth"], env["stage"]["height"]], [8.0, 6.0, 0.6])
+	assert_eq([env["riser"]["width"], env["riser"]["depth"]], [3.0, 3.0])
+	assert_eq(env["stage"]["build"], "auto")
+	assert_eq(env["stage"]["top"], "black")
+	env = _v4("in", "stage", {"width": 7.5, "depth": 5.5, "height": 0.6})["doc"]["environment"]
+	assert_eq(env["deck_set"], "imperial")
+	assert_near(env["stage"]["width"], 8.5344, 1e-6, "28 ft")
+	assert_near(env["stage"]["depth"], 6.096, 1e-6, "20 ft")
+	assert_near(env["riser"]["width"], 2.4384, 1e-6, "8 ft")
+	assert_near(env["riser"]["depth"], 2.4384, 1e-6)
+	env = _v4("in", "stage", {"width": 7.3152, "depth": 20.0, "height": 0.6})["doc"]["environment"]
+	assert_near(env["stage"]["width"], 7.3152, 1e-6, "a size on the grid stays")
+	assert_near(env["stage"]["depth"], 14.6304, 1e-6, "rounding stays within the limits: 48 ft")
+	env = _v4("cm", "stage", {"width": 1.0, "depth": 2.0, "height": 0.6})["doc"]["environment"]
+	assert_eq(env["stage"]["width"], 2.0, "and up to the least")
+
+
+func test_v4_floor_kit_keeps_its_stage_for_the_stage_setting() -> void:
+	var r := _v4("cm", "floor", {"width": 10.0, "depth": 6.0, "height": 0.8})
+	assert_eq(r["notes"], PackedStringArray())
+	var env: Dictionary = r["doc"]["environment"]
+	var saved: Dictionary = env["room"]["saved"]
+	assert_eq(saved.keys(), ["stage"])
+	assert_eq(saved["stage"]["stage"]["width"], 10.0)
+	assert_eq(saved["stage"]["stage"], env["stage"])
+	var s := KitStore.new(r["doc"])
+	s.set_setting("environment.mode", "stage")
+	assert_eq(s.doc["environment"]["stage"]["width"], 10.0, "the Stage setting opens with it")
+	assert_eq(s.doc["environment"]["stage"]["height"], 0.8)
+	assert_eq(s.doc["environment"]["room"]["length"], RoomRules.HALL["length"], "in the hall a first visit gives")
+	var stage_kit := _v4("cm", "stage", {"width": 10.0, "depth": 6.0, "height": 0.8})
+	assert_eq(stage_kit["doc"]["environment"]["room"]["saved"], {}, "a stage kit has its stage in use")
+
+
+func test_v5_round_trip() -> void:
+	PartRegistry.register(FxStageBox.new())
+	var d := KitDoc.new_doc("Five")
+	var env: Dictionary = d["environment"]
+	env["mode"] = "stage"
+	env["room"].merge(RoomRules.defaults("stage"), true)
+	env["deck_set"] = "metric"
+	env["stage"] = {"width": 10.0, "depth": 7.0, "height": 1.1, "build": "decks", "top": "carpet", "stairs": false,
+		"ramp": true, "wings": true, "canopy": true, "skirt": false, "kept": [_box("k1", 1.0), _box("k2", 2.0)]}
+	env["outdoor"] = {"time": "day", "crowd": 80.0}
+	var outdoor_stage := StageRules.defaults("outdoor", "metric")
+	outdoor_stage.merge({"height": 1.4, "top": "black", "canopy": true, "kept": [_box("k3", 3.0)]}, true)
+	var outdoor_room := RoomRules.defaults("outdoor")
+	outdoor_room.merge({"stage": outdoor_stage, "pieces": [_box("o1", 4.0, "canopy"), _box("o2", 5.0)]})
+	env["room"]["saved"] = {"floor": RoomRules.defaults("floor"), "outdoor": outdoor_room}
+	d["items"] = [_box("b1", 0.0, "stage"), _box("b2", 6.0, "riser"), _box("b3", 7.0)]
+	var r := KitFile.parse(KitFile.serialize(d))
+	assert_eq(r["notes"], PackedStringArray())
+	assert_eq(r["doc"], d)
+	_drop_box()
+
+
+## A hand-edited file: "built" stays only on a stage piece, with a value it can
+## take, and the layouts put aside are cleaned as the kit's own pieces are.
+func test_v5_marks_and_kept_layouts_are_cleaned() -> void:
+	PartRegistry.register(FxStageBox.new())
+	var d := KitDoc.new_doc("Edited")
+	d["environment"]["mode"] = "stage"
+	d["environment"]["room"].merge(RoomRules.defaults("stage"), true)
+	var post := {"id": "post", "type": "fx_post", "params": {"height": 100.0}, "placement": KitDoc.floor_placement(0, 0), "locked": false, "built": "stage"}
+	d["items"] = [post, _box("b1", 1.0, "lights"), _box("b2", 2.0, "riser")]
+	d["environment"]["stage"]["kept"] = [_box("b2", 3.0), "junk", {"id": "h", "type": "laser_harp", "params": {}, "placement": KitDoc.floor_placement(0, 0)},
+		{"id": "lost", "type": "fx_disc", "params": {}, "placement": KitDoc.mount_placement("ghost", "top")}]
+	var r := KitFile.parse(KitFile.serialize(d))
+	var items: Array = r["doc"]["items"]
+	assert_false(items[0].has("built"), "a kit piece is never built for you")
+	assert_false(items[1].has("built"), "nor marked with what isn't a build")
+	assert_eq(items[2].get("built"), "riser")
+	var kept: Array = r["doc"]["environment"]["stage"]["kept"]
+	assert_eq(kept.size(), 1, "only the stage box is kept")
+	assert_true(kept[0]["id"] != "b2", "with an id of its own")
+	assert_eq(kept[0]["placement"], KitDoc.floor_placement(3.0, 0.0))
+	assert_eq(Array(r["notes"]), ["Skipped 1 unknown part: 'laser_harp'.", "Removed 1 piece whose mount was missing."])
+	_drop_box()

@@ -16,6 +16,7 @@ func _rock() -> KitStore:
 func _walled(mode: String = "floor") -> KitStore:
 	var s := KitStore.new()
 	if mode == "stage":
+		s.set_setting("environment.deck_set", "metric")
 		s.set_setting("environment.mode", "stage")
 	s.set_setting("environment.room.enabled", true)
 	return s

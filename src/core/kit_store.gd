@@ -23,10 +23,20 @@ const _SETTINGS := {
 	"name": {"type": TYPE_STRING},
 	"units": {"type": TYPE_STRING, "options": ["in", "cm"]},
 	"free_mode": {"type": TYPE_BOOL},
-	"environment.mode": {"type": TYPE_STRING, "options": ["floor", "stage"]},
+	"environment.mode": {"type": TYPE_STRING, "options": Setting.MODES},
+	"environment.deck_set": {"type": TYPE_STRING, "options": ["metric", "imperial"]},
 	"environment.stage.width": {"type": TYPE_FLOAT, "min": 2.0, "max": 20.0},
 	"environment.stage.depth": {"type": TYPE_FLOAT, "min": 2.0, "max": 15.0},
 	"environment.stage.height": {"type": TYPE_FLOAT, "min": 0.2, "max": 1.5},
+	"environment.stage.build": {"type": TYPE_STRING, "options": ["auto", "decks"]},
+	"environment.stage.top": {"type": TYPE_STRING, "options": ["phenolic", "black", "carpet"]},
+	"environment.stage.stairs": {"type": TYPE_BOOL},
+	"environment.stage.ramp": {"type": TYPE_BOOL},
+	"environment.stage.wings": {"type": TYPE_BOOL},
+	"environment.stage.canopy": {"type": TYPE_BOOL},
+	"environment.stage.skirt": {"type": TYPE_BOOL},
+	"environment.outdoor.time": {"type": TYPE_STRING, "options": ["night", "day"]},
+	"environment.outdoor.crowd": {"type": TYPE_FLOAT, "min": 5.0, "max": 150.0},
 	"environment.riser.enabled": {"type": TYPE_BOOL},
 	"environment.riser.width": {"type": TYPE_FLOAT, "min": 1.0, "max": 4.0},
 	"environment.riser.depth": {"type": TYPE_FLOAT, "min": 1.0, "max": 4.0},
@@ -615,14 +625,15 @@ func set_setting(path: String, value: Variant) -> void:
 	var target: Dictionary = doc
 	for i in keys.size() - 1:
 		target = target[keys[i]]
-	if target[keys[-1]] == v:
+	var before: Variant = target[keys[-1]]
+	if before == v:
 		return
 	var work: Dictionary = doc.duplicate(true)
 	target = work
 	for i in keys.size() - 1:
 		target = target[keys[i]]
 	target[keys[-1]] = v
-	RoomRules.after_setting(work, path)
+	RoomRules.after_setting(work, path, before)
 	# A limit may put the value straight back: then there is nothing to undo,
 	# but whoever showed the value still has to hear.
 	if work != doc:
@@ -637,8 +648,8 @@ func set_setting(path: String, value: Variant) -> void:
 ## {"id", "params": patch}, sanitized as update_params does; {"id",
 ## "placement"}, a floor or mount placement cleaned as set_placement does; or
 ## {"setting", "value"}, coerced as set_setting does, then
-## RoomRules.after_setting. A change naming a piece that isn't there or a
-## setting that can't take the value is skipped.
+## RoomRules.after_setting, told the value it replaced. A change naming a
+## piece that isn't there or a setting that can't take the value is skipped.
 static func with_changes(base: Dictionary, changes: Array) -> Dictionary:
 	return _changed(base, changes)["work"]
 
@@ -711,8 +722,9 @@ static func _changed(base: Dictionary, changes: Array) -> Dictionary:
 			var target: Dictionary = work
 			for i in keys.size() - 1:
 				target = target[keys[i]]
+			var before: Variant = target.get(keys[-1])
 			target[keys[-1]] = v
-			RoomRules.after_setting(work, path)
+			RoomRules.after_setting(work, path, before)
 			r["settings"] = true
 			continue
 		var id: String = ch.get("id", "")

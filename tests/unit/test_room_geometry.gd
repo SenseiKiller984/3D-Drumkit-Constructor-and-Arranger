@@ -5,6 +5,10 @@ extends TestCase
 func _env(mode: String = "floor") -> Dictionary:
 	var env: Dictionary = KitDoc.new_doc()["environment"]
 	env["mode"] = mode
+	if mode == "stage":
+		# The 8 x 6 m stage a metric kit's first visit gives.
+		env["deck_set"] = "metric"
+		env["stage"] = StageRules.defaults("stage", "metric")
 	env["room"].merge(RoomRules.defaults(mode), true)
 	env["room"]["enabled"] = true
 	return env
