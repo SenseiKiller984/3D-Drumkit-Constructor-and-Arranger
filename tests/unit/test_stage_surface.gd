@@ -254,6 +254,88 @@ func test_hand_edited_file_is_cleaned() -> void:
 		assert_near(KitWorld.surface_height(env, 0, 5), 0.6, 1e-9, "%s: the full deck is a top" % deck_set)
 
 
+## Deck by deck on the metric stage, with the hall's walls on.
+func _walled_decks() -> KitStore:
+	var s := _metric()
+	s.set_setting("environment.stage.build", "decks")
+	s.set_setting("environment.room.enabled", true)
+	return s
+
+
+## Whether the kit's surface is the one its decks make.
+func _in_step(s: KitStore, what: String) -> void:
+	assert_eq(s.doc["environment"]["surface"], StageSurface.tops(s.doc), "%s: the surface matches the decks" % what)
+
+
+## A deck dropped partly through a wall is nudged inside, and the kit lands
+## with the top of where it went, not of where it was asked for.
+func test_a_deck_nudged_off_a_wall_lands_in_step() -> void:
+	var s := _walled_decks()
+	var wall := RoomGeometry.bounds(s.doc["environment"]).end.x
+	var ids := s.add_items([{"type": "stage_deck", "params": {"size": "2x1", "height": 0.4}, "placement": KitDoc.floor_placement(wall - 0.3, -7.0)}], {}, true)
+	assert_eq(ids.size(), 1, "setup: the deck went on")
+	var x := float(KitDoc.find_item(s.doc, ids[0])["placement"]["x"])
+	assert_true(x <= wall - 1.0 + 1e-6, "setup: nudged inside the wall (x %s, wall %s)" % [x, wall])
+	_in_step(s, "the deck landed")
+	# Its left end, where the deck was not asked for.
+	var tom := s.add_item("floor_tom", KitDoc.floor_placement(x - 0.7, -7.0))
+	assert_true(tom != "", "setup: a floor tom on it")
+	_in_step(s, "a drum added")
+	assert_near(_y(s.doc, tom), 0.4, 1e-6, "the floor tom stands on the deck")
+	s.move_floor(PackedStringArray([tom]), 0.1, 0.0)
+	_in_step(s, "the drum dragged")
+	assert_near(_y(s.doc, tom), 0.4, 1e-6, "and still does")
+
+
+## A copy of a deck against a wall is nudged inside, and one with no room
+## anywhere is left out: either way the surface is the decks that landed.
+func test_a_copied_deck_against_a_wall_lands_in_step() -> void:
+	var s := _walled_decks()
+	var wall := RoomGeometry.bounds(s.doc["environment"]).end.x
+	var a := s.add_item("stage_deck", KitDoc.floor_placement(wall - 1.05, -7.0), {"size": "2x1", "height": 0.4})
+	assert_true(a != "", "setup: a deck against the wall")
+	var copies := s.duplicate_items(PackedStringArray([a]))
+	assert_eq(copies.size(), 1, "setup: copied")
+	var x := float(KitDoc.find_item(s.doc, copies[0])["placement"]["x"])
+	assert_true(x <= wall - 1.0 + 1e-6, "setup: the copy nudged inside the wall (x %s, wall %s)" % [x, wall])
+	_in_step(s, "the copy landed")
+	# A deck through the ceiling has no room for a copy: its copy is left out,
+	# after the first deck's copy has gone on.
+	var tall := s.add_item("stage_deck", KitDoc.floor_placement(-wall + 1.5, -7.0), {"size": "1x1", "height": 2.8})
+	assert_true(tall != "", "setup: a tall deck")
+	s.set_setting("environment.room.height", 2.6)
+	assert_true(RoomFit.blocked_by(s.doc, KitWorld.compute(s.doc), tall) != "", "setup: the tall deck is through the ceiling")
+	var decks: int = s.doc["items"].filter(func(it): return it["type"] == "stage_deck").size()
+	copies = s.duplicate_items(PackedStringArray([a, tall]))
+	assert_eq(copies.size(), 1, "setup: only the first deck copied")
+	assert_eq(s.doc["items"].filter(func(it): return it["type"] == "stage_deck").size(), decks + 1, "setup: one more deck")
+	_in_step(s, "one copy landed and one was left out")
+
+
+## A trap stands on what is in its corner, so its height follows a deck
+## moved, changed or taken away there.
+func test_a_trap_follows_the_deck_in_its_corner() -> void:
+	var s := _walled_decks()
+	var trap := s.add_item("bass_trap", KitDoc.corner_placement("front_right"))
+	assert_true(trap != "", "setup: a trap")
+	var b := RoomGeometry.bounds(s.doc["environment"])
+	var fits := func(what: String) -> void:
+		var want := RoomRules.trap_fit_height(s.doc["environment"], "front_right")
+		assert_near(KitDoc.find_item(s.doc, trap)["params"]["fit_height"], want, 1e-9, "%s: the trap reaches the ceiling" % what)
+	var full: float = KitDoc.find_item(s.doc, trap)["params"]["fit_height"]
+	var deck := s.add_item("stage_deck", KitDoc.floor_placement(b.end.x - 0.52, b.position.z + 0.52), {"size": "1x1", "height": 0.4})
+	assert_true(deck != "", "setup: a deck in the corner")
+	assert_near(KitDoc.find_item(s.doc, trap)["params"]["fit_height"], full - 0.4, 1e-6, "setup: the trap stands on it")
+	s.move_floor(PackedStringArray([deck]), -2.0, 0.0)
+	fits.call("the deck dragged away")
+	assert_true(s.undo(), "setup: back in the corner")
+	s.update_params(deck, {"height": 0.8})
+	fits.call("the deck raised")
+	s.remove(PackedStringArray([deck]))
+	fits.call("the deck taken away")
+	assert_near(KitDoc.find_item(s.doc, trap)["params"]["fit_height"], full, 1e-9, "on the ground again")
+
+
 func test_sync_is_fast_on_the_largest_stage() -> void:
 	var s := _metric()
 	s.set_setting("environment.stage.width", 20.0)

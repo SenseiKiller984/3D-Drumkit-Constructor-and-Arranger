@@ -7,8 +7,9 @@ extends RefCounted
 ## still be edited, as long as no new pair goes through. With the walls on,
 ## the walls stop pieces the same way (RoomFit). Loading, replacing the kit
 ## and undo/redo are never checked. Every kit the store lands has its
-## surface in step with its decks (StageRules.sync), so undo and redo bring
-## back the surface with the kit.
+## surface in step with its decks, and its traps' heights with the surface
+## (_settle, the last step before an edit lands), so undo and redo bring back
+## the surface with the kit.
 
 signal changed(reason: String)  # "load" | "items" | "params" | "importance" | "settings" | "undo" | "redo"
 signal notice(text: String)
@@ -132,6 +133,18 @@ func replace_doc(d: Dictionary) -> void:
 	changed.emit("load")
 
 
+## Brings what follows from the pieces into step with `work`, an edit of
+## `from` (when not empty): the surface (StageRules.sync), then each trap's
+## height over it. The last step before an edit lands: anything that moves a
+## piece after it settles again. An edit that leaves the room and the traps
+## where they were (`moves_traps` false: a drag, a slider) and the surface
+## as it was leaves the traps' heights as they were too.
+static func _settle(work: Dictionary, from: Dictionary = {}, moves_traps := true) -> void:
+	StageRules.sync(work, from)
+	if moves_traps or from.is_empty() or not is_same(work["environment"]["surface"], from["environment"]["surface"]):
+		RoomRules.sync_trap_heights(work)
+
+
 ## Call before mutating `doc`. Inside a gesture only the first call snapshots.
 func _snapshot() -> void:
 	if _gesture_depth > 0 and _gesture_snapshot_taken:
@@ -216,8 +229,7 @@ func try_add(specs: Array, updates: Dictionary = {}, find_room: bool = false, ba
 			unplugged.append(id)
 		refs[spec.get("ref", id)] = id
 		ids.append(id)
-	StageRules.sync(work, from)
-	RoomRules.sync_trap_heights(work)
+	_settle(work, from)
 	var moved := {}
 	for id in ids:
 		moved[id] = true
@@ -230,6 +242,8 @@ func try_add(specs: Array, updates: Dictionary = {}, find_room: bool = false, ba
 			if not moved.has(work["items"][KitDoc.index_of(work, id)]["placement"].get("parent", "")):
 				if _find_room(work, id, moved, check):
 					reason = ""
+					# The root has moved, and a deck's top with it.
+					_settle(work, from)
 				break
 	# Last, so every input the batch names is taken and every piece is placed.
 	if reason == "" and not unplugged.is_empty():
@@ -244,7 +258,7 @@ func try_add(specs: Array, updates: Dictionary = {}, find_room: bool = false, ba
 func commit(work: Dictionary) -> void:
 	if work == doc:
 		return
-	StageRules.sync(work, doc)
+	_settle(work, doc)
 	_snapshot()
 	doc = work
 	changed.emit("items")
@@ -311,7 +325,7 @@ func _with_params(idx: int, id: String, params: Dictionary) -> Dictionary:
 	var work: Dictionary = doc.duplicate(true)
 	work["items"][idx]["params"] = params
 	_drop_children_without_socket(work, id)
-	StageRules.sync(work, doc)
+	_settle(work, doc, false)
 	return work
 
 
@@ -345,8 +359,7 @@ func set_placement(id: String, placement: Dictionary) -> String:
 	var work: Dictionary = doc.duplicate(true)
 	work["items"][idx]["placement"] = clean
 	work["items"][idx]["type"] = type_id
-	StageRules.sync(work, doc)
-	RoomRules.sync_trap_heights(work)
+	_settle(work, doc)
 	var reason := _new_overlap(work, {id: true}, {})
 	if reason != "":
 		return reason
@@ -368,7 +381,7 @@ func remove(ids: PackedStringArray) -> void:
 	_snapshot()
 	var work: Dictionary = doc.duplicate()
 	work["items"] = doc["items"].filter(func(it): return not gone.has(it["id"]))
-	StageRules.sync(work, doc)
+	_settle(work, doc)
 	doc = work
 	changed.emit("items")
 	var carried := 0
@@ -476,7 +489,7 @@ func _floor_edit(targets: Array[int], fn: Callable, f: float) -> Dictionary:
 	var work: Dictionary = doc.duplicate(true)
 	for idx in targets:
 		fn.call(work["items"][idx]["placement"], f)
-	StageRules.sync(work, doc)
+	_settle(work, doc, false)
 	return work
 
 
@@ -531,8 +544,7 @@ func duplicate_items(ids: PackedStringArray) -> PackedStringArray:
 		if holder != "" and KitDoc.index_of(doc, holder) < 0:
 			copied[holder] = true
 			new_root = holder
-		StageRules.sync(work, doc)
-		RoomRules.sync_trap_heights(work)
+		_settle(work, doc)
 		var check := {}
 		if _new_overlap(work, copied, check) != "" and not _find_room(work, new_root, copied, check):
 			work["items"] = work["items"].filter(func(it: Dictionary) -> bool: return not copied.has(it["id"]))
@@ -544,6 +556,8 @@ func duplicate_items(ids: PackedStringArray) -> PackedStringArray:
 		new_roots.append(map[root])
 	if new_roots.is_empty():
 		return new_roots
+	# After the last copy was nudged (_find_room) or left out.
+	_settle(work, doc)
 	_snapshot()
 	doc = work
 	changed.emit("items")
@@ -587,7 +601,7 @@ func _placement_for_copy(work: Dictionary, item: Dictionary, world: Dictionary) 
 func mirror_kit() -> void:
 	var work := KitMirror.mirrored(doc)
 	StageRules.relay(work)
-	StageRules.sync(work, doc)
+	_settle(work, doc)
 	var all := {}
 	for it in doc["items"]:
 		all[it["id"]] = true
@@ -773,7 +787,7 @@ static func _changed(base: Dictionary, changes: Array) -> Dictionary:
 		r["moved"][id] = true
 	# A setting's change has synced the surface already (RoomRules.after_setting).
 	if not r["moved"].is_empty():
-		StageRules.sync(work, base)
+		_settle(work, base)
 	return r
 
 
