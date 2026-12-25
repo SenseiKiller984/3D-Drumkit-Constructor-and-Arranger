@@ -4,7 +4,8 @@ extends Node3D
 ## bronze show the drums and floor beside them; it re-renders REFRESH_DELAY
 ## after the kit stops changing (every frame with Live reflections on).
 ## Surroundings that only the probe sees give metal something to reflect:
-## studio light panels on the floor, a glare disc at each stage spot. With the
+## studio light panels on the floor, a glare disc at each stage spot, indoors
+## and out (outdoors metal reflects the sky, as on the floor). With the
 ## room's walls on, the probe sees the whole room, faded or not, and a glare
 ## disc at each of a practice room's ceiling lights.
 
@@ -58,10 +59,11 @@ func fit(box: AABB) -> void:
 	probe.size = (box.size + Vector3.ONE * 2.0 * MARGIN).max(MIN_SIZE)
 
 
-## Replaces the surroundings for "floor" (four light panels) or "stage" (a
-## glare disc at each spot, facing the kit). `room` is the kit's environment:
-## with its walls on, opaque copies of the room's six surfaces are added, and
-## a practice room has a glare disc at each ceiling light instead of panels.
+## Replaces the surroundings for "floor" (four light panels), or "stage" and
+## "outdoor" (a glare disc at each spot, facing the kit). `room` is the kit's
+## environment: with its walls on, opaque copies of the room's six surfaces
+## are added, and a practice room has a glare disc at each ceiling light
+## instead of panels.
 func set_surroundings(mode: String, spots: Array[Vector3], room: Dictionary = {}) -> void:
 	for c in _surround.get_children():
 		_surround.remove_child(c)
@@ -75,7 +77,7 @@ func set_surroundings(mode: String, spots: Array[Vector3], room: Dictionary = {}
 			m.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
 			m.albedo_color.a = 1.0
 			_surround.add_child(_probe_only(mi))
-	if mode == "stage":
+	if mode == "stage" or mode == "outdoor":
 		var disc := CylinderMesh.new()
 		disc.top_radius = 0.3
 		disc.bottom_radius = 0.3

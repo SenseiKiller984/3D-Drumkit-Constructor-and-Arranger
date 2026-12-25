@@ -294,8 +294,8 @@ func _sync_reflections() -> void:
 	reflection_rig.set_live(Detail.high() and stage_view.live_reflections)
 
 
-## Shows the kit's surroundings: floor or stage, the room's walls when they
-## are on, and what metal reflects there.
+## Shows the kit's surroundings: the floor, the stage or the field, the
+## room's walls when they are on, and what metal reflects there.
 func _apply_environment() -> void:
 	var env: Dictionary = store.doc["environment"]
 	stage_view.apply(env)
@@ -350,15 +350,27 @@ func show_activity(text: String) -> void:
 		show_toast(text)
 
 
-## --stage and --walls set the kit up through its rules (so a stage comes
-## with its hall), before the run starts: the run can't undo them.
-## --walls=tips then adds the pieces of the first two tips that have one, so
-## a picture can show panels.
+## The shot flags set the kit up through its rules (so a stage comes with
+## its hall, and sync lays it out), before the run starts: the run can't undo
+## them. --stage or --outdoor picks the setting; --wings and --canopy turn
+## those on, before --build=decks makes the stage your own; --day is the
+## time of day outdoors. --walls=tips then adds the pieces of the first two
+## tips that have one, so a picture can show panels.
 static func apply_start_args(kit: KitStore, run_args: Dictionary) -> void:
-	if not (run_args.has("stage") or run_args.has("walls")):
+	if not ["stage", "outdoor", "walls", "wings", "canopy", "build", "day"].any(func(k: String) -> bool: return run_args.has(k)):
 		return
 	if run_args.has("stage"):
 		kit.set_setting("environment.mode", "stage")
+	if run_args.has("outdoor"):
+		kit.set_setting("environment.mode", "outdoor")
+	if run_args.has("wings"):
+		kit.set_setting("environment.stage.wings", true)
+	if run_args.has("canopy"):
+		kit.set_setting("environment.stage.canopy", true)
+	if str(run_args.get("build", "")) in ["auto", "decks"]:
+		kit.set_setting("environment.stage.build", str(run_args["build"]))
+	if run_args.has("day"):
+		kit.set_setting("environment.outdoor.time", "day")
 	if run_args.has("walls"):
 		kit.set_setting("environment.room.enabled", true)
 		if str(run_args["walls"]) == "tips":
@@ -563,6 +575,9 @@ func _on_file_action(action: String) -> void:
 func _on_store_changed(reason: String) -> void:
 	if reason in ["settings", "load", "undo", "redo"]:
 		_apply_environment()
+	else:
+		# A deck moved Deck by deck moves the skirt, the front edge and the pad.
+		stage_view.follow_surface(store.doc["environment"])
 	reflection_rig.fit(kit_view.items_box())
 	reflection_rig.request_refresh()
 	var kept := PackedStringArray()

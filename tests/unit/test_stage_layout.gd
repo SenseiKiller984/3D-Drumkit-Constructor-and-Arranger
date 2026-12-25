@@ -293,11 +293,13 @@ func test_a_stage_draws_no_box_for_the_decks_or_the_riser() -> void:
 	var sv := StageView.new()
 	sv.apply(s.doc["environment"])
 	assert_eq(sv.riser_top(), -1.0, "no riser box on a stage")
-	var drawn := sv.get_node("Stage").get_children()
-	assert_eq(drawn.size(), 1, "only the front edge's marker")
-	var edge := drawn[0] as Node3D
-	assert_near(edge.position.y, 0.6 + 0.002, 1e-6, "on the stage's front edge")
-	assert_near(edge.position.z, -3.0 + 0.02, 1e-6)
+	assert_eq(sv.get_node("Stage").get_child_count(), 0, "no box for the stage or the riser")
+	# The front edge's marker, as today's: centred 2 mm over the top, 2 cm in.
+	var edge := sv.get_node("StageFrontEdge") as MeshInstance3D
+	var box := edge.transform * edge.get_aabb()
+	assert_near(box.get_center().y, 0.6 + 0.002, 1e-6, "on the stage's front edge")
+	assert_near(box.get_center().z, -3.0 + 0.02, 1e-6)
+	assert_near(box.size.x, 8.0, 1e-6, "all along it")
 	assert_eq(sv.spots().filter(func(l: SpotLight3D) -> bool: return l.visible).size(), 3, "the three spotlights stay")
 	sv.free()
 

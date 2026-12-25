@@ -33,6 +33,8 @@ const PAD_RUBBER_SCALE := 160.0
 const ROPE_SCALE := 400.0
 const GRID_SCALE := 100.0  # two holes each way per repeat: 5 mm holes
 const PLEAT_SCALE := 6.7  # one pleat per repeat: 15 cm pleats
+const GRASS_SCALE := 0.5  # a 2 m repeat: patches of 30-40 cm, tufts of 4 cm
+const TARMAC_SCALE := 4.0  # a 25 cm repeat: 4 mm grit
 
 ## Most materials kept at once: every colour tried makes one, so the cache is
 ## emptied when it fills (pieces built keep theirs).
@@ -239,7 +241,8 @@ static func rubber() -> StandardMaterial3D:
 ## "binding" (a rug's edge tape), "phenolic" (a deck's dark film top with
 ## its raised hexagon pattern), "black_paint" (a deck's matte, gritty paint),
 ## "windwall" (a scrim's see-through knitted mesh), "drape" (heavy cloth
-## hanging in pleats), "painted". `color` tints acrylic, carpet, vinyl, wood,
+## hanging in pleats), "grass" (a mown field), "tarmac" (the pad under an
+## outdoor stage), "painted". `color` tints acrylic, carpet, vinyl, wood,
 ## rope, binding, LEDs, windwall, drapes and paint.
 static func surface(kind: String, color := Color.WHITE) -> StandardMaterial3D:
 	var key := "surface:%s:%s" % [kind, color.to_html()]
@@ -334,6 +337,18 @@ static func surface(kind: String, color := Color.WHITE) -> StandardMaterial3D:
 			m = _new(key, color, 0.95)
 			_normal(m, "pleat_normal", 1.0)
 			_triplanar(m, PLEAT_SCALE)
+		"grass":
+			# Mown grass: matte, in mottled patches of green, with fine tufts.
+			m = _new(key, Color8(52, 80, 30), 0.95)
+			m.albedo_texture = SurfaceMaps.get_map("patina_roughness")
+			_normal(m, "felt_normal", 1.0)
+			_triplanar(m, GRASS_SCALE)
+		"tarmac":
+			# Asphalt: dark and rough, with a fine grit and worn patches.
+			m = _new(key, Color8(46, 46, 48), 0.85)
+			m.albedo_texture = SurfaceMaps.get_map("patina_roughness")
+			_normal(m, "coating_normal", 1.0)
+			_triplanar(m, TARMAC_SCALE)
 		_:  # "painted"
 			m = _new(key, color, 0.45)
 	_put(key, m)
