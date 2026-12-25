@@ -61,7 +61,8 @@ func test_deck_sizes_are_true_to_scale() -> void:
 	# Its top above the ground: up to a 0.8 m riser on a 2 m stage.
 	assert_eq([t.param("height").min_value, t.param("height").max_value, t.param("height").unit], [0.2, 2.8, "m"])
 	assert_true(t.param("base").hidden, "the base is the app's, not the user's")
-	assert_eq([t.param("base").min_value, t.param("base").max_value, t.param("base").unit], [0.0, 2.0, "m"])
+	# A deck's height less its frame: a deck can stand on the highest deck there is.
+	assert_eq([t.param("base").min_value, t.param("base").max_value, t.param("base").unit], [0.0, 2.7, "m"])
 	assert_eq(t.param("top").options, [["phenolic", "Phenolic hexa"], ["black", "Black paint"], ["carpet", "Carpet"]])
 	assert_eq([t.param("size").label, t.param("height").label, t.param("top").label], ["Size", "Height", "Top"])
 	assert_eq([t.name, t.category, t.subcategory], ["Stage deck", "stage", "Decks"])
@@ -188,14 +189,15 @@ func test_a_deck_from_the_catalog_takes_the_kit_set() -> void:
 	assert_near(p["height"], 1.1, 1e-9, "and the height")
 	assert_eq(p["base"], 0.0)
 	assert_eq(PartRegistry.get_type("snare_drum").defaults_in(imperial.doc), PartRegistry.get_type("snare_drum").defaults(), "other pieces take their own defaults")
-	# A catalog add, click or drop, gets them.
-	var plan := PlanAdd.plan(imperial.doc, "stage_deck", "", Vector2(1, 2))
+	# A catalog add, click or drop, gets them. Beside the stage, as decks
+	# can't overlap at one level.
+	var plan := PlanAdd.plan(imperial.doc, "stage_deck", "", Vector2(8, 2))
 	var ids := imperial.add_items(plan["specs"], plan.get("updates", {}), true)
 	assert_eq(ids.size(), 1)
 	var added := KitDoc.find_item(imperial.doc, ids[0]) if ids.size() == 1 else {}
 	assert_eq(added.get("params", {}).get("size"), "8x4", "an imperial kit's deck is 8 × 4 ft")
 	assert_eq(added.get("params", {}).get("top"), "phenolic")
-	var drop := DropPlan.compute(imperial, "stage_deck", "", Vector2(-3, 1))
+	var drop := DropPlan.compute(imperial, "stage_deck", "", Vector2(-8, 1))
 	assert_eq(drop["reason"], "")
 	var dropped := KitDoc.find_item(drop["work"], drop["ids"][0]) if drop["ids"].size() == 1 else {}
 	assert_eq(dropped.get("params", {}).get("size"), "8x4", "a dropped deck too")
@@ -230,7 +232,8 @@ func test_decks_go_with_their_setting() -> void:
 	var s := KitStore.new()
 	s.set_setting("environment.deck_set", "metric")
 	s.set_setting("environment.mode", "stage")
-	var deck := s.add_item("stage_deck", KitDoc.floor_placement(2, 1, 90))
+	# Beside the stage: decks can't overlap at one level.
+	var deck := s.add_item("stage_deck", KitDoc.floor_placement(6, 1, 90))
 	assert_true(deck != "", "added on Stage")
 	var placed: Dictionary = KitDoc.find_item(s.doc, deck).duplicate(true)
 	s.set_setting("environment.mode", "outdoor")

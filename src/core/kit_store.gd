@@ -5,8 +5,10 @@ extends RefCounted
 ## where the pieces meet, and any other edit that would is refused with a
 ## notice. Pieces already through each other (a file made elsewhere) can
 ## still be edited, as long as no new pair goes through. With the walls on,
-## the walls stop pieces the same way (RoomFit). Loading, replacing the kit
-## and undo/redo are never checked. Every kit the store lands has its
+## the walls stop pieces the same way (RoomFit), and so do the stage's rules
+## (StageRules.refusal): a piece built for you stays as its settings lay it
+## out, and decks never overlap at one level. Loading, replacing the kit and
+## undo/redo are never checked. Every kit the store lands has its
 ## surface in step with its decks, and its traps' heights with the surface
 ## (_settle, the last step before an edit lands), so undo and redo bring back
 ## the surface with the kit.
@@ -261,14 +263,15 @@ func try_add(specs: Array, updates: Dictionary = {}, find_room: bool = false, ba
 	for uid in updates:
 		moved[uid] = true
 	var check := {"base": from}
-	var reason := _new_overlap(work, moved, check)
+	var reason := _blocked(work, moved, check)
 	if reason != "" and find_room:
 		for id in ids:
 			if not moved.has(work["items"][KitDoc.index_of(work, id)]["placement"].get("parent", "")):
 				if _find_room(work, id, moved, check):
-					reason = ""
-					# The root has moved, and a deck's top with it.
+					# The root has moved, and a deck's top with it (and the
+					# riser on it, which is checked again).
 					_settle(work, from)
+					reason = _blocked(work, moved, check)
 				break
 	# Last, so every input the batch names is taken and every piece is placed.
 	if reason == "" and not unplugged.is_empty():
@@ -310,7 +313,7 @@ func update_params(id: String, patch: Dictionary) -> void:
 	if it["placement"]["kind"] == "surface":
 		# A panel grown at an edge slides inside its surface, in the same step.
 		RoomRules.keep_panel_inside(work["environment"], work["items"][idx])
-	var reason := _new_overlap(work, {id: true}, check)
+	var reason := _blocked(work, {id: true}, check)
 	if reason != "":
 		var key: String = patch.keys()[0] if patch.size() == 1 else ""
 		var from: Variant = it["params"].get(key)
@@ -326,7 +329,7 @@ func update_params(id: String, patch: Dictionary) -> void:
 			var p: Dictionary = it["params"].duplicate()
 			p[key] = lerpf(float(from), float(to), mid)
 			var try := _with_params(idx, id, ParamDef.sanitize(t.params, p, doc["free_mode"]))
-			if _new_overlap(try, {id: true}, check) == "":
+			if _blocked(try, {id: true}, check) == "":
 				lo = mid
 				best = try
 			else:
@@ -385,7 +388,7 @@ func set_placement(id: String, placement: Dictionary) -> String:
 	work["items"][idx]["placement"] = clean
 	work["items"][idx]["type"] = type_id
 	_settle(work, doc)
-	var reason := _new_overlap(work, {id: true}, {})
+	var reason := _blocked(work, {id: true}, {})
 	if reason != "":
 		return reason
 	_snapshot()
@@ -394,6 +397,8 @@ func set_placement(id: String, placement: Dictionary) -> String:
 	return ""
 
 
+## Removes the pieces and what is mounted on them, unless the stage's rules
+## refuse (StageRules.refusal: a piece built for you), with a notice.
 func remove(ids: PackedStringArray) -> void:
 	var gone := {}
 	for id in ids:
@@ -403,10 +408,14 @@ func remove(ids: PackedStringArray) -> void:
 				gone[d] = true
 	if gone.is_empty():
 		return
-	_snapshot()
-	var work: Dictionary = doc.duplicate()
-	work["items"] = doc["items"].filter(func(it): return not gone.has(it["id"]))
+	var work: Dictionary = doc.duplicate(true)
+	work["items"] = work["items"].filter(func(it): return not gone.has(it["id"]))
 	_settle(work, doc)
+	var reason := StageRules.refusal(doc, work)
+	if reason != "":
+		notice.emit(reason)
+		return
+	_snapshot()
 	doc = work
 	changed.emit("items")
 	var carried := 0
@@ -487,16 +496,16 @@ func _edit_floor(ids: PackedStringArray, fn: Callable) -> float:
 	var check := {}
 	var f := 1.0
 	var work := _floor_edit(targets, fn, f)
-	blocked_by = _new_overlap(work, moved, check)
+	blocked_by = _blocked(work, moved, check)
 	if blocked_by != "":
 		# Already touching (a drag pressed against a piece): don't move.
-		if _new_overlap(_floor_edit(targets, fn, 1.0 / float(1 << STOP_STEPS)), moved, check) != "":
+		if _blocked(_floor_edit(targets, fn, 1.0 / float(1 << STOP_STEPS)), moved, check) != "":
 			return 0.0
 		var lo := 0.0
 		var hi := 1.0
 		for i in STOP_STEPS:
 			var mid := (lo + hi) * 0.5
-			if _new_overlap(_floor_edit(targets, fn, mid), moved, check) == "":
+			if _blocked(_floor_edit(targets, fn, mid), moved, check) == "":
 				lo = mid
 			else:
 				hi = mid
@@ -570,10 +579,10 @@ func duplicate_items(ids: PackedStringArray) -> PackedStringArray:
 			copied[holder] = true
 			new_root = holder
 		_settle(work, doc)
-		var check := {}
-		if _new_overlap(work, copied, check) != "" and not _find_room(work, new_root, copied, check):
+		var refused := _copy_refused(work, new_root, copied, root_item)
+		if refused != "":
 			work["items"] = work["items"].filter(func(it: Dictionary) -> bool: return not copied.has(it["id"]))
-			notice.emit("There is no room for a copy of the %s." % _type_name(root_item["type"]).to_lower())
+			notice.emit(refused)
 			continue
 		# One at a time, so each copy sees the inputs taken by those before it.
 		for old in subtree:
@@ -589,11 +598,50 @@ func duplicate_items(ids: PackedStringArray) -> PackedStringArray:
 	return new_roots
 
 
+## Why the copies `copied` in `work` (root `root_id`, a copy of `item`) can't
+## go on: a stage rule (StageRules.refusal: a piece built for you), or no room
+## for them; "" when they can, moved to where there is room. A deck's copy
+## goes edge to edge beside it, on the first free side (_beside), as decks
+## can't overlap; any other moves to the nearest room (_find_room).
+func _copy_refused(work: Dictionary, root_id: String, copied: Dictionary, item: Dictionary) -> String:
+	var refused := StageRules.refusal(doc, work)
+	if refused != "" and refused != StageRules.OVERLAP:
+		return refused  # A piece built for you, wherever its copy goes.
+	var check := {}
+	var no_room := "There is no room for a copy of the %s." % _type_name(item["type"]).to_lower()
+	if item["type"] == "stage_deck" and item["placement"]["kind"] == "floor":
+		var idx := KitDoc.index_of(work, root_id)
+		for spot in _beside(item):
+			work["items"][idx]["placement"] = spot
+			_settle(work, doc)
+			if _blocked(work, copied, check) == "":
+				return ""
+		return no_room
+	if _new_overlap(work, copied, check) != "" and not _find_room(work, root_id, copied, check):
+		return no_room
+	return ""
+
+
+## The spots edge to edge beside floor deck `item`, turned as it is: to +X,
+## -X, +Z and -Z of it.
+static func _beside(item: Dictionary) -> Array[Dictionary]:
+	var p: Dictionary = item["placement"]
+	var size := StageDecks.footprint(0.0, 0.0, float(p["rot_y"]), StageDecks.size_of(item["params"]["size"])).size
+	var x := float(p["x"])
+	var z := float(p["z"])
+	var out: Array[Dictionary] = []
+	for step: Vector2 in [Vector2(size.x, 0), Vector2(-size.x, 0), Vector2(0, size.y), Vector2(0, -size.y)]:
+		out.append(KitDoc.floor_placement(x + step.x, z + step.y, p["rot_y"]))
+	return out
+
+
 func _placement_for_copy(work: Dictionary, item: Dictionary, world: Dictionary) -> Dictionary:
 	var p: Dictionary = item["placement"]
 	if RoomPieces.is_room_piece(item):
 		return RoomPieces.copy_placement(work, item)
 	if p["kind"] == "floor":
+		if item["type"] == "stage_deck":
+			return _beside(item)[0]
 		return KitDoc.floor_placement(float(p["x"]) + 0.25, p["z"], p["rot_y"])
 	var parent := KitDoc.find_item(work, p["parent"])
 	var ptype := PartRegistry.get_type(parent.get("type", ""))
@@ -630,9 +678,23 @@ func mirror_kit() -> void:
 	var all := {}
 	for it in doc["items"]:
 		all[it["id"]] = true
-	var reason := _new_overlap(work, all, {})
+	var reason := _blocked(work, all, {})
 	if reason != "":
 		notice.emit("Can't mirror the kit: %s" % reason)
+		return
+	_snapshot()
+	doc = work
+	changed.emit("items")
+
+
+## Deck by deck: lays the stage out from the sliders again in place of the
+## custom layout (StageRules.start_again), as one undo step. Nothing happens
+## in Built for you.
+func restart_stage() -> void:
+	var work: Dictionary = doc.duplicate(true)
+	StageRules.start_again(work)
+	_settle(work, doc)
+	if work == doc:
 		return
 	_snapshot()
 	doc = work
@@ -713,9 +775,10 @@ static func with_changes(base: Dictionary, changes: Array) -> Dictionary:
 
 ## "" when `changes` are clean against `base` (default: the kit), else why
 ## not: a piece or setting that isn't there, a locked piece (or one with a
-## locked piece on it), a mount the piece can't go on, a new pair of pieces
-## through each other or a piece newly through a wall (as a hand edit is
-## checked), or a setting that leaves a piece outside the walls that wasn't.
+## locked piece on it), a mount the piece can't go on, a stage rule
+## (StageRules.refusal), a new pair of pieces through each other or a piece
+## newly through a wall (as a hand edit is checked), or a setting that leaves
+## a piece outside the walls that wasn't.
 func check_changes(changes: Array, base: Dictionary = {}) -> String:
 	return _checked(changes, base)["reason"]
 
@@ -753,7 +816,7 @@ func _checked(changes: Array, base: Dictionary) -> Dictionary:
 		r["reason"] = MountRules.can_mount(work, it["type"], id, p["parent"], p["socket"])
 		if r["reason"] != "":
 			return r
-	r["reason"] = _new_overlap(work, r["moved"], {"base": from})
+	r["reason"] = _blocked(work, r["moved"], {"base": from})
 	if r["reason"] == "" and r["settings"]:
 		r["reason"] = _new_outside(from, work)
 	return r
@@ -850,6 +913,14 @@ func _drop_children_without_socket(d: Dictionary, parent_id: String) -> int:
 	return gone.size()
 
 
+## Why `after`, an edit of the kit (or of check's "base"), can't land: a
+## stage rule (StageRules.refusal), or a piece newly through a wall or
+## another (_new_overlap); "" when it can.
+func _blocked(after: Dictionary, moved: Dictionary, check: Dictionary) -> String:
+	var reason := StageRules.refusal(check.get("base", doc), after)
+	return reason if reason != "" else _new_overlap(after, moved, check)
+
+
 ## "" when `after` puts no new piece through a wall (RoomFit) and no new pair
 ## of pieces through each other, among `moved` ({id: true}) and anything
 ## mounted on them, that the current kit does not already have; otherwise a
@@ -914,8 +985,8 @@ func _new_through_wall(after: Dictionary, world: Dictionary, only: Dictionary, c
 
 
 ## Moves `root_id` in `work` (with what is on it) to the nearest spot where
-## `_new_overlap` finds nothing: floor spots in rings around it, or spots
-## along its tube. Returns false, leaving it where it was, if none is clear.
+## `_blocked` finds nothing: floor spots in rings around it, or spots along
+## its tube. Returns false, leaving it where it was, if none is clear.
 func _find_room(work: Dictionary, root_id: String, moved: Dictionary, check: Dictionary) -> bool:
 	var idx := KitDoc.index_of(work, root_id)
 	if idx < 0:
@@ -945,7 +1016,7 @@ func _find_room(work: Dictionary, root_id: String, moved: Dictionary, check: Dic
 						tries.append(spot)
 	for spot in tries:
 		work["items"][idx]["placement"] = spot
-		if _new_overlap(work, moved, check) == "":
+		if _blocked(work, moved, check) == "":
 			return true
 	work["items"][idx]["placement"] = start
 	return false

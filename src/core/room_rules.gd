@@ -41,7 +41,7 @@ static func after_setting(doc: Dictionary, path: String, before: Variant = null)
 	var env: Dictionary = doc["environment"]
 	if path == "environment.mode" and MODES.has(before):
 		switch_room(doc, before, env["mode"])
-	StageRules.after_setting(doc, path)
+	StageRules.after_setting(doc, path, before)
 	enforce(doc)
 	if path == "environment.room.enabled":
 		place_pieces(doc)

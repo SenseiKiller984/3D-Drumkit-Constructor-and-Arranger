@@ -2,7 +2,9 @@ class_name DropPlan
 ## What dropping a catalog part at a spot in the 3D view would add. The drag
 ## preview and the drop both use it, so they can't disagree: the preview shows
 ## `work`'s new pieces, red when `reason` is set, and the drop commits `specs`
-## and `updates` with no moving aside.
+## and `updates` with no moving aside. A stage piece goes where StageSnap
+## puts it: a deck edge to edge with its neighbours, stairs and the like
+## against a deck's edge.
 
 
 ## `target_id`: the piece under the pointer ("" for none), which the part goes
@@ -46,7 +48,7 @@ static func _compute(store: KitStore, type_id: String, target_id: String, at: Ve
 	var plan := PlanAdd.plan(store.doc, type_id, target_id, at, "multi_clamp", route, room_hit)
 	if plan.has("error"):
 		return _nothing(_drop_error(type_id, target_id, plan["error"]))
-	var specs: Array = plan["specs"]
+	var specs := _snapped(store.doc, plan["specs"])
 	var updates: Dictionary = plan.get("updates", {})
 	var trial := store.try_add(specs, updates, false)
 	var target := ""
@@ -56,6 +58,29 @@ static func _compute(store: KitStore, type_id: String, target_id: String, at: Ve
 			target = placement["parent"]
 			break
 	return {"error": "", "specs": specs, "updates": updates, "work": trial["work"], "ids": trial["ids"], "reason": trial["reason"], "target": target}
+
+
+## `specs` with each stage piece on the floor that StageSnap places put
+## where it puts it, with any params that come with it (the stairs' height).
+static func _snapped(doc: Dictionary, specs: Array) -> Array:
+	var out := []
+	for spec: Dictionary in specs:
+		var p: Dictionary = spec["placement"]
+		var t := PartRegistry.get_type(spec["type"])
+		if p.get("kind", "") != "floor" or t == null or not StageSnap.snaps(spec["type"]):
+			out.append(spec)
+			continue
+		var params := ParamDef.sanitize(t.params, spec.get("params", {}), doc["free_mode"])
+		var r := StageSnap.snap(doc, {"type": spec["type"], "params": params}, float(p["x"]), float(p["z"]), float(p["rot_y"]))
+		var own: Dictionary = spec.duplicate(true)
+		own["placement"] = KitDoc.floor_placement(r["x"], r["z"], r["rot_y"])
+		var given: Dictionary = own.get("params", {})
+		for k in r["params"]:
+			if r["params"][k] != params[k]:
+				given[k] = r["params"][k]
+		own["params"] = given
+		out.append(own)
+	return out
 
 
 static func _nothing(error: String) -> Dictionary:

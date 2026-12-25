@@ -6,6 +6,15 @@ class_name StageRules
 
 ## The "built" marks a Built for you piece carries on its item.
 const BUILT := ["stage", "riser", "canopy"]
+## The stage's structure: what the two ways of building it swap. A deck
+## built for the riser isn't: the riser follows its own settings either way.
+const STRUCTURE := ["stage_deck", "stage_stairs", "loading_ramp", "loading_dock", "pa_wing"]
+## The refusals (refusal).
+const MOVE_ONE := "Choose Deck by deck on the Kit tab to move a single deck."
+const RISER_OWN := "The riser is built from its settings on the Kit tab."
+const OVERLAP := "Decks can't overlap."
+## Metres two decks' footprints may overlap each way and still not count.
+const OVERLAP_SLACK := 0.01
 ## A first visit's stage, [width, depth] in metres: 8 × 6 m, or 24 × 20 ft.
 const FIRST_SIZE := {"metric": [8.0, 6.0], "imperial": [7.3152, 6.096]}
 
@@ -36,13 +45,18 @@ static func clean(raw: Variant, mode: String, deck_set: String) -> Dictionary:
 	return out
 
 
-## Brings the stage in line after the setting at `path` changed: the stage's
-## and the riser's width and depth snap to the deck grid (a stage slider with
-## the walls on stays inside the hall, as the hall's limit has it), then, on
-## a stage, a change to the setting, the deck set, the stage or the riser lays
-## the Built for you pieces out again (relay). Last the surface follows
-## (sync), so what reads it next (a trap's height) sees the new stage.
-static func after_setting(doc: Dictionary, path: String) -> void:
+## Brings the stage in line after the setting at `path` changed from
+## `before`: on a stage a new way of building swaps the structure
+## (switch_build); the stage's and the riser's width and depth snap to the
+## deck grid (a stage slider with the walls on stays inside the hall, as the
+## hall's limit has it); then, on a stage, a change to the setting, the deck
+## set, the stage or the riser lays the Built for you pieces out again
+## (relay). Last the surface follows (sync), so what reads it next (a trap's
+## height) sees the new stage.
+static func after_setting(doc: Dictionary, path: String, before: Variant = null) -> void:
+	var env: Dictionary = doc["environment"]
+	if path == "environment.stage.build" and Setting.has_stage(env) and before != env["stage"]["build"]:
+		switch_build(doc)
 	snap_sizes(doc, path.begins_with("environment.stage."))
 	if Setting.has_stage(doc["environment"]) and (path in ["environment.mode", "environment.deck_set"]
 			or path.begins_with("environment.stage.") or path.begins_with("environment.riser.")):
@@ -76,54 +90,218 @@ static func snap_sizes(doc: Dictionary, in_hall: bool = false) -> void:
 				d[side] = v
 
 
+## Switches the stage's structure (STRUCTURE) to the way of building it now
+## has (environment.stage.build), each way keeping its own layout:
+## - to "decks", the first time (nothing put aside), the stage Built for you
+##   laid out becomes the user's own, as it is; after that the layout put
+##   aside (stage.kept) comes back in its place;
+## - to "auto", the structure is put aside in stage.kept, for relay to lay
+##   the stage out from the sliders.
+## The riser's decks stay the riser's either way.
+static func switch_build(doc: Dictionary) -> void:
+	var stage: Dictionary = doc["environment"]["stage"]
+	var items: Array = []
+	if stage["build"] == "auto":
+		var aside: Array = []
+		for it: Dictionary in doc["items"]:
+			(aside if is_structure(it) else items).append(it)
+		doc["items"] = items
+		stage["kept"] = aside
+		return
+	var kept: Array = stage["kept"]
+	var at := -1
+	for it: Dictionary in doc["items"]:
+		if it.get("built", "") != "stage":
+			items.append(it)
+		elif kept.is_empty():
+			it.erase("built")
+			items.append(it)
+		elif at < 0:
+			at = items.size()
+	if at < 0:
+		at = items.size()
+	doc["items"] = items.slice(0, at) + kept + items.slice(at)
+	stage["kept"] = []
+
+
+## Whether item `it` is part of the stage's structure (STRUCTURE).
+static func is_structure(it: Dictionary) -> bool:
+	return STRUCTURE.has(it["type"]) and it.get("built", "") != "riser"
+
+
+## Deck by deck: the stage's structure laid out again from the sliders
+## (StageLayout.stage_specs), the user's own to build on, in place of the
+## custom layout; then the riser is laid out on it (relay). The old pieces'
+## ids go to new ones of their type in order, as relay hands them on.
+## Nothing happens in Built for you, or with no stage.
+static func start_again(doc: Dictionary) -> void:
+	var env: Dictionary = doc["environment"]
+	if not Setting.has_stage(env) or env["stage"]["build"] != "decks":
+		return
+	var old := {}
+	var kept: Array = []
+	var at := -1
+	for it: Dictionary in doc["items"]:
+		if is_structure(it):
+			if at < 0:
+				at = kept.size()
+			(old.get_or_add(_key("", it["type"]), []) as Array).append(it["id"])
+		else:
+			kept.append(it)
+	if at < 0:
+		at = kept.size()
+	var specs: Array[Dictionary] = []
+	for spec in StageLayout.stage_specs(env):
+		if STRUCTURE.has(spec["type"]):
+			specs.append(spec.merged({"built": ""}, true))
+	var fresh: Array = []
+	_add_built(doc, fresh, specs, old)
+	doc["items"] = kept.slice(0, at) + fresh + kept.slice(at)
+	relay(doc)
+
+
 ## Lays the Built for you pieces out again from the settings: with build
 ## "auto" the stage's and the riser's ("built" "stage" and "riser"), with
 ## "decks" the riser's alone. The riser stands on the highest top under its
 ## centre of the stage pieces it doesn't build (StageSurface.under): the
 ## stage just laid out, or the decks laid by hand. The old pieces' ids go to
-## the new ones in order, so a piece that only moved is moved, not rebuilt;
-## any more get new ids. The new pieces take the old ones' place in the item
-## order.
+## new ones of their own kind and type, in order, so a piece that only moved
+## is moved, not rebuilt, and is never rebuilt as another (a ramp as a wing,
+## a riser deck as a stage deck); any more get new ids. The new pieces take
+## the old ones' place in the item order.
 static func relay(doc: Dictionary) -> void:
 	var env: Dictionary = doc["environment"]
-	var kinds := ["riser"] if env["stage"]["build"] == "decks" else ["stage", "riser"]
-	var old_ids: Array[String] = []
+	var kinds := _relaid(env)
+	var old := {}
 	var kept: Array = []
 	var at := -1
 	for it: Dictionary in doc["items"]:
-		if kinds.has(it.get("built", "")):
+		var kind: String = it.get("built", "")
+		if kinds.has(kind):
 			if at < 0:
 				at = kept.size()
-			old_ids.append(it["id"])
+			(old.get_or_add(_key(kind, it["type"]), []) as Array).append(it["id"])
 		else:
 			kept.append(it)
 	if at < 0:
 		at = kept.size()
 	var fresh: Array = []
 	if kinds.has("stage"):
-		_add_built(doc, fresh, StageLayout.stage_specs(env), old_ids)
+		_add_built(doc, fresh, StageLayout.stage_specs(env), old)
 	var riser: Dictionary = env["riser"]
 	if Setting.has_stage(env) and riser["enabled"]:
 		var below := StageSurface.tops({"environment": env, "items": kept + fresh})
 		var base := StageSurface.under(below, float(riser["x"]), float(riser["z"]))
-		_add_built(doc, fresh, StageLayout.riser_specs(env, base), old_ids)
+		_add_built(doc, fresh, StageLayout.riser_specs(env, base), old)
 	doc["items"] = kept.slice(0, at) + fresh + kept.slice(at)
 
 
-## `specs` as built pieces at the end of `fresh`, taking the next of
-## `old_ids` while there are any.
-static func _add_built(doc: Dictionary, fresh: Array, specs: Array[Dictionary], old_ids: Array[String]) -> void:
+## The kinds of built piece relay lays out in `env`: the stage's and the
+## riser's in Built for you, the riser's alone Deck by deck.
+static func _relaid(env: Dictionary) -> Array[String]:
+	var kinds: Array[String] = ["riser"]
+	if env["stage"]["build"] != "decks":
+		kinds.push_front("stage")
+	return kinds
+
+
+## Where relay keeps the old ids of built pieces of `kind` and `type_id`.
+static func _key(kind: String, type_id: String) -> String:
+	return kind + "/" + type_id
+
+
+## `specs` as pieces at the end of `fresh`, each taking the next id of `old`
+## (_key -> ids) for its kind and type while there are any. A spec with a
+## "built" mark ("" for none) gives it to its piece.
+static func _add_built(doc: Dictionary, fresh: Array, specs: Array[Dictionary], old: Dictionary) -> void:
 	for spec in specs:
-		var i := fresh.size()
 		var t := PartRegistry.get_type(spec["type"])
-		fresh.append({
-			"id": old_ids[i] if i < old_ids.size() else KitDoc.new_id(),
+		var ids: Array = old.get(_key(spec["built"], spec["type"]), [])
+		var it := {
+			"id": ids.pop_front() if not ids.is_empty() else KitDoc.new_id(),
 			"type": spec["type"],
 			"params": ParamDef.sanitize(t.params, spec["params"], doc["free_mode"]),
 			"placement": spec["placement"],
 			"locked": false,
-			"built": spec["built"],
-		})
+		}
+		if spec["built"] != "":
+			it["built"] = spec["built"]
+		fresh.append(it)
+
+
+## Why `after`, an edit of the kit `before`, can't be made, or "" when it can:
+## - a piece Built for you lays out (the stage's in Built for you, the
+##   riser's either way) moved, removed, edited or copied, so that it is no
+##   longer as its settings lay it out (relay): MOVE_ONE, or RISER_OWN;
+## - two decks newly through each other at one level, their footprints
+##   overlapping by more than OVERLAP_SLACK each way and their tops less than
+##   a deck's frame (StageDecks.THICKNESS) apart: OVERLAP.
+## An edit that left every stage piece as it was (sync kept the surface)
+## needs no look.
+static func refusal(before: Dictionary, after: Dictionary) -> String:
+	var ea: Dictionary = after["environment"]
+	if ea.has("surface") and is_same(ea["surface"], before["environment"].get("surface")):
+		return ""
+	if Setting.has_stage(ea):
+		var kinds := _relaid(ea)
+		var touched := false
+		for kind in kinds:
+			touched = touched or _built(after, kind) != _built(before, kind)
+		if touched:
+			# As its settings lay it out: what relay makes of it.
+			var laid := {"environment": ea.duplicate(), "items": (after["items"] as Array).duplicate(true), "free_mode": after["free_mode"]}
+			relay(laid)
+			sync(laid)
+			for kind in kinds:
+				if _built(after, kind) != _built(laid, kind):
+					return MOVE_ONE if kind == "stage" else RISER_OWN
+	return _deck_overlap(before, after)
+
+
+## The pieces of `doc` built for you as `kind`, in item order.
+static func _built(doc: Dictionary, kind: String) -> Array:
+	return doc["items"].filter(func(it: Dictionary) -> bool: return it.get("built", "") == kind)
+
+
+## OVERLAP when a deck of `after` that is new or changed since `before` is
+## through another deck at its level (refusal), and the two weren't so in
+## `before`; else "".
+static func _deck_overlap(before: Dictionary, after: Dictionary) -> String:
+	var was := {}
+	for it: Dictionary in before["items"]:
+		if it["type"] == "stage_deck" and it["placement"]["kind"] == "floor":
+			was[it["id"]] = it
+	var decks: Array = []
+	var moved: Array[int] = []
+	for it: Dictionary in after["items"]:
+		if it["type"] != "stage_deck" or it["placement"]["kind"] != "floor":
+			continue
+		if was.get(it["id"], {}) != it:
+			moved.append(decks.size())
+		decks.append(it)
+	for i in moved:
+		for j in decks.size():
+			if j != i and _through(decks[i], decks[j]):
+				var a: Dictionary = was.get(decks[i]["id"], {})
+				var b: Dictionary = was.get(decks[j]["id"], {})
+				if a.is_empty() or b.is_empty() or not _through(a, b):
+					return OVERLAP
+	return ""
+
+
+## Whether decks `a` and `b` are through each other at one level.
+static func _through(a: Dictionary, b: Dictionary) -> bool:
+	if absf(float(a["params"]["height"]) - float(b["params"]["height"])) >= StageDecks.THICKNESS - StageSurface.EDGE:
+		return false
+	var ra := _footprint(a)
+	var rb := _footprint(b)
+	return minf(ra.end.x, rb.end.x) - maxf(ra.position.x, rb.position.x) > OVERLAP_SLACK \
+		and minf(ra.end.y, rb.end.y) - maxf(ra.position.y, rb.position.y) > OVERLAP_SLACK
+
+
+static func _footprint(deck: Dictionary) -> Rect2:
+	var p: Dictionary = deck["placement"]
+	return StageDecks.footprint(float(p["x"]), float(p["z"]), float(p["rot_y"]), StageDecks.size_of(deck["params"]["size"]))
 
 
 ## Works out what follows from the stage pieces: each deck's legs reach the
@@ -132,12 +310,15 @@ static func _add_built(doc: Dictionary, fresh: Array, specs: Array[Dictionary], 
 ## environment.surface is the setting's tops (StageSurface.tops). When
 ## `before` (the kit this one was made from) has the same stage pieces, the
 ## same setting and the same riser, its surface is the surface: a drum drag
-## does no stage work.
+## does no stage work. When it has other stage pieces but the same built
+## ones, the built ones are laid out again first (_follow).
 static func sync(doc: Dictionary, before: Dictionary = {}) -> void:
 	var env: Dictionary = doc["environment"]
-	if not before.is_empty() and _same_stage(doc, before):
-		env["surface"] = before["environment"]["surface"]
-		return
+	if not before.is_empty():
+		if _same_stage(doc, before):
+			env["surface"] = before["environment"]["surface"]
+			return
+		_follow(doc, before)
 	var tops := StageSurface.tops(doc)
 	var decks := {}
 	for it: Dictionary in doc["items"]:
@@ -165,6 +346,21 @@ static func sync(doc: Dictionary, before: Dictionary = {}) -> void:
 			deck["params"]["base"] = base
 			top["base"] = base
 	env["surface"] = tops
+
+
+## With the riser on, when an edit (`doc`, made from `before`) changed stage
+## pieces but none of those Built for you lays out (relay): lays them out
+## again, so the riser stands on what is under its centre now, and a deck
+## raised, moved or removed there carries it up or down in the same edit. An
+## edit of a built piece itself is left as it is, for refusal to refuse.
+static func _follow(doc: Dictionary, before: Dictionary) -> void:
+	var env: Dictionary = doc["environment"]
+	if not Setting.has_stage(env) or not env["riser"]["enabled"]:
+		return
+	for kind in _relaid(env):
+		if _built(doc, kind) != _built(before, kind):
+			return
+	relay(doc)
 
 
 ## Whether `a` and `b` have the same stage pieces in the same order (each

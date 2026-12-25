@@ -3,7 +3,9 @@ extends PanelContainer
 ## The parts catalog: collapsible categories and subcategories, a search box
 ## and the starter kits. Click an entry to add it, or drag it into the 3D view.
 ## The Room section shows only while the walls are on (set_room_shown), the
-## Stage section only on Stage and Outdoor (set_stage_shown).
+## Stage section only on Stage and Outdoor (set_stage_shown), and its Decks
+## and Steps & ramps entries are off while the stage is Built for you
+## (set_stage_build).
 
 signal add_requested(type_id: String)
 signal starter_requested(kit_name: String)
@@ -14,6 +16,9 @@ const CATEGORY_NAMES := {
 	"percussion": "Percussion", "electronic": "Electronics", "sound": "Sound", "stage": "Stage", "room": "Room",
 }
 const DRAG_KIND := "catalog_part"
+## The Stage subsections placed by hand: off in Built for you, with BY_HAND_TIP.
+const BY_HAND := ["Decks", "Steps & ramps"]
+const BY_HAND_TIP := "Choose Deck by deck on the Kit tab to place these by hand."
 
 var _search: LineEdit
 var _scroll: ScrollContainer
@@ -26,6 +31,8 @@ var _empty: Label
 var _room_shown := false
 ## Whether the Stage section is shown and searched: there is a stage.
 var _stage_shown := false
+## Whether the Stage pieces placed by hand (BY_HAND) are on: Deck by deck.
+var _by_hand := true
 
 
 ## True when the part's words hold the query, in any case: its name,
@@ -146,6 +153,7 @@ func rebuild() -> void:
 	var starters := _section("Starter kits", _list, null, true)
 	for kit in StarterKits.names():
 		_entry(starters, kit, "Load the %s starter kit." % kit, func() -> void: starter_requested.emit(kit), "")
+	_apply_by_hand()
 	_apply_filter()
 
 
@@ -174,6 +182,26 @@ func set_stage_shown(on: bool) -> void:
 		return
 	_stage_shown = on
 	_apply_filter()
+
+
+## Turns the Stage section's Decks and Steps & ramps entries off while the
+## stage is Built for you (`build` "auto"), their tooltip saying where to
+## place them by hand, and on again Deck by deck ("decks").
+func set_stage_build(build: String) -> void:
+	if (build != "auto") == _by_hand:
+		return
+	_by_hand = build != "auto"
+	_apply_by_hand()
+
+
+func _apply_by_hand() -> void:
+	for s in _sections:
+		for e in s["entries"]:
+			var t := PartRegistry.get_type(e["type"]) if e["type"] != "" else null
+			if t != null and t.category == "stage" and BY_HAND.has(t.subcategory):
+				var b: Button = e["button"]
+				b.disabled = not _by_hand
+				b.tooltip_text = e["tip"] if _by_hand else BY_HAND_TIP
 
 
 func set_query(q: String) -> void:
@@ -216,6 +244,8 @@ func _entry(sec: Dictionary, text: String, tip: String, on_press: Callable, type
 	b.pressed.connect(on_press)
 	if type_id != "":
 		b.set_drag_forwarding(func(_at: Vector2) -> Variant:
+			if b.disabled:
+				return null
 			var preview := Label.new()
 			preview.text = text
 			preview.add_theme_color_override("font_color", UiTheme.ACCENT)

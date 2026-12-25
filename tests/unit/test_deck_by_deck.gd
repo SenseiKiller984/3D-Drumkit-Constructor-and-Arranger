@@ -1,0 +1,557 @@
+extends TestCase
+## Deck by deck: the user places, snaps and turns decks, and each way of
+## building keeps its own layout. Built for you's pieces follow their
+## settings only, decks never overlap at one level, and drags and drops of
+## stage pieces go where StageSnap puts them.
+
+const MOVE_ONE := "Choose Deck by deck on the Kit tab to move a single deck."
+const RISER := "The riser is built from its settings on the Kit tab."
+const OVERLAP := "Decks can't overlap."
+const BY_HAND_TIP := "Choose Deck by deck on the Kit tab to place these by hand."
+
+
+## A metric kit on `mode` (a first visit's 8 × 6 m stage, 0.6 m high).
+func _metric(mode := "stage") -> KitStore:
+	var s := KitStore.new()
+	s.set_setting("environment.deck_set", "metric")
+	s.set_setting("environment.mode", mode)
+	return s
+
+
+## The same, built Deck by deck.
+func _by_hand(mode := "stage") -> KitStore:
+	var s := _metric(mode)
+	s.set_setting("environment.stage.build", "decks")
+	return s
+
+
+## The items of `type_id` with the build mark `built` ("" for none).
+func _of(s: KitStore, type_id: String, built := "") -> Array:
+	return s.doc["items"].filter(func(it: Dictionary) -> bool: return it["type"] == type_id and it.get("built", "") == built)
+
+
+func _decks(s: KitStore, built := "") -> Array:
+	return _of(s, "stage_deck", built)
+
+
+## The structure pieces of `doc` (decks not the riser's, stairs, ramp, dock
+## and PA wings), as id -> item.
+func _structure(doc: Dictionary) -> Dictionary:
+	var out := {}
+	for it: Dictionary in doc["items"]:
+		if ["stage_deck", "stage_stairs", "loading_ramp", "loading_dock", "pa_wing"].has(it["type"]) and it.get("built", "") != "riser":
+			out[it["id"]] = it
+	return out
+
+
+## The deck (not the riser's) whose footprint has (x, z) inside it.
+func _deck_at(s: KitStore, x: float, z: float) -> Dictionary:
+	for it: Dictionary in s.doc["items"]:
+		if it["type"] == "stage_deck" and it.get("built", "") != "riser":
+			var p: Dictionary = it["placement"]
+			var r := StageDecks.footprint(p["x"], p["z"], p["rot_y"], StageDecks.size_of(it["params"]["size"]))
+			if r.has_point(Vector2(x, z)):
+				return it
+	return {}
+
+
+func _item(type_id: String, p: Dictionary = {}) -> Dictionary:
+	var t := PartRegistry.get_type(type_id)
+	return {"type": type_id, "params": t.defaults().merged(p, true), "placement": KitDoc.floor_placement(0, 0), "locked": false}
+
+
+func _y(doc: Dictionary, id: String) -> float:
+	return (KitWorld.compute(doc)["xforms"][id] as Transform3D).origin.y
+
+
+func _assert_place(got: Dictionary, want: Array, what: String) -> void:
+	var at := [got["x"], got["z"], got["rot_y"]]
+	for i in 3:
+		assert_near(float(at[i]), float(want[i]), 1e-6, "%s: %s of %s, want %s" % [what, ["x", "z", "rot_y"][i], at, want])
+
+
+func _ids(items: Array) -> Array:
+	return items.map(func(it: Dictionary) -> String: return it["id"])
+
+
+func test_first_switch_keeps_the_stage_as_it_is() -> void:
+	var s := _metric()
+	var built := _structure(s.doc)
+	assert_eq(built.size(), 28, "setup: 27 decks and the stairs")
+	assert_true(built.values().all(func(it: Dictionary) -> bool: return it.get("built", "") == "stage"), "setup: built for you")
+	var was := s.doc.duplicate(true)
+	s.set_setting("environment.stage.build", "decks")
+	var mine := _structure(s.doc)
+	assert_eq(mine.keys(), built.keys(), "the same pieces, with their ids")
+	for id in built:
+		assert_eq(mine[id]["placement"], built[id]["placement"], "where it was")
+		assert_eq(mine[id]["params"], built[id]["params"], "as it was")
+		assert_false(mine[id].has("built"), "now the user's own")
+	assert_eq(s.doc["environment"]["stage"]["kept"], [], "nothing put aside yet")
+	assert_eq(s.doc["environment"]["surface"], StageSurface.tops(s.doc), "the surface in step")
+	var switched := s.doc.duplicate(true)
+	assert_true(s.undo(), "one step")
+	assert_eq(s.doc, was, "undone in one step")
+	assert_true(s.redo())
+	assert_eq(s.doc, switched, "and redone in one")
+
+
+func test_each_way_keeps_its_own_layout() -> void:
+	var s := _by_hand()
+	var gone: Dictionary = _deck_at(s, -3.0, -2.5)
+	s.remove(PackedStringArray([gone["id"]]))
+	var moved: Dictionary = _deck_at(s, 0.0, 2.5)
+	var p: Dictionary = moved["placement"]
+	var to := KitDoc.floor_placement(p["x"], float(p["z"]) + 1.0, p["rot_y"])
+	assert_eq(s.set_placement(moved["id"], to), "", "setup: a back-row deck moved 1 m back")
+	var mine := _structure(s.doc)
+	assert_eq(mine.size(), 27, "setup: 26 decks and the stairs")
+	var was := s.doc.duplicate(true)
+	s.set_setting("environment.stage.build", "auto")
+	assert_eq(_decks(s, "stage").size(), 27, "Built for you lays all 27 decks out")
+	assert_eq(_of(s, "stage_stairs", "stage").size(), 1, "and its stairs")
+	assert_eq(_decks(s).size() + _of(s, "stage_stairs").size(), 0, "none of the custom layout is in the kit")
+	var kept: Array = s.doc["environment"]["stage"]["kept"]
+	assert_eq(kept.filter(func(it: Dictionary) -> bool: return it["type"] == "stage_deck").size(), 26, "the 26 decks put aside")
+	assert_eq(kept.filter(func(it: Dictionary) -> bool: return it["type"] == "stage_stairs").size(), 1, "with the stairs")
+	var aside := {}
+	for it: Dictionary in kept:
+		aside[it["id"]] = it
+	assert_eq(aside, mine, "put aside as it was")
+	var built_ids := _ids(_decks(s, "stage"))
+	assert_false(built_ids.any(func(id: String) -> bool: return mine.has(id)), "the built decks have ids of their own")
+	assert_eq(s.doc["environment"]["surface"], StageSurface.tops(s.doc), "the surface in step")
+	assert_true(s.undo(), "one step")
+	assert_eq(s.doc, was, "undone in one step")
+	assert_true(s.redo())
+	s.set_setting("environment.stage.build", "decks")
+	assert_eq(_structure(s.doc), mine, "the custom layout is back, not the sliders' stage")
+	assert_eq(KitDoc.find_item(s.doc, moved["id"])["placement"], to, "the moved deck where it was")
+	assert_eq(KitDoc.index_of(s.doc, gone["id"]), -1, "the removed one still gone")
+	assert_eq(s.doc["environment"]["stage"]["kept"], [], "nothing put aside")
+	assert_eq(_decks(s, "stage").size(), 0, "no built deck left")
+	assert_eq(s.doc["environment"]["surface"], StageSurface.tops(s.doc), "the surface in step")
+	var back := s.doc.duplicate(true)
+	assert_true(s.undo(), "one step")
+	assert_eq(_decks(s, "stage").size(), 27, "undone in one step")
+	assert_true(s.redo())
+	assert_eq(s.doc, back)
+
+
+func test_start_again_replaces_the_custom_layout() -> void:
+	var s := _by_hand()
+	for at in [Vector2(-3.0, -2.5), Vector2(-1.0, -2.5), Vector2(1.0, -2.5)]:
+		s.remove(PackedStringArray([_deck_at(s, at.x, at.y)["id"]]))
+	assert_eq(_decks(s).size(), 24, "setup: three decks removed")
+	var was := s.doc.duplicate(true)
+	s.restart_stage()
+	var decks := _decks(s)
+	assert_eq(decks.size(), 27, "the sliders' stage again")
+	assert_eq(_decks(s, "stage").size(), 0, "to build on by hand")
+	var want := StageLayout.stage_specs(s.doc["environment"]).filter(func(sp: Dictionary) -> bool: return sp["type"] == "stage_deck")
+	var got := decks.map(func(it: Dictionary) -> Array: return [it["placement"], it["params"]["size"], it["params"]["height"]])
+	var laid := want.map(func(sp: Dictionary) -> Array: return [sp["placement"], sp["params"]["size"], sp["params"]["height"]])
+	assert_eq(got, laid, "laid as Built for you lays them")
+	assert_eq(_of(s, "stage_stairs").size(), 1, "with the stairs")
+	assert_eq(s.doc["environment"]["surface"], StageSurface.tops(s.doc), "the surface in step")
+	var ids := {}
+	for it: Dictionary in s.doc["items"]:
+		ids[it["id"]] = true
+	assert_eq(ids.size(), s.doc["items"].size(), "every id unique")
+	assert_true(s.undo(), "one step")
+	assert_eq(_decks(s).size(), 24, "the custom layout back")
+	assert_eq(s.doc, was, "undone in one step")
+	# In Built for you there is nothing to start again.
+	var auto := _metric()
+	var built := auto.doc.duplicate(true)
+	auto.restart_stage()
+	assert_eq(auto.doc, built, "nothing done in Built for you")
+
+
+func test_built_decks_stay_put_in_built_for_you() -> void:
+	var s := _metric()
+	var deck: Dictionary = _decks(s, "stage")[0]
+	var at: Dictionary = deck["placement"].duplicate()
+	var was := s.doc.duplicate(true)
+	var notices := []
+	s.notice.connect(func(t: String) -> void: notices.append(t))
+	assert_eq(s.move_floor(PackedStringArray([deck["id"]]), 1.0, 0.0), Vector2.ZERO, "it doesn't move")
+	assert_eq(KitDoc.find_item(s.doc, deck["id"])["placement"], at, "where it was")
+	assert_eq(s.blocked_by, MOVE_ONE)
+	assert_eq(s.rotate_floor(PackedStringArray([deck["id"]]), 90.0, Vector2(at["x"], at["z"])), 0.0, "nor turn")
+	assert_eq(s.blocked_by, MOVE_ONE)
+	assert_eq(s.set_placement(deck["id"], KitDoc.floor_placement(9.0, 9.0)), MOVE_ONE, "nor go somewhere else")
+	# Removed, edited or copied: refused the same way.
+	s.remove(PackedStringArray([deck["id"]]))
+	assert_true(KitDoc.index_of(s.doc, deck["id"]) >= 0, "not removed")
+	s.update_params(deck["id"], {"top": "carpet"})
+	assert_eq(KitDoc.find_item(s.doc, deck["id"])["params"]["top"], "black", "not edited")
+	assert_eq(s.duplicate_items(PackedStringArray([deck["id"]])), PackedStringArray(), "not copied")
+	assert_eq(_decks(s, "stage").size(), 27)
+	var stairs: Dictionary = _of(s, "stage_stairs", "stage")[0]
+	assert_eq(s.move_floor(PackedStringArray([stairs["id"]]), 0.0, 1.0), Vector2.ZERO, "the stairs are built for you too")
+	assert_eq(notices, [MOVE_ONE, MOVE_ONE, MOVE_ONE], "each says why")
+	assert_eq(s.doc, was, "nothing changed")
+	# The kit moves as ever, standing on the decks.
+	var tom := s.add_item("floor_tom", KitDoc.floor_placement(2.0, -1.0))
+	assert_true(tom != "", "setup: a floor tom")
+	assert_eq(s.move_floor(PackedStringArray([tom]), 0.5, 0.0), Vector2(0.5, 0.0), "a drum moves")
+	assert_eq(s.blocked_by, "")
+
+
+func test_riser_decks_follow_their_settings_only() -> void:
+	var s := _by_hand()
+	s.set_setting("environment.riser.enabled", true)
+	var riser := _decks(s, "riser")
+	assert_eq(riser.size(), 3, "setup: the riser's decks")
+	var was := s.doc.duplicate(true)
+	var notices := []
+	s.notice.connect(func(t: String) -> void: notices.append(t))
+	s.remove(PackedStringArray([riser[0]["id"]]))
+	assert_eq(_decks(s, "riser").size(), 3, "not removed")
+	assert_eq(s.move_floor(PackedStringArray([riser[0]["id"]]), 1.0, 0.0), Vector2.ZERO, "nor moved")
+	assert_eq(s.blocked_by, RISER)
+	s.update_params(riser[0]["id"], {"height": 1.4})
+	assert_eq(s.duplicate_items(PackedStringArray([riser[0]["id"]])), PackedStringArray(), "nor copied")
+	assert_eq(notices, [RISER, RISER, RISER], "each says why")
+	assert_eq(s.doc, was, "nothing changed")
+	# Its own settings lay it out.
+	s.set_setting("environment.riser.x", 1.0)
+	var xs := _decks(s, "riser").map(func(it: Dictionary) -> float: return it["placement"]["x"])
+	xs.sort()
+	assert_eq(xs, [0.5, 1.0, 1.5], "the riser moved 1 m right")
+	# And in Built for you too.
+	s.set_setting("environment.stage.build", "auto")
+	riser = _decks(s, "riser")
+	assert_eq(s.move_floor(PackedStringArray([riser[0]["id"]]), 1.0, 0.0), Vector2.ZERO)
+	assert_eq(s.blocked_by, RISER)
+
+
+## The riser stands on the decks laid by hand under its centre, and a deck
+## raised, moved or removed there re-lays it in the same step.
+func test_the_riser_stands_on_the_decks_laid_by_hand() -> void:
+	var s := _by_hand()
+	s.set_setting("environment.riser.enabled", true)
+	s.set_setting("environment.riser.z", 0.5)
+	var env: Dictionary = s.doc["environment"]
+	assert_eq(_decks(s, "riser").size(), 3, "setup: 2 × 2 m at (0, 0.5)")
+	for it in _decks(s, "riser"):
+		assert_near(it["params"]["height"], 1.0, 1e-9, "on the 0.6 m decks, 0.4 m high")
+	assert_near(KitWorld.riser_base(env), 0.6, 1e-9)
+	var under: Dictionary = _deck_at(s, 0.0, 0.5)
+	assert_false(under.is_empty(), "setup: a deck under its centre")
+	var was := s.doc.duplicate(true)
+	s.update_params(under["id"], {"height": 1.0})
+	assert_near(KitDoc.find_item(s.doc, under["id"])["params"]["height"], 1.0, 1e-9, "the deck raised")
+	for it in _decks(s, "riser"):
+		assert_near(it["params"]["height"], 1.4, 1e-9, "the riser on it")
+	assert_near(KitWorld.riser_base(s.doc["environment"]), 1.0, 1e-9)
+	assert_eq(s.doc["environment"]["surface"], StageSurface.tops(s.doc), "the surface in step")
+	assert_true(s.undo(), "one step")
+	assert_eq(s.doc, was, "undone in one step")
+	# Moved from under it: the riser stands on the ground there.
+	var p: Dictionary = under["placement"]
+	assert_eq(s.set_placement(under["id"], KitDoc.floor_placement(p["x"], 8.0, p["rot_y"])), "")
+	for it in _decks(s, "riser"):
+		assert_near(it["params"]["height"], 0.4, 1e-9, "on the ground")
+	assert_eq(KitWorld.riser_base(s.doc["environment"]), 0.0)
+	assert_true(s.undo())
+	assert_eq(s.doc, was, "undone in one step")
+	s.remove(PackedStringArray([under["id"]]))
+	assert_eq(KitWorld.riser_base(s.doc["environment"]), 0.0, "removed from under it")
+	assert_true(s.undo())
+	assert_eq(s.doc, was, "undone in one step")
+	# Decks on decks go as high as a deck does: 2.8 m on a 2.7 m deck.
+	var low := s.add_item("stage_deck", KitDoc.floor_placement(7.0, 0.5), {"size": "2x1", "height": 2.7})
+	var high := s.add_item("stage_deck", KitDoc.floor_placement(7.0, 0.5), {"size": "1x1", "height": 2.8})
+	assert_true(low != "" and high != "", "setup: two decks off the stage")
+	assert_eq(PartRegistry.get_type("stage_deck").param("base").max_value, 2.7, "the base reaches a deck's height less its frame")
+	assert_near(KitDoc.find_item(s.doc, high)["params"]["base"], 2.7, 1e-9, "the upper deck stands on the lower")
+
+
+func test_decks_snap_edge_to_edge() -> void:
+	var s := _by_hand()
+	var deck := _item("stage_deck", {"size": "2x1"})
+	var r := StageSnap.snap(s.doc, deck, 5.08, 0.55, 0.0)
+	_assert_place(r, [5.0, 0.5, 0.0], "its left edge on the stage's right edge, its sides on a row's")
+	assert_eq(r["params"], deck["params"], "the deck as it was")
+	r = StageSnap.snap(s.doc, deck, 4.9, -0.4, 0.0)
+	_assert_place(r, [5.0, -0.5, 0.0], "from the other side too")
+	# More than 0.15 m from every other deck's edge: as given.
+	r = StageSnap.snap(s.doc, deck, 5.3, 0.55, 0.0)
+	_assert_place(r, [5.3, 0.55, 0.0], "out of reach")
+	# A deck already there is no edge for itself: dragged a little, it goes back.
+	var own: Dictionary = _deck_at(s, 3.0, -2.5)
+	var p: Dictionary = own["placement"]
+	r = StageSnap.snap(s.doc, own, float(p["x"]) + 0.1, float(p["z"]) - 0.05, 0.0)
+	_assert_place(r, [p["x"], p["z"], 0.0], "back on its own spot, between its neighbours")
+	# An imperial stage's edge, 12 ft from the middle, to a micrometre.
+	var imperial := KitStore.new()
+	imperial.set_setting("environment.deck_set", "imperial")
+	imperial.set_setting("environment.mode", "stage")
+	imperial.set_setting("environment.stage.build", "decks")
+	r = StageSnap.snap(imperial.doc, _item("stage_deck", {"size": "8x4"}), 3.6576 + 1.2192 + 0.1, 0.0, 0.0)
+	assert_near(r["x"], 3.6576 + 1.2192, 1e-6, "flush with the imperial edge")
+
+
+func test_decks_turn_in_quarter_steps() -> void:
+	var s := _by_hand()
+	var deck := _item("stage_deck", {"size": "2x1"})
+	assert_eq(StageSnap.snap(s.doc, deck, 20.0, 20.0, 50.0)["rot_y"], 90.0)
+	assert_eq(StageSnap.snap(s.doc, deck, 20.0, 20.0, 30.0)["rot_y"], 0.0)
+	assert_eq(StageSnap.snap(s.doc, deck, 20.0, 20.0, -100.0)["rot_y"], -90.0)
+	# Turned, its long side runs along Z, and its edges snap as it lies.
+	var r := StageSnap.snap(s.doc, deck, 4.58, 0.05, 50.0)
+	_assert_place(r, [4.5, 0.0, 90.0], "1 m along X, 2 m along Z")
+
+
+func test_decks_cant_overlap_at_one_level() -> void:
+	var s := _by_hand()
+	var spec := func(x: float, z: float, h: float) -> Array:
+		return [{"ref": "r0", "type": "stage_deck", "params": {"size": "2x1", "height": h}, "placement": KitDoc.floor_placement(x, z)}]
+	assert_eq(s.try_add(spec.call(0.0, 0.0, 0.6))["reason"], OVERLAP, "on the stage at its own height")
+	assert_eq(s.try_add(spec.call(-2.0, 1.5, 0.69))["reason"], OVERLAP, "9 cm up is still one level")
+	assert_eq(s.try_add(spec.call(-2.0, 1.5, 0.7))["reason"], "", "a deck's frame up is a level of its own")
+	assert_eq(s.try_add(spec.call(4.995, 0.5, 0.6))["reason"], "", "a hair over the edge is no overlap")
+	var notices := []
+	s.notice.connect(func(t: String) -> void: notices.append(t))
+	var was := s.doc.duplicate(true)
+	assert_eq(s.add_items(spec.call(0.0, 0.0, 0.6)), PackedStringArray(), "refused")
+	assert_eq(notices, [OVERLAP], "saying why")
+	assert_eq(s.doc, was, "nothing added")
+	var up := s.add_item("stage_deck", KitDoc.floor_placement(0.0, 0.0), {"size": "2x1", "height": 1.0})
+	assert_true(up != "", "a deck up on the stage")
+	assert_near(KitDoc.find_item(s.doc, up)["params"]["base"], 0.6, 1e-9, "standing on the stage")
+	var stand := s.add_item("snare_stand", KitDoc.floor_placement(0.0, 0.0))
+	assert_true(stand != "", "setup: a snare stand on it")
+	assert_near(_y(s.doc, stand), 1.0, 1e-6, "stands on its top")
+	# Lowered toward the stage's level, it stops a frame above it.
+	notices.clear()
+	s.update_params(up, {"height": 0.62})
+	assert_near(KitDoc.find_item(s.doc, up)["params"]["height"], 0.7, 1e-3, "stopped where it clears")
+	assert_true(KitDoc.find_item(s.doc, up)["params"]["height"] >= 0.7 - 1e-6, "never into the stage's level")
+	assert_eq(notices, [OVERLAP])
+	# Moved onto another deck of its level: stopped short of it.
+	var side := s.add_item("stage_deck", KitDoc.floor_placement(5.0, 0.5), {"size": "2x1", "height": 0.6})
+	assert_true(side != "", "setup: a deck beside the stage")
+	var went := s.move_floor(PackedStringArray([side]), -1.0, 0.0)
+	assert_true(went.x > -0.02 and went.x <= 0.0, "it stops at the stage's edge: %s" % went)
+	assert_eq(s.blocked_by, OVERLAP)
+
+
+func test_deck_set_change_keeps_a_custom_layout() -> void:
+	var s := _by_hand()
+	s.set_setting("environment.riser.enabled", true)
+	var mine := _structure(s.doc)
+	var was: Array = _ids(_decks(s, "riser"))
+	s.set_setting("environment.deck_set", "imperial")
+	assert_eq(_structure(s.doc), mine, "the custom layout keeps the decks it has")
+	var riser := _decks(s, "riser")
+	var sizes := {}
+	for it in riser:
+		sizes[it["params"]["size"]] = true
+		assert_near(it["params"]["height"], 1.0, 1e-9, "on the hand-laid decks")
+	assert_eq(sizes.keys(), ["8x4", "4x4"], "the riser re-laid in 8 × 4 and 4 × 4 ft decks")
+	assert_near(s.doc["environment"]["riser"]["width"], 2.4384, 1e-6, "8 ft wide")
+	assert_eq(_ids(riser), was, "with its decks' ids")
+	assert_true(s.undo(), "one step")
+	assert_eq(_decks(s, "riser").map(func(it: Dictionary) -> String: return it["params"]["size"]), ["2x1", "1x1", "1x1"])
+
+
+## Relay hands each built piece's id on to a piece of its own kind and type:
+## a ramp never takes a wing's id, nor a stage deck a riser deck's.
+func test_relay_keeps_ids_by_kind_and_type() -> void:
+	var s := _metric()
+	s.set_setting("environment.stage.wings", true)
+	var wings := _ids(_of(s, "pa_wing", "stage"))
+	var stairs: String = _of(s, "stage_stairs", "stage")[0]["id"]
+	s.set_setting("environment.stage.ramp", true)
+	assert_eq(_ids(_of(s, "pa_wing", "stage")), wings, "the wings keep their ids")
+	assert_eq(_of(s, "stage_stairs", "stage")[0]["id"], stairs, "and the stairs")
+	assert_false(wings.has(_of(s, "loading_ramp", "stage")[0]["id"]), "the ramp has an id of its own")
+	s.set_setting("environment.riser.enabled", true)
+	var riser := _ids(_decks(s, "riser"))
+	var decks := _ids(_decks(s, "stage"))
+	s.set_setting("environment.stage.width", 10.0)
+	var wider := _ids(_decks(s, "stage"))
+	assert_eq(wider.size(), 33, "setup: 10 × 6 m")
+	assert_eq(wider.slice(0, 27), decks, "the stage's decks keep theirs, in order")
+	assert_eq(_ids(_decks(s, "riser")), riser, "the riser's keep theirs")
+	assert_eq(_of(s, "stage_stairs", "stage")[0]["id"], stairs, "the stairs keep theirs")
+	assert_eq(_ids(_of(s, "pa_wing", "stage")), wings, "the wings keep theirs")
+	for id in wider.slice(27):
+		assert_false(riser.has(id) or wings.has(id) or id == stairs, "a new deck takes no other piece's id")
+
+
+func test_round_trip_through_all_three_settings_loses_nothing() -> void:
+	var s := _by_hand()
+	s.remove(PackedStringArray([_deck_at(s, 3.0, -2.5)["id"]]))
+	s.set_setting("environment.riser.enabled", true)
+	var snare := s.add_item("snare_stand", KitDoc.floor_placement(0.3, 0.3))
+	assert_true(snare != "", "setup: a snare stand on the riser")
+	# Until the truss (Task 7) a PA wing of the user's own stands for the gear.
+	var wing := s.add_item("pa_wing", KitDoc.floor_placement(6.0, 0.0))
+	assert_true(wing != "", "setup: a PA wing beside the stage")
+	var stage := _structure(s.doc)
+	var stage_riser := _decks(s, "riser")
+	_assert_lands(s, snare, "Stage")
+	s.set_setting("environment.mode", "outdoor")
+	# Until the canopy (Task 8) the PA wings stand for what Built for you adds outdoors.
+	s.set_setting("environment.stage.wings", true)
+	var outdoor := _structure(s.doc)
+	assert_eq(_of(s, "pa_wing", "stage").size(), 2, "setup: Outdoor's wings")
+	var outdoor_riser := _decks(s, "riser")
+	_assert_lands(s, snare, "Outdoor")
+	s.set_setting("environment.mode", "floor")
+	assert_eq(_structure(s.doc), {}, "the Floor has no stage")
+	_assert_lands(s, snare, "Floor")
+	s.set_setting("environment.mode", "stage")
+	assert_eq(s.doc["environment"]["stage"]["build"], "decks", "the Stage built by hand")
+	assert_eq(_structure(s.doc), stage, "the Stage's own decks, stairs and wing, with their ids")
+	assert_eq(_decks(s, "riser"), stage_riser, "its riser")
+	_assert_lands(s, snare, "Stage again")
+	s.set_setting("environment.mode", "outdoor")
+	assert_eq(s.doc["environment"]["stage"]["build"], "auto", "Outdoor built for you")
+	assert_eq(_structure(s.doc), outdoor, "Outdoor's own, with their ids")
+	assert_eq(_decks(s, "riser"), outdoor_riser, "its riser")
+	_assert_lands(s, snare, "Outdoor again")
+
+
+## The kit is all there, every id is unique, the surface is in step, and the
+## snare stand stands at the surface's height at its spot.
+func _assert_lands(s: KitStore, snare: String, what: String) -> void:
+	var ids := {}
+	for it: Dictionary in s.doc["items"]:
+		assert_false(ids.has(it["id"]), "%s: %s once" % [what, it["id"]])
+		ids[it["id"]] = true
+	for it: Dictionary in s.doc["environment"]["stage"]["kept"]:
+		assert_false(ids.has(it["id"]), "%s: %s not both in the kit and put aside" % [what, it["id"]])
+	assert_true(ids.has(snare), what + ": the snare stand came along")
+	var env: Dictionary = s.doc["environment"]
+	assert_eq(env["surface"], StageSurface.tops(s.doc), what + ": the surface in step")
+	var p: Dictionary = KitDoc.find_item(s.doc, snare)["placement"]
+	var want := KitWorld.surface_height(env, p["x"], p["z"])
+	assert_near(_y(s.doc, snare), want, 1e-6, what + ": the snare stand on what's under it")
+	assert_true(want > 0.0, what + ": on the riser")
+
+
+## Stairs and the like slide along an edge only as far as its free run goes,
+## and of two edges as near, go to the one whose run holds them.
+func test_snapped_pieces_stay_on_the_free_run_of_an_edge() -> void:
+	var s := _metric()
+	# Off the back-left corner, nearer the back edge than the left: on the
+	# back edge, kept clear of the corner (not 0.8 m past it).
+	var r := StageSnap.snap(s.doc, _item("stage_stairs"), -4.4, 3.3, 0.0)
+	_assert_place(r, [-3.5, 3.28, 180.0], "on the back edge, its side at the corner")
+	r = StageSnap.snap(s.doc, _item("stage_stairs"), -4.2, 3.4, 0.0)
+	_assert_place(r, [-4.28, 2.5, 90.0], "nearer the left edge: on it, its side at the corner")
+	# With the wings on, beside the left wing: on its back side, clear of
+	# the stage's deck (not 0.1 m into it).
+	s.set_setting("environment.stage.wings", true)
+	r = StageSnap.snap(s.doc, _item("stage_stairs"), -4.4, -0.8, 0.0)
+	_assert_place(r, [-4.5, -0.72, 180.0], "on the wing's back side")
+	# Along the stage's left edge the run stops at the wing.
+	r = StageSnap.snap(s.doc, _item("stage_stairs"), -4.3, -0.6, 90.0)
+	_assert_place(r, [-4.28, -0.5, 90.0], "on the left edge behind the wing")
+	# A PA wing slides on its run too.
+	var w := StageSnap.snap(s.doc, _item("pa_wing", {"width": 2.0, "depth": 2.0}), -5.3, 2.8, 0.0)
+	_assert_place(w, [-5.0, 2.0, 0.0], "flush with the left edge, its back at the stage's back")
+	# A tie, off a corner of a lone 1 × 0.5 m deck: the short side can't
+	# hold 1 m stairs, so they go to the long one.
+	var d := _by_hand()
+	d.remove(PackedStringArray(_structure(d.doc).keys()))
+	assert_true(d.add_item("stage_deck", KitDoc.floor_placement(0.0, 0.0), {"size": "1x0.5"}) != "", "setup: one deck")
+	r = StageSnap.snap(d.doc, _item("stage_stairs"), 0.6, 0.55, 0.0)
+	_assert_place(r, [0.0, 0.53, 180.0], "on the long side, centred on it")
+
+
+## A floor piece's turning ring lies on the floor, the stage or the riser
+## under it; a piece standing on the ground (a deck) has it on its own top.
+func test_the_ring_sits_on_a_decks_own_top() -> void:
+	var s := _by_hand()
+	s.set_setting("environment.riser.enabled", true)
+	s.set_setting("environment.riser.z", 0.5)
+	var under: Dictionary = _deck_at(s, 0.0, 0.5)
+	var at := Vector2(under["placement"]["x"], under["placement"]["z"])
+	assert_near(KitWorld.surface_height(s.doc["environment"], at.x, at.y), 1.0, 1e-9, "setup: the riser over the deck")
+	assert_near(RotateRing.height_for(s.doc, PackedStringArray([under["id"]]), at), 0.61, 1e-9, "on the deck's own top")
+	var stand := s.add_item("snare_stand", KitDoc.floor_placement(0.0, 0.5))
+	assert_near(RotateRing.height_for(s.doc, PackedStringArray([stand]), Vector2(0.0, 0.5)), 1.01, 1e-9, "a stand's on the riser")
+
+
+func test_hand_placed_entries_are_off_in_built_for_you() -> void:
+	var cat := CatalogPanel.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(cat)
+	cat.set_stage_shown(true)
+	var by_hand := ["stage_deck", "pa_wing", "loading_dock", "stage_stairs", "loading_ramp"]
+	for id in by_hand:
+		assert_true(cat.entry_for(id) != null, "setup: %s in the catalog" % id)
+	cat.set_stage_build("auto")
+	for id in by_hand:
+		var b := cat.entry_for(id)
+		assert_true(b.disabled, id + ": off in Built for you")
+		assert_eq(b.tooltip_text, BY_HAND_TIP, id + ": saying where to turn them on")
+	assert_false(cat.entry_for("snare_drum").disabled, "the kit's entries stay on")
+	cat.set_stage_build("decks")
+	for id in by_hand:
+		var b := cat.entry_for(id)
+		assert_false(b.disabled, id + ": on Deck by deck")
+		assert_eq(b.tooltip_text, PartRegistry.get_type(id).description, id + ": its own tooltip back")
+	cat.set_stage_build("auto")
+	cat.rebuild()
+	assert_true(cat.entry_for("stage_deck").disabled, "still off once the catalog is rebuilt")
+	cat.free()
+
+
+## A drag of a stage piece goes where StageSnap puts it, and the height the
+## stairs take with them lands in the drag's own undo step.
+func test_a_dragged_stage_piece_snaps_in_one_step() -> void:
+	var s := _by_hand()
+	var wing := s.add_item("pa_wing", KitDoc.floor_placement(6.0, 0.5), {"height": 1.0})
+	assert_true(wing != "", "setup: a 1 m wing beside the stage")
+	var stairs: Dictionary = _of(s, "stage_stairs")[0]
+	var start: Dictionary = stairs["placement"].duplicate()
+	var was := s.doc.duplicate(true)
+	s.begin_gesture()
+	assert_eq(Interaction.snap_step(s, stairs["id"], start, Vector2(9.0, -0.5), 0.0), "")
+	assert_eq(Interaction.snap_step(s, stairs["id"], start, Vector2(11.5, -1.0), 0.0), "")
+	s.end_gesture()
+	var now := KitDoc.find_item(s.doc, stairs["id"])
+	_assert_place(now["placement"], [7.0 + StageStairs.run(1.0) * 0.5, 0.5, -90.0], "up to the wing's right side")
+	assert_near(now["params"]["height"], 1.0, 1e-9, "to the wing's top")
+	assert_true(s.undo(), "one step")
+	assert_eq(s.doc, was, "the whole drag undone at once")
+	# Turned on the ring, a deck turns in quarter steps.
+	var deck := s.add_item("stage_deck", KitDoc.floor_placement(8.0, 0.0), {"size": "2x1"})
+	assert_true(deck != "", "setup: a deck on its own")
+	var p: Dictionary = KitDoc.find_item(s.doc, deck)["placement"].duplicate()
+	assert_eq(Interaction.snap_step(s, deck, p, Vector2.ZERO, 20.0), "")
+	assert_eq(KitDoc.find_item(s.doc, deck)["placement"], p, "a little turn is none")
+	assert_eq(Interaction.snap_step(s, deck, p, Vector2.ZERO, 70.0), "")
+	_assert_place(KitDoc.find_item(s.doc, deck)["placement"], [8.0, 0.0, 90.0], "a quarter turn")
+	# A built piece in Built for you stays where it is, and says why.
+	var auto := _metric()
+	var built: Dictionary = _decks(auto, "stage")[0]
+	var as_built := auto.doc.duplicate(true)
+	assert_eq(Interaction.snap_step(auto, built["id"], built["placement"], Vector2(10.0, 0.0), 0.0), MOVE_ONE)
+	assert_eq(auto.doc, as_built, "it stays")
+	assert_true(Interaction.snaps(auto.doc, PackedStringArray([built["id"]])), "one stage piece snaps")
+	assert_false(Interaction.snaps(auto.doc, PackedStringArray([built["id"], _decks(auto, "stage")[1]["id"]])), "a group moves as a group")
+
+
+## A stage piece dropped from the catalog goes where StageSnap puts it, and
+## the preview shows it there.
+func test_a_dropped_stage_piece_snaps() -> void:
+	var s := _by_hand()
+	var r := DropPlan.compute(s, "stage_stairs", "", Vector2(3.7, -1.0))
+	assert_eq([r["error"], r["reason"]], ["", ""])
+	var it := KitDoc.find_item(r["work"], r["ids"][0])
+	_assert_place(it["placement"], [4.28, -1.0, -90.0], "the stairs against the right edge")
+	assert_near(it["params"]["height"], 0.6, 1e-9, "up to the deck")
+	r = DropPlan.compute(s, "stage_deck", "", Vector2(5.08, 0.55))
+	assert_eq(r["reason"], "")
+	_assert_place(KitDoc.find_item(r["work"], r["ids"][0])["placement"], [5.0, 0.5, 0.0], "a deck edge to edge with the stage")
+	assert_eq(DropPlan.compute(s, "stage_deck", "", Vector2(0.0, 0.0))["reason"], OVERLAP, "and red over a deck at its level")
+	var ids := s.add_items(DropPlan.compute(s, "stage_deck", "", Vector2(5.08, 0.55))["specs"])
+	assert_eq(ids.size(), 1, "the drop adds it")
+	_assert_place(KitDoc.find_item(s.doc, ids[0])["placement"], [5.0, 0.5, 0.0], "where the preview showed it")

@@ -1,13 +1,15 @@
 class_name Interaction
 extends Node
 ## Mouse and keys in the 3D view. Left-click selects (Shift adds or removes);
-## dragging a floor piece moves the selection (one undo step); dragging a
+## dragging a floor piece moves the selection (one undo step), a single deck,
+## stairs, ramp, dock or PA wing going where StageSnap puts it; dragging a
 ## mounted piece shows free sockets to drop it on; dragging a room piece
 ## slides a panel over the walls and the ceiling, or takes a bass trap from
 ## corner to corner (one undo step); dragging the ring turns the
 ## selection; dragging empty space orbits, Shift-dragging box-selects; right
 ## or middle drag pans; the wheel zooms. Keys: Delete, Ctrl+Z, Ctrl+Shift+Z or
-## Ctrl+Y, Ctrl+D, Q/E turn 15° (Shift 5°), 1-4 views, Esc.
+## Ctrl+Y, Ctrl+D, Q/E turn 15° (Shift 5°; a single stage piece a quarter
+## turn), 1-4 views, Esc.
 
 signal selection_changed(ids: PackedStringArray)
 signal toast_requested(text: String)
@@ -57,6 +59,9 @@ var _drag_want := Vector2.ZERO
 var _drag_got := Vector2.ZERO
 var _turn_want := 0.0
 var _turn_got := 0.0
+## While a drag moves or turns a single stage piece that StageSnap places
+## (snaps): its floor placement when the drag took hold of it; else {}.
+var _snap_start := {}
 var _block_shown := false
 var _hover := ""
 var _box: Panel
@@ -291,13 +296,21 @@ func try_mount(id: String, parent_id: String, socket_id: String, along: float) -
 	return reason
 
 
-## Turns the selection: floor pieces around their shared centre, or a single
-## mounted piece about its mount.
+## Turns the selection: floor pieces around their shared centre, a single
+## stage piece StageSnap places a quarter turn the way asked (snap_step), or
+## a single mounted piece about its mount.
 func rotate_selection(degrees: float) -> void:
 	var on_floor := floor_ids(store.doc, selection)
 	if not on_floor.is_empty():
 		if floor_ids(store.doc, selection, true).is_empty():
 			toast_requested.emit("Locked pieces can't be turned.")
+			return
+		if snaps(store.doc, selection):
+			# A deck and the pieces that meet its edges turn in quarter turns.
+			var p: Dictionary = KitDoc.find_item(store.doc, selection[0])["placement"]
+			var reason := snap_step(store, selection[0], p, Vector2.ZERO, signf(degrees) * 90.0)
+			if reason != "":
+				toast_requested.emit(reason)
 			return
 		store.rotate_floor(selection, degrees, selection_centre(store.doc, selection))
 		return
@@ -467,6 +480,7 @@ func _left_down(pos: Vector2, shift: bool) -> void:
 		_ring_angle = _angle_on_ring(pos)
 		_turn_want = 0.0
 		_turn_got = 0.0
+		_snap_start = _snap_hold()
 		_block_shown = false
 		ring.set_active(true)
 		store.begin_gesture()
@@ -510,10 +524,13 @@ func _motion(pos: Vector2, rel: Vector2) -> void:
 			var d := floor_delta(rig.camera(), _last_pos, pos, _plane_y)
 			if d.length() > 0.0:
 				_drag_want += d
-				var was := _drag_got
-				_drag_got = drag_step(store, selection, _drag_want, _drag_got)
-				_changed = _changed or _drag_got != was
-				_toast_block(_drag_want.distance_to(_drag_got) > BLOCK_TOAST_M)
+				if not _snap_start.is_empty():
+					_snap_drag(_drag_want, 0.0)
+				else:
+					var was := _drag_got
+					_drag_got = drag_step(store, selection, _drag_want, _drag_got)
+					_changed = _changed or _drag_got != was
+					_toast_block(_drag_want.distance_to(_drag_got) > BLOCK_TOAST_M)
 		Mode.MOUNT:
 			var hit := pick(pos, MARKER_MASK)
 			markers.set_hover(hit.get("collider"))
@@ -524,10 +541,13 @@ func _motion(pos: Vector2, rel: Vector2) -> void:
 			var delta := rad_to_deg(wrapf(a - _ring_angle, -PI, PI))
 			if absf(delta) > 0.0:
 				_turn_want += delta
-				var got := store.rotate_floor(selection, _turn_want - _turn_got, ring.centre)
-				_turn_got += got
-				_changed = _changed or got != 0.0
-				_toast_block(absf(_turn_want - _turn_got) > BLOCK_TOAST_DEG)
+				if not _snap_start.is_empty():
+					_snap_drag(Vector2.ZERO, _turn_want)
+				else:
+					var got := store.rotate_floor(selection, _turn_want - _turn_got, ring.centre)
+					_turn_got += got
+					_changed = _changed or got != 0.0
+					_toast_block(absf(_turn_want - _turn_got) > BLOCK_TOAST_DEG)
 			_ring_angle = a
 		Mode.BOX:
 			var r := Rect2(_press_pos, pos - _press_pos).abs()
@@ -545,6 +565,55 @@ static func drag_step(s: KitStore, ids: PackedStringArray, want: Vector2, got: V
 	if left.length() <= 0.0:
 		return got
 	return got + s.move_floor(ids, left.x, left.y)
+
+
+## Whether a drag of `ids` goes where StageSnap puts it: they are one deck,
+## or one piece that goes to a deck's edge, on the floor.
+static func snaps(doc: Dictionary, ids: PackedStringArray) -> bool:
+	if ids.size() != 1:
+		return false
+	var it := KitDoc.find_item(doc, ids[0])
+	return not it.is_empty() and it["placement"]["kind"] == "floor" and StageSnap.snaps(it["type"])
+
+
+## One step of a drag of stage piece `id`: from `start`, its floor placement
+## when the drag took hold of it, moved by `want` and turned by `turn`
+## degrees, to where StageSnap puts it there, with what comes with it (the
+## stairs' height) in the same edit (KitStore.apply_changes, which a
+## gesture keeps in one undo step). Returns "" or why it can't go there; it
+## then stays where it was.
+static func snap_step(s: KitStore, id: String, start: Dictionary, want: Vector2, turn: float) -> String:
+	var it := KitDoc.find_item(s.doc, id)
+	if it.is_empty():
+		return "That piece no longer exists."
+	var r := StageSnap.snap(s.doc, it, float(start["x"]) + want.x, float(start["z"]) + want.y, wrapf(float(start["rot_y"]) + turn, -180.0, 180.0))
+	var patch := {}
+	for k in r["params"]:
+		if r["params"][k] != it["params"].get(k):
+			patch[k] = r["params"][k]
+	var changes: Array = []
+	if not patch.is_empty():
+		changes.append({"id": id, "params": patch})
+	changes.append({"id": id, "placement": KitDoc.floor_placement(r["x"], r["z"], r["rot_y"])})
+	return s.apply_changes(changes)
+
+
+## A snapped drag's step (snap_step) for the piece the drag holds; a refusal
+## is said once per drag.
+func _snap_drag(want: Vector2, turn: float) -> void:
+	var before := store.doc
+	var reason := snap_step(store, selection[0], _snap_start, want, turn)
+	_changed = _changed or not is_same(store.doc, before)
+	if reason != "" and not _block_shown:
+		_block_shown = true
+		toast_requested.emit(reason)
+
+
+## The selection's placement for a snapped drag (snaps), or {}.
+func _snap_hold() -> Dictionary:
+	if not snaps(store.doc, selection):
+		return {}
+	return (KitDoc.find_item(store.doc, selection[0])["placement"] as Dictionary).duplicate()
 
 
 ## One step of a room piece's drag: to where the pointer meets the room
@@ -592,6 +661,7 @@ func _start_item_drag() -> void:
 		_plane_y = xf.origin.y
 		_drag_want = Vector2.ZERO
 		_drag_got = Vector2.ZERO
+		_snap_start = _snap_hold()
 		_block_shown = false
 		_mode = Mode.MOVE
 		store.begin_gesture()

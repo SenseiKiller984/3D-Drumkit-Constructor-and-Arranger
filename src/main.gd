@@ -583,6 +583,7 @@ func _on_store_changed(reason: String) -> void:
 	_queue_mics()
 	catalog.set_room_shown(RoomGeometry.enabled(store.doc["environment"]))
 	catalog.set_stage_shown(Setting.has_stage(store.doc["environment"]))
+	catalog.set_stage_build(str(store.doc["environment"]["stage"]["build"]))
 	status_bar.show_doc(store.doc)
 	if _warn_timer != null:
 		_warn_timer.start()

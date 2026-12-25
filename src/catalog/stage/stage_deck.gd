@@ -25,7 +25,8 @@ func _init() -> void:
 		# Its top above the ground: up to a 0.8 m riser on a 2 m stage.
 		ParamDef.number("height", "Height", "m", 0.2, 2.8, 0.6).in_group("Size"),
 		ParamDef.choice("top", "Top", StageCommon.TOPS, "black").in_group("Finish"),
-		ParamDef.number("base", "Base", "m", 0.0, 2.0, 0.0).hidden_from_ui(),
+		# What it stands on: up to the highest deck less a deck's frame.
+		ParamDef.number("base", "Base", "m", 0.0, 2.7, 0.0).hidden_from_ui(),
 	]
 
 

@@ -7,6 +7,8 @@ const LAYER := 4
 const TUBE := 0.012
 const PICK_TUBE := 0.05
 const MARGIN := 0.08
+## Metres the ring lies above what it lies on.
+const LIFT := 0.01
 
 ## Floor point (x, z) the selection turns around.
 var centre := Vector2.ZERO
@@ -58,8 +60,7 @@ func show_for(doc: Dictionary, view: KitView, ids: PackedStringArray) -> void:
 			for corner in [box.position, box.end, Vector3(box.position.x, 0, box.end.z), Vector3(box.end.x, 0, box.position.z)]:
 				r = maxf(r, Vector2(corner.x, corner.z).distance_to(centre))
 	r += MARGIN
-	var y := KitWorld.surface_height(doc["environment"], centre.x, centre.y) + 0.01
-	position = Vector3(centre.x, y, centre.y)
+	position = Vector3(centre.x, height_for(doc, floor_ids, centre), centre.y)
 	if not is_equal_approx(r, radius):
 		radius = r
 		var torus := TorusMesh.new()
@@ -76,6 +77,25 @@ func show_for(doc: Dictionary, view: KitView, ids: PackedStringArray) -> void:
 		pick.ring_segments = 6
 		_shape.shape = pick.create_trimesh_shape()
 	_set_shown(true)
+
+
+## The height of the ring round the floor pieces `ids` turning about
+## `centre`: just over what stands under the centre; or, when each of them
+## stands on the ground with a top of its own (PartType.on_ground: a deck),
+## just over the highest of their tops, so a deck's ring is on the deck even
+## under the riser.
+static func height_for(doc: Dictionary, ids: PackedStringArray, centre: Vector2) -> float:
+	var top := -INF
+	for id in ids:
+		var it := KitDoc.find_item(doc, id)
+		var t := PartRegistry.get_type(it.get("type", ""))
+		if t == null or not t.on_ground or not it["params"].has("height"):
+			top = -INF
+			break
+		top = maxf(top, float(it["params"]["height"]))
+	if top == -INF:
+		top = KitWorld.surface_height(doc["environment"], centre.x, centre.y)
+	return top + LIFT
 
 
 func set_active(on: bool) -> void:

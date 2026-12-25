@@ -518,13 +518,18 @@ func test_v5_round_trip() -> void:
 	var outdoor_room := RoomRules.defaults("outdoor")
 	outdoor_room.merge({"stage": outdoor_stage, "pieces": [_box("o1", 4.0, "canopy"), _box("o2", 5.0)]})
 	env["room"]["saved"] = {"floor": RoomRules.defaults("floor"), "outdoor": outdoor_room}
-	d["items"] = [_box("b1", 0.0, "stage"), _box("b2", 6.0, "riser"), _box("b3", 7.0)]
+	var riser_deck := {"id": "d1", "type": "stage_deck", "params": {}, "placement": KitDoc.floor_placement(5.0, 0.0), "locked": false, "built": "riser"}
+	d["items"] = [_box("b1", 0.0, "stage"), _box("b2", 6.0, "riser"), riser_deck, _box("b3", 7.0)]
 	# As the app keeps it: Deck by deck lays the riser out from its settings,
-	# its first deck taking b2's id, and the surface follows the decks.
+	# its first deck taking the id of the deck that was the riser's (a riser
+	# piece's id goes to a piece of its own type: b2's to none), and the
+	# surface follows the decks.
 	StageRules.relay(d)
 	StageRules.sync(d)
 	assert_eq(d["items"].map(func(it: Dictionary) -> String: return it.get("built", "")), ["stage", "riser", "riser", "riser", ""])
-	assert_eq(d["items"][1]["id"], "b2")
+	assert_eq(d["items"].map(func(it: Dictionary) -> String: return it["type"]), ["fx_stage_box", "stage_deck", "stage_deck", "stage_deck", "fx_stage_box"])
+	assert_eq(d["items"][1]["id"], "d1")
+	assert_eq(KitDoc.index_of(d, "b2"), -1, "a riser box isn't laid out again")
 	var r := KitFile.parse(KitFile.serialize(d))
 	assert_eq(r["notes"], PackedStringArray())
 	assert_eq(r["doc"], d)
@@ -539,11 +544,12 @@ func test_v5_marks_and_kept_layouts_are_cleaned() -> void:
 	d["environment"]["mode"] = "stage"
 	d["environment"]["room"].merge(RoomRules.defaults("stage"), true)
 	# Deck by deck with the riser on: relay, at the end of parse, lays out the
-	# riser's decks alone, the first taking the id of the piece marked "riser".
+	# riser's decks alone, the first taking the id of the deck marked "riser".
 	d["environment"]["stage"]["build"] = "decks"
 	d["environment"]["riser"]["enabled"] = true
 	var post := {"id": "post", "type": "fx_post", "params": {"height": 100.0}, "placement": KitDoc.floor_placement(0, 0), "locked": false, "built": "stage"}
-	d["items"] = [post, _box("b1", 1.0, "lights"), _box("b2", 2.0, "riser")]
+	var deck := {"id": "b2", "type": "stage_deck", "params": {}, "placement": KitDoc.floor_placement(2.0, 0.0), "locked": false, "built": "riser"}
+	d["items"] = [post, _box("b1", 1.0, "lights"), deck]
 	d["environment"]["stage"]["kept"] = [_box("b2", 3.0), "junk", {"id": "h", "type": "laser_harp", "params": {}, "placement": KitDoc.floor_placement(0, 0)},
 		{"id": "lost", "type": "fx_disc", "params": {}, "placement": KitDoc.mount_placement("ghost", "top")}]
 	var r := KitFile.parse(KitFile.serialize(d))
