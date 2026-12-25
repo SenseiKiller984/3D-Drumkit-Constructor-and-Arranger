@@ -3,13 +3,17 @@ extends PanelPage
 ## The Room tab: the room's size and materials, how hard the kit is played,
 ## and what RoomAnalysis works out from them — ringing, booms, loudness, the
 ## mics verdict and the tips. With the walls off, only how to turn them on.
-## It is rebuilt only when its shape changes (walls, setting, units);
-## otherwise values refresh in place, so a slider keeps working. The results
-## and tips are whatever show_results was last given.
+## Outdoors (OutdoorSound) there is no room: how hard the kit is played, how
+## loud it is where it's heard, what the stage bounces back, the verdict and
+## the tips. It is rebuilt only when its shape changes (walls, setting,
+## units); otherwise values refresh in place, so a slider keeps working. The
+## results and tips are whatever show_results was last given.
 
 signal show_spot_requested(tip_index: int)
 signal add_requested(spec: Dictionary)
 signal mics_requested()
+## A tip's Fix: its "changes", for KitStore.apply_changes.
+signal fix_requested(changes: Array)
 
 const WALLS_OFF := "Turn on Walls to work out the room's acoustics"
 ## [setting key, label, practice room only]
@@ -53,6 +57,8 @@ var _results: VBoxContainer
 var _tips: VBoxContainer
 var _rows: Array[Dictionary] = []
 var _shape := ""
+## Whether the page is laid out for outdoors.
+var _outdoor := false
 
 
 func _init() -> void:
@@ -62,7 +68,7 @@ func _init() -> void:
 
 ## The layout depends on these; anything else is a value refresh.
 static func shape_of(doc: Dictionary) -> String:
-	return "%s|%s|%s" % [RoomGeometry.enabled(doc["environment"]), doc["environment"]["mode"], doc["units"]]
+	return "%s|%s|%s" % [Setting.sound(doc["environment"]), doc["environment"]["mode"], doc["units"]]
 
 
 ## The spots of the tips that have one, in tip order, for the 3D view to
@@ -124,18 +130,22 @@ func _cap_spot_sliders() -> void:
 			f.set_slider_max(float(room[SPOT_LIMITS[key]]))
 
 
-## Shows what RoomAnalysis.compute worked out.
+## Shows what RoomAnalysis.compute worked out, indoors or out as the page is
+## laid out.
 func show_results(r: Dictionary) -> void:
-	if _results == null or not r.get("enabled", false):
+	if _results == null or not r.get("enabled", false) or r.get("outdoor", false) != _outdoor:
 		return
 	_clear(_results)
 	_clear(_tips)
 	_rows.clear()
-	_fill_results(r)
+	if _outdoor:
+		_fill_outdoor(r)
+	else:
+		_fill_results(r)
 	_fill_tips(r)
 
 
-## {"label", "show", "add"} of tip `index`.
+## {"label", "show", "add", "fix"} of tip `index`.
 func tip_row(index: int) -> Dictionary:
 	return _rows[index]
 
@@ -147,6 +157,10 @@ func _rebuild() -> void:
 	_results = null
 	_tips = null
 	var env: Dictionary = store.doc["environment"]
+	_outdoor = Setting.is_outdoor(env)
+	if _outdoor:
+		_rebuild_outdoor()
+		return
 	if not RoomGeometry.enabled(env):
 		_text(_body, WALLS_OFF)
 		var on := _button(_body, "Turn on walls")
@@ -170,6 +184,22 @@ func _rebuild() -> void:
 	if stage:
 		_field(ParamDef.choice("environment.room.audience", "Audience", AUDIENCE, "empty"))
 	_section("Results")
+	_add_results_and_tips()
+
+
+## Outdoors: no room size, materials or audience (in open air how full the
+## crowd is doesn't change the level), only how hard you play, and why
+## there is no ringing or booms.
+func _rebuild_outdoor() -> void:
+	_section("How hard you play")
+	_field(ParamDef.choice("environment.room.playing", "Playing", PLAYING, "medium"))
+	_section("Results")
+	_text(_body, OutdoorSound.NO_WALLS, "DimLabel")
+	_add_results_and_tips()
+
+
+## The boxes show_results fills, the Tips section and the estimates note.
+func _add_results_and_tips() -> void:
 	_results = VBoxContainer.new()
 	_body.add_child(_results)
 	_section("Tips")
@@ -211,12 +241,33 @@ func _fill_results(r: Dictionary) -> void:
 	if not r["gaps"].is_empty():
 		_text(_results, _pair_line("Gaps", r["gaps"], "%d to %d Hz"), "DimLabel")
 	_results.add_child(HSeparator.new())
+	_fill_loudness(r)
+	_fill_verdict(r)
+
+
+## Outdoors: how loud the kit is where it's heard, what the stage bounces
+## back, and the verdict.
+func _fill_outdoor(r: Dictionary) -> void:
+	_fill_loudness(r)
+	_text(_results, OutdoorSound.BOUNCES, "DimLabel")
+	if not r["has_kit"]:
+		_text(_results, RoomAnalysis.NO_KIT)
+	for b in r["bounces"]:
+		_text(_results, b["text"])
+	_results.add_child(HSeparator.new())
+	_fill_verdict(r)
+
+
+func _fill_loudness(r: Dictionary) -> void:
 	_text(_results, "Loudness", "DimLabel")
 	if not r["has_kit"]:
 		_text(_results, RoomAnalysis.NO_KIT)
 	for level in r["levels"]:
 		_text(_results, "%s · %d dB" % [level["name"], level["db"]])
 	_results.add_child(HSeparator.new())
+
+
+func _fill_verdict(r: Dictionary) -> void:
 	if not r["has_kit"]:
 		_text(_results, RoomAnalysis.NO_KIT)
 		return
@@ -246,7 +297,11 @@ func _fill_tips(r: Dictionary) -> void:
 		add_btn.visible = not tip["add"].is_empty()
 		var spec: Dictionary = tip["add"]
 		add_btn.pressed.connect(func() -> void: add_requested.emit(spec))
-		_rows.append({"label": label, "show": show_btn, "add": add_btn})
+		var fix_btn := _button(buttons, "Fix")
+		var changes: Array = tip.get("changes", [])
+		fix_btn.visible = not changes.is_empty()
+		fix_btn.pressed.connect(func() -> void: fix_requested.emit(changes))
+		_rows.append({"label": label, "show": show_btn, "add": add_btn, "fix": fix_btn})
 
 
 ## "Clusters: 43 and 45 Hz, 86 and 90 Hz and 3 more". Pairs that round to the

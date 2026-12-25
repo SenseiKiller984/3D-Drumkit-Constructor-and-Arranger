@@ -70,6 +70,7 @@ static func run(main: Node) -> bool:
 	await _marching(main)
 	await _world(main)
 	await _room(main)
+	await _outdoor_room(main)
 	await _tips(main)
 	await _warnings(main)
 	await _measure_and_lists(main)
@@ -1164,6 +1165,58 @@ static func _room(main: Node) -> void:
 	main.set_view("front", true)
 	await frames(main, 2)
 	check(KitFile.serialize(store.doc) == doc0, "three undos put the kit back")
+
+
+## The Room tab outdoors: no room to set, the sound worked out with no walls,
+## and a solid back wall right behind the drummer gets a tip whose Fix, from
+## the app, swaps it for a drape. Undone at the end.
+static func _outdoor_room(main: Node) -> void:
+	var store: KitStore = main.store
+	var panel: RoomPanel = main.room_panel
+	main.catalog.set_query("")
+	main.apply_starter("Rock 5-piece")
+	main.select(PackedStringArray())
+	main.set_view("front", true)
+	await frames(main, 2)
+	var doc0 := KitFile.serialize(store.doc)
+	store.set_setting("environment.deck_set", "metric")
+	store.set_setting("environment.mode", "outdoor")
+	main.right_panel.show_page("room")
+	await frames(main, 2)
+	check(main.room_shown() and main.room_result.get("outdoor", false), "outdoors the Room tab works the sound out, with no walls")
+	check(_room_says(main, OutdoorSound.NO_WALLS), "and says why there is no ringing")
+	check(_room_says(main, OutdoorSound.OPEN_AIR), "in open air nothing bounces back")
+	check(panel.fields.has("environment.room.playing") and not panel.fields.has("environment.room.length"), "how hard you play stays, the room's size goes")
+	# The kit 2.2 m back on the stage, under a canopy whose solid back wall
+	# is just behind the stage's back edge.
+	var kit := PackedStringArray()
+	var setting := Setting.setting_pieces(store.doc)
+	for it in store.doc["items"]:
+		if it["placement"]["kind"] == "floor" and not setting.has(it["id"]):
+			kit.append(it["id"])
+	store.move_floor(kit, 0.0, 2.2)
+	store.set_setting("environment.stage.build", "decks")
+	var canopy := store.add_item("roof_canopy", KitDoc.floor_placement(0.0, -0.29), {"depth": 6.6})
+	var back := store.add_item("scrim_wall", KitDoc.mount_placement(canopy, "back_wall", 0.5), {"kind": "solid"})
+	await frames(main, 2)
+	var tips: Array = main.room_result.get("tips", [])
+	check(back != "" and tips.size() == 1 and tips[0]["kind"] == "outdoor_back_wall", "a solid back wall right behind the drummer gets a tip (%d)" % tips.size())
+	if back != "" and tips.size() == 1:
+		check(_room_says(main, tips[0]["text"]), "the Room tab shows it")
+		var fix: Button = panel.tip_row(0)["fix"]
+		check(fix.is_visible_in_tree(), "with a Fix button")
+		fix.pressed.emit()
+		await frames(main, 2)
+		check(KitDoc.find_item(store.doc, back).get("params", {}).get("kind", "") == "drape", "Fix hangs a drape there")
+		check(main.room_result.get("tips", [null]).is_empty(), "and the tip goes")
+	# Back as it was, a step at a time (the history may be full).
+	for i in 10:
+		if KitFile.serialize(store.doc) == doc0 or not store.undo():
+			break
+	main.right_panel.show_page("edit")
+	main.set_view("front", true)
+	await frames(main, 2)
+	check(KitFile.serialize(store.doc) == doc0, "undone, the kit is as it was")
 
 
 ## Arrangement tips on the Tips page: the ride set to Every bar from its list

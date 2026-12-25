@@ -71,7 +71,7 @@ static func build(doc: Dictionary, world: Dictionary) -> Dictionary:
 	for band in y.size():
 		y[band] += audience[band]
 	pairs[1]["absorption"] = y
-	var sources := _sources(doc, world)
+	var points := sources(doc, world)
 	return {
 		"volume": w * h * l,
 		"area": 2.0 * (w * h + w * l + h * l),
@@ -80,9 +80,9 @@ static func build(doc: Dictionary, world: Dictionary) -> Dictionary:
 		"pairs": pairs,
 		"audience": audience,
 		"listeners": _listeners(doc, world),
-		"sources": sources,
-		"origin": _origin(doc, world, sources),
-		"has_kit": not sources.is_empty(),
+		"sources": points,
+		"origin": _origin(doc, world, points),
+		"has_kit": not points.is_empty(),
 	}
 
 
@@ -212,8 +212,9 @@ static func _listeners(doc: Dictionary, world: Dictionary) -> Array:
 	]
 
 
-## Every strike point of the kit in world space.
-static func _sources(doc: Dictionary, world: Dictionary) -> PackedVector3Array:
+## Every strike point of the kit in world space: where its sound comes from,
+## indoors and out (OutdoorSound).
+static func sources(doc: Dictionary, world: Dictionary) -> PackedVector3Array:
 	var out := PackedVector3Array()
 	var xforms: Dictionary = world["xforms"]
 	for it in doc["items"]:

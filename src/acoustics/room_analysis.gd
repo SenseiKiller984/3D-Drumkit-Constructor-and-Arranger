@@ -99,8 +99,12 @@ static func stage_verdict(back_db: int, distance: float, rc: float, mid_rt: floa
 
 
 ## Everything the Room tab shows. {"enabled": false} with the walls off.
+## Outdoors there are no walls and the sound is always worked out, as
+## OutdoorSound.analyze does.
 static func compute(doc: Dictionary, world: Dictionary) -> Dictionary:
 	var env: Dictionary = doc["environment"]
+	if Setting.is_outdoor(env):
+		return OutdoorSound.analyze(doc, world)
 	if not RoomGeometry.enabled(env):
 		return {"enabled": false}
 	var room: Dictionary = env["room"]

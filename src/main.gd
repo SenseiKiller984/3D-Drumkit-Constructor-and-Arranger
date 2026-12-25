@@ -199,6 +199,11 @@ func _ready() -> void:
 			touch_shell.open_tab("tips")
 		else:
 			right_panel.show_page("tips")
+	if args.has("room"):
+		if touch_shell != null:
+			touch_shell.open_tab("room")
+		else:
+			right_panel.show_page("room")
 	if args.has("mics"):
 		open_mics()
 	if args.has("screenshot"):
@@ -518,6 +523,7 @@ func _wire() -> void:
 	room_panel.show_spot_requested.connect(show_tip_spot)
 	room_panel.add_requested.connect(add_room_piece)
 	room_panel.mics_requested.connect(open_mics)
+	room_panel.fix_requested.connect(apply_room_fix)
 	mics_panel.mic_up_requested.connect(mic_up)
 	mics_panel.row_pressed.connect(edit_piece)
 	tips_panel.show_requested.connect(show_tip_piece)
@@ -625,13 +631,14 @@ func _refresh_room_if_due() -> void:
 		refresh_room()
 
 
-## While the walls are on and the Room tab is shown, works out the room's
-## acoustics, shows them there and outlines the tips' spots in the 3D view.
-## Otherwise the outlines go. A page or tab change calls it at once.
+## While the sound is worked out (the walls on, or outdoors) and the Room
+## tab is shown, works out the room's acoustics or the outdoor sound, shows
+## them there and outlines the tips' spots in the 3D view. Otherwise the
+## outlines go. A page or tab change calls it at once.
 func refresh_room() -> void:
 	_room_due = false
 	_tip_outlines = {}
-	if not RoomGeometry.enabled(store.doc["environment"]) or not room_shown():
+	if not Setting.sound(store.doc["environment"]) or not room_shown():
 		room_result = {}
 		room_view.show_spots([])
 		return
@@ -882,6 +889,16 @@ func apply_tip_fix(index: int) -> void:
 	if store.apply_changes(tips[index]["fix"]) != "":
 		show_toast(Arrangement.STALE_FIX)
 		refresh_tips()
+
+
+## Makes a Room tab tip's changes (an outdoor back wall swapped for a drape)
+## as one undo step; the kit's change works the sound out again, and the tip
+## goes. When the kit no longer allows them nothing changes, and a toast says
+## why.
+func apply_room_fix(changes: Array) -> void:
+	var refused := store.apply_changes(changes)
+	if refused != "":
+		show_toast(refused)
 
 
 ## Adds a tip's piece where the tip says, and selects it. A refusal shows as
