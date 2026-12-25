@@ -62,29 +62,63 @@ static func _compute(store: KitStore, type_id: String, target_id: String, at: Ve
 
 ## `specs` with each stage piece on the floor that StageSnap places put
 ## where it puts it, with any params that come with it (the stairs' height).
-## `by_click`: they are added by a catalog click at the view's centre, so
-## they go where StageSnap.click puts them.
-static func snap_specs(doc: Dictionary, specs: Array, by_click: bool = false) -> Array:
+static func snap_specs(doc: Dictionary, specs: Array) -> Array:
 	var out := []
 	for spec: Dictionary in specs:
-		var p: Dictionary = spec["placement"]
-		var t := PartRegistry.get_type(spec["type"])
-		if p.get("kind", "") != "floor" or t == null or not StageSnap.snaps(spec["type"]):
+		var item := _stage_item(doc, spec)
+		if item.is_empty():
 			out.append(spec)
 			continue
-		var params := ParamDef.sanitize(t.params, spec.get("params", {}), doc["free_mode"])
-		var item := {"type": spec["type"], "params": params}
-		var r := StageSnap.click(doc, item, float(p["x"]), float(p["z"]), float(p["rot_y"])) if by_click \
-			else StageSnap.snap(doc, item, float(p["x"]), float(p["z"]), float(p["rot_y"]))
-		var own: Dictionary = spec.duplicate(true)
-		own["placement"] = KitDoc.floor_placement(r["x"], r["z"], r["rot_y"])
-		var given: Dictionary = own.get("params", {})
-		for k in r["params"]:
-			if r["params"][k] != params[k]:
-				given[k] = r["params"][k]
-		own["params"] = given
-		out.append(own)
+		var p: Dictionary = spec["placement"]
+		out.append(_placed(spec, item["params"], StageSnap.snap(doc, item, float(p["x"]), float(p["z"]), float(p["rot_y"]))))
 	return out
+
+
+## The specs a catalog click at the view's centre adds (`specs` and
+## `updates` from PlanAdd.plan there): a stage piece StageSnap places at the
+## first of its spots (StageSnap.click_spots) that the store takes, with
+## every check a hand edit gets (KitStore.try_add: walls, pieces, the stage's
+## rules); when it takes none, at the first, for the store to refuse saying
+## why.
+static func click_specs(store: KitStore, specs: Array, updates: Dictionary) -> Array:
+	for i in specs.size():
+		var spec: Dictionary = specs[i]
+		var item := _stage_item(store.doc, spec)
+		if item.is_empty():
+			continue
+		var p: Dictionary = spec["placement"]
+		var first := []
+		for r in StageSnap.click_spots(store.doc, item, float(p["x"]), float(p["z"]), float(p["rot_y"])):
+			var out := specs.duplicate()
+			out[i] = _placed(spec, item["params"], r)
+			if first.is_empty():
+				first = out
+			if store.try_add(out, updates, false)["reason"] == "":
+				return out
+		return first
+	return specs
+
+
+## The piece `spec` makes, {"type", "params"} with its params made whole,
+## when it is a stage piece on the floor that StageSnap places; else {}.
+static func _stage_item(doc: Dictionary, spec: Dictionary) -> Dictionary:
+	var t := PartRegistry.get_type(spec["type"])
+	if spec["placement"].get("kind", "") != "floor" or t == null or not StageSnap.snaps(spec["type"]):
+		return {}
+	return {"type": spec["type"], "params": ParamDef.sanitize(t.params, spec.get("params", {}), doc["free_mode"])}
+
+
+## `spec` where StageSnap's result `r` puts it, taking only the params that
+## came with it (those differing from `params`, the spec's made whole).
+static func _placed(spec: Dictionary, params: Dictionary, r: Dictionary) -> Dictionary:
+	var own: Dictionary = spec.duplicate(true)
+	own["placement"] = KitDoc.floor_placement(r["x"], r["z"], r["rot_y"])
+	var given: Dictionary = own.get("params", {})
+	for k in r["params"]:
+		if r["params"][k] != params[k]:
+			given[k] = r["params"][k]
+	own["params"] = given
+	return own
 
 
 static func _nothing(error: String) -> Dictionary:

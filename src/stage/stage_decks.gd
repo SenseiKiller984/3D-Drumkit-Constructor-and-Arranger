@@ -64,7 +64,7 @@ static func footprint_of(deck: Dictionary) -> Rect2:
 ## The centres (x, z) of a deck `size` (x, z, as it lies) edge to edge beside
 ## `rect`: past its +X, -X, +Z and -Z sides in turn, each level with `at`
 ## along that side. A deck's copy goes beside the deck, and a deck a click
-## adds beside the stage (StageSnap.click).
+## adds beside the stage (StageSnap.click_spots).
 static func beside(rect: Rect2, size: Vector2, at: Vector2) -> Array[Vector2]:
 	return [Vector2(rect.end.x + size.x * 0.5, at.y), Vector2(rect.position.x - size.x * 0.5, at.y),
 		Vector2(at.x, rect.end.y + size.y * 0.5), Vector2(at.x, rect.position.y - size.y * 0.5)]

@@ -13,8 +13,11 @@ const STRUCTURE := ["stage_deck", "stage_stairs", "loading_ramp", "loading_dock"
 const MOVE_ONE := "Choose Deck by deck on the Kit tab to move a single deck."
 const RISER_OWN := "The riser is built from its settings on the Kit tab."
 const OVERLAP := "Decks can't overlap."
-## Metres two decks' footprints may overlap each way and still not count.
+## Metres two tops' footprints may overlap each way and still not count.
 const OVERLAP_SLACK := 0.01
+## The pieces with a top to stand on at their own height: none of them may go
+## through another at one level (OVERLAP).
+const STANDING := ["stage_deck", "pa_wing", "loading_dock"]
 ## A first visit's stage, [width, depth] in metres: 8 × 6 m, or 24 × 20 ft.
 const FIRST_SIZE := {"metric": [8.0, 6.0], "imperial": [7.3152, 6.096]}
 
@@ -233,9 +236,10 @@ static func _add_built(doc: Dictionary, fresh: Array, specs: Array[Dictionary], 
 ## - a piece Built for you lays out (the stage's in Built for you, the
 ##   riser's either way) moved, removed, edited or copied, so that it is no
 ##   longer as its settings lay it out (relay): MOVE_ONE, or RISER_OWN;
-## - two decks newly through each other at one level, their footprints
-##   overlapping by more than OVERLAP_SLACK each way and their tops less than
-##   a deck's frame (StageDecks.THICKNESS) apart: OVERLAP.
+## - two of the decks, PA wings and loading dock (STANDING) newly through
+##   each other at one level, their footprints overlapping by more than
+##   OVERLAP_SLACK each way and their tops less than a deck's frame
+##   (StageDecks.THICKNESS) apart: OVERLAP.
 ## An edit that left every stage piece as it was (sync kept the surface)
 ## needs no look.
 static func refusal(before: Dictionary, after: Dictionary) -> String:
@@ -255,7 +259,7 @@ static func refusal(before: Dictionary, after: Dictionary) -> String:
 			for kind in kinds:
 				if _built(after, kind) != _built(laid, kind):
 					return MOVE_ONE if kind == "stage" else RISER_OWN
-	return _deck_overlap(before, after)
+	return _top_overlap(before, after)
 
 
 ## The pieces of `doc` built for you as `kind`, in item order.
@@ -263,18 +267,18 @@ static func _built(doc: Dictionary, kind: String) -> Array:
 	return doc["items"].filter(func(it: Dictionary) -> bool: return it.get("built", "") == kind)
 
 
-## OVERLAP when a deck of `after` that is new or changed since `before` is
-## through another deck at its level (refusal), and the two weren't so in
-## `before`; else "".
-static func _deck_overlap(before: Dictionary, after: Dictionary) -> String:
+## OVERLAP when a deck, wing or dock (STANDING) of `after` that is new or
+## changed since `before` is through another at its level (through), and the
+## two weren't so in `before`; else "".
+static func _top_overlap(before: Dictionary, after: Dictionary) -> String:
 	var was := {}
 	for it: Dictionary in before["items"]:
-		if it["type"] == "stage_deck" and it["placement"]["kind"] == "floor":
+		if STANDING.has(it["type"]) and it["placement"]["kind"] == "floor":
 			was[it["id"]] = it
 	var decks: Array = []
 	var moved: Array[int] = []
 	for it: Dictionary in after["items"]:
-		if it["type"] != "stage_deck" or it["placement"]["kind"] != "floor":
+		if not STANDING.has(it["type"]) or it["placement"]["kind"] != "floor":
 			continue
 		if was.get(it["id"], {}) != it:
 			moved.append(decks.size())
@@ -289,20 +293,21 @@ static func _deck_overlap(before: Dictionary, after: Dictionary) -> String:
 	return ""
 
 
-## Whether decks `a` and `b` are through each other at one level: at one
-## level (at_level), their footprints overlapping by more than OVERLAP_SLACK
+## Whether `a` and `b`, each a deck, a PA wing or the loading dock
+## (STANDING), are through each other at one level: at one level (at_level),
+## their tops (StageSurface.SOURCES) overlapping by more than OVERLAP_SLACK
 ## each way.
 static func through(a: Dictionary, b: Dictionary) -> bool:
 	if not at_level(a, b):
 		return false
-	var ra := StageDecks.footprint_of(a)
-	var rb := StageDecks.footprint_of(b)
+	var ra: Rect2 = (StageSurface.SOURCES[a["type"]]["rect"] as Callable).call(a)
+	var rb: Rect2 = (StageSurface.SOURCES[b["type"]]["rect"] as Callable).call(b)
 	return minf(ra.end.x, rb.end.x) - maxf(ra.position.x, rb.position.x) > OVERLAP_SLACK \
 		and minf(ra.end.y, rb.end.y) - maxf(ra.position.y, rb.position.y) > OVERLAP_SLACK
 
 
-## Whether decks `a` and `b` are at one level: their tops less than a deck's
-## frame (StageDecks.THICKNESS) apart.
+## Whether `a` and `b` (STANDING) are at one level: their tops less than a
+## deck's frame (StageDecks.THICKNESS) apart.
 static func at_level(a: Dictionary, b: Dictionary) -> bool:
 	return absf(float(a["params"]["height"]) - float(b["params"]["height"])) < StageDecks.THICKNESS - StageSurface.EDGE
 

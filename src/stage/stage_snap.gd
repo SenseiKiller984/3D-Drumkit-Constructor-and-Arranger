@@ -96,37 +96,34 @@ static func snap(doc: Dictionary, item: Dictionary, x: float, z: float, rot_y: f
 	return out
 
 
-## Where `item` goes when a catalog click adds it at (x, z), the view's
-## centre, turned `rot_y`, as snap has it:
-## - a deck there when it is through no deck at its level
-##   (StageRules.through); else edge to edge beside the outline of the decks
-##   at its level, on the first side (+X, -X, +Z, -Z: StageDecks.beside)
-##   where it is through none; then snapped;
-## - stairs, a ramp or a dock at the nearest free edge, however far;
-## - anything else as snap has it.
-static func click(doc: Dictionary, item: Dictionary, x: float, z: float, rot_y: float) -> Dictionary:
+## Where `item` may go when a catalog click adds it at (x, z), the view's
+## centre, turned `rot_y`: each a snap result, to try in order (the store's
+## checks decide: DropPlan.click_specs).
+## - A deck: there, then edge to edge beside the outline of the decks at its
+##   level (StageRules.at_level), past its +X, -X, +Z and -Z sides
+##   (StageDecks.beside); each snapped.
+## - Stairs, a ramp or a dock: at the nearest free edge, however far.
+## - Anything else: as snap has it.
+static func click_spots(doc: Dictionary, item: Dictionary, x: float, z: float, rot_y: float) -> Array[Dictionary]:
 	var type_id: String = item["type"]
 	if FACING.has(type_id):
-		return snap(doc, item, x, z, rot_y, INF)
+		return [snap(doc, item, x, z, rot_y, INF)]
+	var out: Array[Dictionary] = [snap(doc, item, x, z, rot_y)]
 	if type_id != "stage_deck":
-		return snap(doc, item, x, z, rot_y)
+		return out
 	var quarter := roundf(rot_y / 90.0) * 90.0
-	var deck := {"params": item["params"], "placement": KitDoc.floor_placement(x, z, quarter)}
-	var level: Array = doc["items"].filter(func(it: Dictionary) -> bool:
-		return it["type"] == "stage_deck" and it["placement"]["kind"] == "floor" and it["id"] != item.get("id", "") \
-			and StageRules.at_level(it, deck))
-	var clear := func() -> bool:
-		return not level.any(func(it: Dictionary) -> bool: return StageRules.through(it, deck))
-	if clear.call():
-		return snap(doc, item, x, z, rot_y)
-	var outline := StageDecks.footprint_of(level[0])
-	for it: Dictionary in level:
-		outline = outline.merge(StageDecks.footprint_of(it))
-	for at in StageDecks.beside(outline, StageDecks.footprint_of(deck).size, Vector2(x, z)):
-		deck["placement"] = KitDoc.floor_placement(at.x, at.y, quarter)
-		if clear.call():
-			return snap(doc, item, at.x, at.y, quarter)
-	return snap(doc, item, x, z, rot_y)
+	var deck := {"type": type_id, "params": item["params"], "placement": KitDoc.floor_placement(x, z, quarter)}
+	var outline := Rect2()
+	var any := false
+	for it: Dictionary in doc["items"]:
+		if it["type"] == "stage_deck" and it["placement"]["kind"] == "floor" and it["id"] != item.get("id", "") \
+				and StageRules.at_level(it, deck):
+			outline = outline.merge(StageDecks.footprint_of(it)) if any else StageDecks.footprint_of(it)
+			any = true
+	if any:
+		for at in StageDecks.beside(outline, StageDecks.footprint_of(deck).size, Vector2(x, z)):
+			out.append(snap(doc, item, at.x, at.y, quarter))
+	return out
 
 
 ## A deck at `out`'s spot: turned to the nearest quarter turn, then each way

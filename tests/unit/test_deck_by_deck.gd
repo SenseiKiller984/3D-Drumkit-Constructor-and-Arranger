@@ -834,7 +834,7 @@ func test_a_clicked_stage_piece_goes_where_it_fits() -> void:
 	var notices := []
 	s.notice.connect(func(t: String) -> void: notices.append(t))
 	var plan := PlanAdd.plan(s.doc, "stage_deck", "", Vector2.ZERO)
-	var ids := s.add_items(DropPlan.snap_specs(s.doc, plan["specs"], true), plan.get("updates", {}), true)
+	var ids := s.add_items(DropPlan.click_specs(s, plan["specs"], plan.get("updates", {})), plan.get("updates", {}), true)
 	assert_eq(ids.size(), 1, "one deck added")
 	assert_eq(notices, [], "with no refusal")
 	var r := StageDecks.footprint_of(KitDoc.find_item(s.doc, ids[0]))
@@ -843,14 +843,76 @@ func test_a_clicked_stage_piece_goes_where_it_fits() -> void:
 	assert_eq(_decks(s).size(), 28)
 	# On a free spot a deck stays at the centre.
 	var off := PlanAdd.plan(s.doc, "stage_deck", "", Vector2(0.0, -8.0))
-	ids = s.add_items(DropPlan.snap_specs(s.doc, off["specs"], true), off.get("updates", {}), true)
+	ids = s.add_items(DropPlan.click_specs(s, off["specs"], off.get("updates", {})), off.get("updates", {}), true)
 	assert_eq(ids.size(), 1)
 	_assert_place(KitDoc.find_item(s.doc, ids[0])["placement"], [0.0, -8.0, 0.0], "where it was asked for")
 	# Stairs go to the nearest free edge, however far.
 	plan = PlanAdd.plan(s.doc, "stage_stairs", "", Vector2(1.0, -2.0))
-	ids = s.add_items(DropPlan.snap_specs(s.doc, plan["specs"], true), plan.get("updates", {}), true)
+	ids = s.add_items(DropPlan.click_specs(s, plan["specs"], plan.get("updates", {})), plan.get("updates", {}), true)
 	assert_eq(ids.size(), 1)
 	var stairs := KitDoc.find_item(s.doc, ids[0])
 	var run := (StageSurface.SOURCES["stage_stairs"]["rect"] as Callable).call({"params": stairs["params"], "placement": KitDoc.floor_placement(0, 0, 0)}).size.y as float
 	_assert_place(stairs["placement"], [1.0, -3.0 - run * 0.5, 0.0], "against the front edge, facing in")
 	assert_eq(notices, [])
+
+
+# --- Fix round 2 ------------------------------------------------------------
+
+## A catalog click as main.add_part makes it, at (x, z) on the floor: the
+## ids added (none when refused).
+func _click(s: KitStore, type_id: String, at: Vector2) -> PackedStringArray:
+	var plan := PlanAdd.plan(s.doc, type_id, "", at)
+	return s.add_items(DropPlan.click_specs(s, plan["specs"], plan.get("updates", {})), plan.get("updates", {}), true)
+
+
+## With the walls on, a clicked deck goes to the first spot beside the stage
+## the store takes: here the front, as the hall's walls stand at the stage's
+## sides and back.
+func test_a_clicked_deck_goes_where_the_store_takes_it() -> void:
+	var s := _metric()
+	s.set_setting("environment.stage.width", 12.0)
+	s.set_setting("environment.stage.build", "decks")
+	s.set_setting("environment.room.enabled", true)
+	var b := RoomGeometry.bounds(s.doc["environment"])
+	assert_near(b.size.x, 12.0, 1e-6, "setup: a 12 m hall")
+	var notices := []
+	s.notice.connect(func(t: String) -> void: notices.append(t))
+	var ids := _click(s, "stage_deck", Vector2.ZERO)
+	assert_eq(notices, [], "no refusal")
+	assert_eq(ids.size(), 1, "one deck added")
+	var it := KitDoc.find_item(s.doc, ids[0]) if ids.size() == 1 else {}
+	if not it.is_empty():
+		_assert_place(it["placement"], [0.0, -3.5, 0.0], "edge to edge with the stage's front")
+		assert_eq(RoomFit.blocked_by(s.doc, KitWorld.compute(s.doc), ids[0]), "", "inside the hall")
+
+
+## Decks, PA wings and the loading dock can't go through each other at one
+## level; a deck over a wing, a frame or more higher, can.
+func test_decks_and_wings_cant_overlap_at_one_level() -> void:
+	var s := _metric()
+	s.set_setting("environment.stage.wings", true)
+	s.set_setting("environment.stage.build", "decks")
+	var wing: Dictionary = {}
+	for it: Dictionary in _of(s, "pa_wing"):
+		if float(it["placement"]["x"]) > 0.0:
+			wing = it
+	_assert_place(wing["placement"], [5.0, -2.0, 0.0], "setup: the right wing, the user's own")
+	# A deck dropped into the wing, at the stage's height.
+	var drop := DropPlan.compute(s, "stage_deck", "", Vector2(5.0, -2.0))
+	assert_eq(drop["reason"], OVERLAP, "a deck in the wing is refused")
+	# The wing dragged into the stage.
+	var p: Dictionary = wing["placement"]
+	var was := s.doc.duplicate(true)
+	assert_eq(Interaction.snap_step(s, wing["id"], p, Vector2(-5.0, 1.0), 0.0), OVERLAP, "the wing in the stage is refused")
+	assert_eq(s.set_placement(wing["id"], KitDoc.floor_placement(0.0, -1.0)), OVERLAP)
+	assert_eq(s.doc, was, "nothing changed")
+	# Pushed into the stage, it stops at the stage's edge (within the 1 cm
+	# two tops may overlap).
+	var got := s.move_floor(PackedStringArray([wing["id"]]), -1.0, 0.0)
+	assert_true(got.x > -0.02 and got.x <= 0.0, "it stops at the edge (moved %s)" % got.x)
+	assert_eq(s.blocked_by, OVERLAP)
+	# A deck 0.4 m above the wing's top stands on it.
+	var h := float(wing["params"]["height"]) + 0.4
+	var on := s.add_item("stage_deck", KitDoc.floor_placement(5.0, -2.0), {"size": "1x1", "height": h})
+	assert_true(on != "", "a deck over the wing, higher, is allowed")
+	assert_near(KitDoc.find_item(s.doc, on)["params"]["base"], float(wing["params"]["height"]), 1e-6, "standing on the wing")
