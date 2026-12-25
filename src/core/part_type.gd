@@ -6,7 +6,7 @@ extends RefCounted
 
 var id: String = ""
 var name: String = ""
-var category: String = ""  # "drums" | "cymbals" | "hardware" | "percussion" | "electronic" | "room"
+var category: String = ""  # one of PartRegistry.CATEGORY_ORDER
 var subcategory: String = ""
 var description: String = ""
 var params: Array[ParamDef] = []
@@ -19,6 +19,9 @@ var in_footprint: bool = true
 ## A flat piece under the kit (a rug): a drag that starts on it orbits the
 ## view unless it is already selected, so it never gets in the way.
 var background: bool = false
+## A floor piece that stands on the ground (y 0) wherever it is, even over
+## the stage or the riser: a stage deck, whose own height says how tall it is.
+var on_ground: bool = false
 
 
 func sockets(_p: Dictionary) -> Array[Socket]:
@@ -44,6 +47,12 @@ func parts_label(_p: Dictionary, _display: String) -> String:
 	return name
 
 
+## More parts-list rows the piece brings with it, after its own (a deck's
+## legs and braces), in the kit's display units.
+func parts_extras(_p: Dictionary, _display: String) -> PackedStringArray:
+	return PackedStringArray()
+
+
 ## Local point a cable leaves from, or null.
 func cable_anchor(_p: Dictionary) -> Variant:
 	return null
@@ -51,6 +60,13 @@ func cable_anchor(_p: Dictionary) -> Variant:
 
 func defaults() -> Dictionary:
 	return ParamDef.defaults(params)
+
+
+## The settings a new piece from the catalog starts with in kit `doc`: its
+## defaults, or for some pieces settings that follow the kit's (a deck takes
+## the kit's deck set and the stage's height and top).
+func defaults_in(_doc: Dictionary) -> Dictionary:
+	return defaults()
 
 
 func param(key: String) -> ParamDef:

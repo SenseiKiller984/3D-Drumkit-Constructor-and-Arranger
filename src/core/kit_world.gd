@@ -179,7 +179,10 @@ static func _resolve(id: String, by_id: Dictionary, orphans: Dictionary, socket_
 	elif p["kind"] == "floor":
 		var x := float(p["x"])
 		var z := float(p["z"])
-		t = Transform3D(Basis(Vector3.UP, deg_to_rad(float(p["rot_y"]))), Vector3(x, surface_height(env, x, z), z))
+		# A piece on the ground (a deck) stands at y 0 over the stage and riser too.
+		var ftype := PartRegistry.get_type(it["type"])
+		var y := 0.0 if ftype != null and ftype.on_ground else surface_height(env, x, z)
+		t = Transform3D(Basis(Vector3.UP, deg_to_rad(float(p["rot_y"]))), Vector3(x, y, z))
 	elif RoomPieces.KINDS.has(p["kind"]):
 		t = RoomPieces.xform(env, it)
 	else:

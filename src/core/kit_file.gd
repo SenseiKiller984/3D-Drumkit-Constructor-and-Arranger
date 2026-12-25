@@ -6,8 +6,6 @@ const EXTENSION := ".drumkit.json"
 static var MIGRATIONS := {1: _cymbals_by_type, 4: _three_settings}
 ## Marks a raw item a migration rewrote from the single "Cymbal" (never saved).
 const _FROM_CYMBAL := "_from_cymbal"
-## Metres between deck joins in each deck set, for _three_settings.
-const _GRID := {"metric": 1.0, "imperial": 1.2192}
 ## Where parse files a stage's put-aside layout (stage.kept): alone, the
 ## stage in use; followed by a setting, the one that setting keeps.
 const _KEPT := "kept:"
@@ -226,7 +224,7 @@ static func _three_settings(raw: Dictionary) -> Dictionary:
 			var v: Variant = d.get(side)
 			if typeof(v) == TYPE_INT or typeof(v) == TYPE_FLOAT:
 				var rule: Dictionary = KitStore._SETTINGS["environment.%s.%s" % [what, side]]
-				d[side] = _round_up(float(v), _GRID[deck_set], rule["min"], rule["max"])
+				d[side] = StageDecks.snap_up(float(v), deck_set, rule["min"], rule["max"])
 	if str(env.get("mode")) != "stage" and typeof(env.get("stage")) == TYPE_DICTIONARY:
 		if typeof(env.get("room")) != TYPE_DICTIONARY:
 			env["room"] = {}
@@ -237,14 +235,6 @@ static func _three_settings(raw: Dictionary) -> Dictionary:
 			saved["stage"] = {}
 		saved["stage"]["stage"] = (env["stage"] as Dictionary).duplicate(true)
 	return raw
-
-
-## `metres` rounded up to a whole number of `grid` steps, kept within the
-## whole steps inside `lo`..`hi`.
-static func _round_up(metres: float, grid: float, lo: float, hi: float) -> float:
-	# A hair under a whole step is that step: 7.3152 m is 6 steps of 1.2192.
-	var steps := ceilf(metres / grid - 1e-6)
-	return clampf(steps, ceilf(lo / grid - 1e-6), floorf(hi / grid + 1e-6)) * grid
 
 
 static func save(path: String, doc: Dictionary) -> Error:

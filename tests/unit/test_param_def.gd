@@ -12,6 +12,7 @@ func test_number_clamps_to_real_range() -> void:
 func test_default_steps_follow_unit() -> void:
 	assert_eq(ParamDef.number("a", "A", "in", 1, 2, 1).step, 0.25)
 	assert_eq(ParamDef.number("a", "A", "cm", 1, 2, 1).step, 0.5)
+	assert_eq(ParamDef.number("a", "A", "m", 1, 2, 1).step, 0.01)
 	assert_eq(ParamDef.number("a", "A", "deg", 1, 2, 1).step, 1.0)
 	assert_eq(ParamDef.number("a", "A", "count", 1, 2, 1).step, 1.0)
 

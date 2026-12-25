@@ -5,7 +5,7 @@ class_name SurfaceMaps
 ## Patterns that only change one way (lathe grooves, brushing, threads) are
 ## narrow images that repeat along the other way.
 
-const NAMES := ["lathe_normal", "hammer_normal", "brushed_normal", "orange_peel_normal", "coating_normal", "felt_normal", "carpet_normal", "wood_albedo", "wood_normal", "pearl_albedo", "flake_metal", "patina_roughness", "grip_normal", "weave_normal", "thread_normal", "plank_normal", "cloth_normal", "brick_albedo", "brick_normal", "tiles_albedo", "tiles_normal"]
+const NAMES := ["lathe_normal", "hammer_normal", "brushed_normal", "orange_peel_normal", "coating_normal", "felt_normal", "carpet_normal", "wood_albedo", "wood_normal", "pearl_albedo", "flake_metal", "patina_roughness", "grip_normal", "weave_normal", "thread_normal", "plank_normal", "cloth_normal", "brick_albedo", "brick_normal", "tiles_albedo", "tiles_normal", "hexa_normal"]
 const MAX_SIZE := 512
 ## Metres (across, up) one brick map covers: four 225 × 75 mm bricks with
 ## their mortar across, eight courses up, in running bond.
@@ -129,6 +129,9 @@ static func _make(map_name: String) -> Image:
 		"tiles_normal":
 			# Glazed tiles flat, the grout lines sunk between them.
 			return _to_normal(_faces(_tiles(), Color.BLACK, [Color.WHITE], Image.FORMAT_L8), 1.5)
+		"hexa_normal":
+			# A phenolic deck top's grip: raised hexagons with fine grooves between.
+			return _to_normal(_hexagons(), 2.0)
 	return null
 
 
@@ -210,6 +213,31 @@ static func _planks() -> Image:
 		img.fill_rect(Rect2i(col * 32, 0, 2, 256), Color(0, 0, 0))
 		img.fill_rect(Rect2i(col * 32, (col * 97) % 256, 32, 2), Color(0, 0, 0))
 	return img
+
+
+## Hexagons seven across and eight rows up a 64 px map, the rows staggered
+## half a hexagon (1 % taller than regular, so the map repeats): each pixel's
+## height rises from 0 where two lattice points are equally near (a groove
+## between hexagons) to 1 two pixels in.
+static func _hexagons() -> Image:
+	var dx := 64.0 / 7.0
+	var dy := 64.0 / 8.0
+	return _pattern(64, 64, func(x: int, y: int) -> float:
+		var p := Vector2(x + 0.5, y + 0.5)
+		var d1 := INF
+		var d2 := INF
+		var r0 := floori(p.y / dy)
+		for r in range(r0 - 1, r0 + 2):
+			var shift := dx * 0.5 if posmod(r, 2) == 1 else 0.0
+			var c0 := floori((p.x - shift) / dx)
+			for c in range(c0 - 1, c0 + 2):
+				var d := p.distance_to(Vector2(c * dx + shift, r * dy))
+				if d < d1:
+					d2 = d1
+					d1 = d
+				elif d < d2:
+					d2 = d
+		return clampf((d2 - d1) * 0.5, 0.0, 1.0))
 
 
 ## The brick faces of a 256 px brick map (BRICK_REPEAT), each [rect, brick].

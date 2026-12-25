@@ -4,15 +4,16 @@ class_name PartsList
 
 const CATEGORY_NAMES := {
 	"drums": "Drums", "cymbals": "Cymbals", "hardware": "Hardware",
-	"percussion": "Percussion", "electronic": "Electronics", "sound": "Sound", "room": "Room",
+	"percussion": "Percussion", "electronic": "Electronics", "sound": "Sound", "stage": "Stage", "room": "Room",
 }
 const _INPUT_HEADERS: Array[String] = ["In", "Picks up", "Mic", "Held by", "Cable"]
 
 
 ## Rows `{category, label, qty}`: categories in catalog order, pieces in the
-## order they were added, identical labels merged. The Sound group ends with the
-## cables, by kind and standard length. `world` is KitWorld.compute(doc), worked
-## out here when not given.
+## order they were added, each followed by the parts it brings
+## (PartType.parts_extras: a deck's legs and braces), identical labels merged.
+## The Sound group ends with the cables, by kind and standard length. `world`
+## is KitWorld.compute(doc), worked out here when not given.
 static func rows(doc: Dictionary, world: Dictionary = {}) -> Array[Dictionary]:
 	var display: String = doc.get("units", "in")
 	var by_cat := {}
@@ -21,6 +22,9 @@ static func rows(doc: Dictionary, world: Dictionary = {}) -> Array[Dictionary]:
 		var cat := t.category if t != null else "hardware"
 		var label := t.parts_label(it["params"], display) if t != null else str(it["type"])
 		_count(by_cat, cat, label)
+		if t != null:
+			for extra in t.parts_extras(it["params"], display):
+				_count(by_cat, cat, extra)
 	for label in _cable_labels(doc, world if not world.is_empty() else KitWorld.compute(doc)):
 		_count(by_cat, "sound", label)
 	var out: Array[Dictionary] = []

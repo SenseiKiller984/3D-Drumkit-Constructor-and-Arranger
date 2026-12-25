@@ -257,6 +257,27 @@ func test_room_catalog_group_shows_only_with_walls() -> void:
 	cat.free()
 
 
+## The Stage section is hidden on the Floor, and search can't find its pieces
+## there; it shows on Stage and Outdoor.
+func test_stage_catalog_group_shows_only_with_a_stage() -> void:
+	var cat := CatalogPanel.new()
+	_root().add_child(cat)
+	var e := cat.entry_for("stage_deck")
+	assert_true(e != null, "the deck is in the catalog")
+	if e == null:
+		cat.free()
+		return
+	var env: Dictionary = KitDoc.new_doc()["environment"]
+	for mode in Setting.MODES:
+		env["mode"] = mode
+		cat.set_stage_shown(Setting.has_stage(env))
+		cat.set_query("")
+		assert_eq(e.visible, mode != "floor", "the Stage section on " + mode)
+		cat.set_query("deck")
+		assert_eq(e.is_visible_in_tree(), mode != "floor", "search on " + mode)
+	cat.free()
+
+
 func test_duplicate_room_pieces() -> void:
 	var s := _walled()
 	var p := s.add_item("wall_panel", KitDoc.surface_placement("left", 1.0, 1.5))

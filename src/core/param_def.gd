@@ -5,7 +5,7 @@ extends RefCounted
 var key: String = ""
 var label: String = ""
 var kind: String = "number"  # "number" | "enum" | "bool" | "color" | "ref"
-var unit: String = ""  # "in" | "cm" | "deg" | "count" | ""
+var unit: String = ""  # "in" | "cm" | "m" (shown as ft or m) | "deg" | "count" | ""
 var min_value: float = 0.0
 var max_value: float = 0.0
 var step: float = 0.0
@@ -18,7 +18,7 @@ var mirror: String = ""  # "" | "negate" | "swap_enum" | "pair:<other key>"
 ## follows the room). Sanitized like any other.
 var hidden := false
 
-const _DEFAULT_STEPS := {"in": 0.25, "cm": 0.5, "deg": 1.0, "count": 1.0}
+const _DEFAULT_STEPS := {"in": 0.25, "cm": 0.5, "m": 0.01, "deg": 1.0, "count": 1.0}
 const _COLOR_RE := "^#[0-9a-fA-F]{6}$"
 
 

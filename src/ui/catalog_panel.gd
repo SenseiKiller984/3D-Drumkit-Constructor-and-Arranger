@@ -2,7 +2,8 @@ class_name CatalogPanel
 extends PanelContainer
 ## The parts catalog: collapsible categories and subcategories, a search box
 ## and the starter kits. Click an entry to add it, or drag it into the 3D view.
-## The Room section shows only while the walls are on (set_room_shown).
+## The Room section shows only while the walls are on (set_room_shown), the
+## Stage section only on Stage and Outdoor (set_stage_shown).
 
 signal add_requested(type_id: String)
 signal starter_requested(kit_name: String)
@@ -10,7 +11,7 @@ signal starter_requested(kit_name: String)
 const WIDTH := 260
 const CATEGORY_NAMES := {
 	"drums": "Drums", "cymbals": "Cymbals", "hardware": "Hardware",
-	"percussion": "Percussion", "electronic": "Electronics", "sound": "Sound", "room": "Room",
+	"percussion": "Percussion", "electronic": "Electronics", "sound": "Sound", "stage": "Stage", "room": "Room",
 }
 const DRAG_KIND := "catalog_part"
 
@@ -23,6 +24,8 @@ var _sections: Array[Dictionary] = []
 var _empty: Label
 ## Whether the Room section is shown and searched: the walls are on.
 var _room_shown := false
+## Whether the Stage section is shown and searched: there is a stage.
+var _stage_shown := false
 
 
 ## True when the part's words hold the query, in any case: its name,
@@ -164,6 +167,15 @@ func set_room_shown(on: bool) -> void:
 	_apply_filter()
 
 
+## Shows the Stage section and lets search find its pieces (on Stage and
+## Outdoor), or hides it and keeps them out of search (on the Floor).
+func set_stage_shown(on: bool) -> void:
+	if on == _stage_shown:
+		return
+	_stage_shown = on
+	_apply_filter()
+
+
 func set_query(q: String) -> void:
 	_search.text = q
 	_apply_filter()
@@ -225,7 +237,7 @@ func _apply_filter() -> void:
 		for e in s["entries"]:
 			var t := PartRegistry.get_type(e["type"]) if e["type"] != "" else null
 			var hit: bool = (matches(t, q) if t != null else (q == "" or String(e["text"]).to_lower().contains(q.to_lower())))
-			if t != null and t.category == "room" and not _room_shown:
+			if t != null and ((t.category == "room" and not _room_shown) or (t.category == "stage" and not _stage_shown)):
 				hit = false
 			e["button"].visible = hit
 			if hit:

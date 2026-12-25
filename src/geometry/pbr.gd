@@ -23,6 +23,7 @@ const COATING_SCALE := 30.0
 const WEAVE_SCALE := 80.0
 const FELT_SCALE := 60.0
 const CARPET_SCALE := 40.0
+const HEXA_SCALE := 16.0  # seven hexagons per repeat: 9 mm hexagons
 const CLOTH_SCALE := 200.0
 const DECK_SCALE := 0.9
 const GONG_DENT_SCALE := 5.0
@@ -233,7 +234,8 @@ static func rubber() -> StandardMaterial3D:
 ## cast aluminium), "vinyl" (seat covers), "wood" (varnished), "pad_rubber"
 ## (an electronic pad's stippled playing rubber), "rope" (braided cord),
 ## "screen" (a lit display behind glass), "led" (a lit indicator),
-## "binding" (a rug's edge tape),
+## "binding" (a rug's edge tape), "phenolic" (a deck's dark film top with
+## its raised hexagon pattern), "black_paint" (a deck's matte, gritty paint),
 ## "painted". `color` tints acrylic, carpet, vinyl, wood, rope, binding, LEDs
 ## and paint.
 static func surface(kind: String, color := Color.WHITE) -> StandardMaterial3D:
@@ -307,6 +309,17 @@ static func surface(kind: String, color := Color.WHITE) -> StandardMaterial3D:
 			m = _new(key, color, 0.92)
 			_normal(m, "cloth_normal", 0.8)
 			_triplanar(m, CLOTH_SCALE)
+		"phenolic":
+			# Phenolic film on birch: dark brown, a little glossy, with raised
+			# hexagons for grip.
+			m = _new(key, Color8(64, 44, 33), 0.5)
+			_normal(m, "hexa_normal", 1.0)
+			_triplanar(m, HEXA_SCALE)
+		"black_paint":
+			# Stage paint: matte black with a fine grit in it.
+			m = _new(key, Color8(20, 20, 21), 0.75)
+			_normal(m, "orange_peel_normal", 0.7)
+			_triplanar(m, PEEL_SCALE)
 		_:  # "painted"
 			m = _new(key, color, 0.45)
 	_put(key, m)

@@ -181,8 +181,8 @@ func test_surface_radius_is_the_head_or_cymbal_radius() -> void:
 	assert_near(cajon.strike_points(cajon.defaults())[0]["radius"], 0.15)
 
 
-func test_sound_sits_between_electronics_and_room() -> void:
-	assert_eq(PartRegistry.CATEGORY_ORDER, ["drums", "cymbals", "hardware", "percussion", "electronic", "sound", "room"])
+func test_sound_sits_between_electronics_and_stage() -> void:
+	assert_eq(PartRegistry.CATEGORY_ORDER, ["drums", "cymbals", "hardware", "percussion", "electronic", "sound", "stage", "room"])
 	assert_eq(CatalogPanel.CATEGORY_NAMES["sound"], "Sound")
 	assert_eq(PartsList.CATEGORY_NAMES["sound"], "Sound")
 

@@ -87,7 +87,9 @@ static func plan(doc: Dictionary, type_id: String, selected_id: String, at: Vect
 			return r
 		return {"specs": [{"ref": "r0", "type": r["type"], "params": r.get("params", {}), "placement": r["placement"]}], "updates": {}}
 	if t.is_floor():
-		return {"specs": [_floor_spec("r0", type_id, at)]}
+		var spec := _floor_spec("r0", type_id, at)
+		spec["params"] = _from_kit(doc, t)
+		return {"specs": [spec]}
 	var sel := KitDoc.find_item(doc, selected_id) if selected_id != "" else {}
 	if not sel.is_empty():
 		var stype := PartRegistry.get_type(sel["type"])
@@ -524,6 +526,20 @@ static func _toward_drummer(doc: Dictionary, world: Dictionary, from: Vector3) -
 		if d.length() > 0.05:
 			return d.normalized()
 	return Vector3(0, 0, 1)
+
+
+## The settings a new piece takes from the kit (PartType.defaults_in) where
+## they differ from its own defaults, which the store fills in: a deck takes
+## the kit's deck set. Only those, so a piece that gets plugged in when it
+## comes in without a "plug" still does.
+static func _from_kit(doc: Dictionary, t: PartType) -> Dictionary:
+	var own := t.defaults()
+	var kit := t.defaults_in(doc)
+	var out := {}
+	for k in kit:
+		if not own.has(k) or kit[k] != own[k]:
+			out[k] = kit[k]
+	return out
 
 
 static func _floor_spec(ref: String, type_id: String, at: Vector2) -> Dictionary:

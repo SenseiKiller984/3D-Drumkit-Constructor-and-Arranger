@@ -582,6 +582,7 @@ func _on_store_changed(reason: String) -> void:
 	mics_panel.show_result("")
 	_queue_mics()
 	catalog.set_room_shown(RoomGeometry.enabled(store.doc["environment"]))
+	catalog.set_stage_shown(Setting.has_stage(store.doc["environment"]))
 	status_bar.show_doc(store.doc)
 	if _warn_timer != null:
 		_warn_timer.start()
