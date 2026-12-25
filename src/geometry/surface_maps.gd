@@ -5,7 +5,7 @@ class_name SurfaceMaps
 ## Patterns that only change one way (lathe grooves, brushing, threads) are
 ## narrow images that repeat along the other way.
 
-const NAMES := ["lathe_normal", "hammer_normal", "brushed_normal", "orange_peel_normal", "coating_normal", "felt_normal", "carpet_normal", "wood_albedo", "wood_normal", "pearl_albedo", "flake_metal", "patina_roughness", "grip_normal", "weave_normal", "thread_normal", "plank_normal", "cloth_normal", "brick_albedo", "brick_normal", "tiles_albedo", "tiles_normal", "hexa_normal"]
+const NAMES := ["lathe_normal", "hammer_normal", "brushed_normal", "orange_peel_normal", "coating_normal", "felt_normal", "carpet_normal", "wood_albedo", "wood_normal", "pearl_albedo", "flake_metal", "patina_roughness", "grip_normal", "weave_normal", "thread_normal", "plank_normal", "cloth_normal", "brick_albedo", "brick_normal", "tiles_albedo", "tiles_normal", "hexa_normal", "grid_normal", "pleat_normal"]
 const MAX_SIZE := 512
 ## Metres (across, up) one brick map covers: four 225 × 75 mm bricks with
 ## their mortar across, eight courses up, in running bond.
@@ -132,6 +132,16 @@ static func _make(map_name: String) -> Image:
 		"hexa_normal":
 			# A phenolic deck top's grip: raised hexagons with fine grooves between.
 			return _to_normal(_hexagons(), 2.0)
+		"grid_normal":
+			# A windwall's knitted mesh: raised threads in a square grid, two
+			# holes each way per repeat.
+			return _to_normal(_pattern(16, 16, func(x: int, y: int) -> float:
+				return 1.0 if x % 8 < 2 or y % 8 < 2 else 0.0), 1.5)
+		"pleat_normal":
+			# A drape's pleats: one soft fold per repeat across x, hanging
+			# straight down.
+			return _to_normal(_pattern(64, 4, func(x: int, _y: int) -> float:
+				return 0.5 + 0.5 * sin(TAU * x / 64.0)), 4.0)
 	return null
 
 

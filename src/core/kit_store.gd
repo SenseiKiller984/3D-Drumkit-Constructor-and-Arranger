@@ -338,6 +338,11 @@ func update_params(id: String, patch: Dictionary) -> void:
 		if best.is_empty() or best["items"][idx]["params"] == it["params"]:
 			return
 		work = best
+	if work == doc:
+		# Put straight back (a scrim on a canopy's wall): nothing to undo,
+		# but the fields show the kit again.
+		changed.emit("params")
+		return
 	_snapshot()
 	var before := doc
 	doc = work
@@ -391,6 +396,10 @@ func set_placement(id: String, placement: Dictionary) -> String:
 	var reason := _blocked(work, {id: true}, {})
 	if reason != "":
 		return reason
+	if work == doc:
+		# Put straight back (a scrim on a canopy's wall): nothing to undo.
+		changed.emit("items")
+		return ""
 	_snapshot()
 	doc = work
 	changed.emit("items")

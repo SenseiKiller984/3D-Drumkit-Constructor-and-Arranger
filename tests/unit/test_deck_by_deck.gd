@@ -402,27 +402,31 @@ func test_round_trip_through_all_three_settings_loses_nothing() -> void:
 	var stage_riser := _decks(s, "riser")
 	_assert_lands(s, snare, "Stage")
 	s.set_setting("environment.mode", "outdoor")
-	# Until the canopy (Task 8) the PA wings stand for what Built for you adds outdoors.
-	s.set_setting("environment.stage.wings", true)
+	# Outdoors, the roof canopy with its scrims.
+	s.set_setting("environment.stage.canopy", true)
 	var outdoor := _structure(s.doc)
-	assert_eq(_of(s, "pa_wing", "stage").size(), 2, "setup: Outdoor's wings")
+	var canopy := _canopy(s.doc)
+	assert_eq(canopy.values().map(func(it: Dictionary) -> String: return it["type"]), ["roof_canopy", "scrim_wall", "scrim_wall", "scrim_wall"], "setup: Outdoor's canopy and its three scrims")
 	var outdoor_riser := _decks(s, "riser")
 	assert_eq(_rig(s.doc), {}, "the truss stays with the Stage")
 	_assert_lands(s, snare, "Outdoor")
 	s.set_setting("environment.mode", "floor")
 	assert_eq(_structure(s.doc), {}, "the Floor has no stage")
 	assert_eq(_rig(s.doc), {}, "nor truss")
+	assert_eq(_canopy(s.doc), {}, "nor canopy")
 	_assert_lands(s, snare, "Floor")
 	s.set_setting("environment.mode", "stage")
 	assert_eq(s.doc["environment"]["stage"]["build"], "decks", "the Stage built by hand")
 	assert_eq(_structure(s.doc), stage, "the Stage's own decks, stairs and wing, with their ids")
 	assert_eq(_rig(s.doc), rig, "its truss and hoist, with their ids, the chain to the hall's ceiling")
+	assert_eq(_canopy(s.doc), {}, "the canopy stays outdoors")
 	assert_eq(_decks(s, "riser"), stage_riser, "its riser")
 	_assert_lands(s, snare, "Stage again")
 	s.set_setting("environment.mode", "outdoor")
 	assert_eq(s.doc["environment"]["stage"]["build"], "auto", "Outdoor built for you")
 	assert_eq(_structure(s.doc), outdoor, "Outdoor's own, with their ids")
 	assert_eq(_rig(s.doc), {}, "and no truss")
+	assert_eq(_canopy(s.doc), canopy, "its canopy and scrims, with their ids")
 	assert_eq(_decks(s, "riser"), outdoor_riser, "its riser")
 	_assert_lands(s, snare, "Outdoor again")
 
@@ -432,6 +436,15 @@ func _rig(doc: Dictionary) -> Dictionary:
 	var out := {}
 	for it: Dictionary in doc["items"]:
 		if ["box_truss", "truss_corner", "truss_tower", "chain_hoist"].has(it["type"]):
+			out[it["id"]] = it
+	return out
+
+
+## The roof canopies and scrims of `doc`, as id -> item.
+func _canopy(doc: Dictionary) -> Dictionary:
+	var out := {}
+	for it: Dictionary in doc["items"]:
+		if ["roof_canopy", "scrim_wall"].has(it["type"]):
 			out[it["id"]] = it
 	return out
 

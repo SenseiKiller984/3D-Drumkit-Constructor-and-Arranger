@@ -2,7 +2,7 @@ class_name StageRules
 ## The rules for each stage setting's own stage settings
 ## (environment.stage, and room.saved.<setting>.stage while another setting
 ## is in use), and for the Built for you pieces laid out from them and from
-## the riser's settings (StageLayout).
+## the riser's settings (StageLayout). The rig's own rules are StageRig's.
 
 ## The "built" marks a Built for you piece carries on its item.
 const BUILT := ["stage", "riser", "canopy"]
@@ -12,14 +12,8 @@ const STRUCTURE := ["stage_deck", "stage_stairs", "loading_ramp", "loading_dock"
 ## The refusals (refusal).
 const MOVE_ONE := "Choose Deck by deck on the Kit tab to move a single deck."
 const RISER_OWN := "The riser is built from its settings on the Kit tab."
+const CANOPY_OWN := "The roof canopy sizes itself round the stage in Built for you. Choose Deck by deck on the Kit tab to size it by hand."
 const OVERLAP := "Decks can't overlap."
-const CEILING := "The truss would go through the ceiling."
-const THROUGH_STAGE := "The truss would go through the stage."
-const TOWER_ON_GROUND := "A truss tower stands on the ground, not on the stage."
-const NO_ANCHOR := "Outdoors a chain hoist hangs from the roof canopy's grid."
-## The rig: truss pieces, towers and hoists, which sync keeps in step with
-## each other (_sync_rig) and refusal checks (_rig_fault).
-const RIG := ["box_truss", "truss_corner", "truss_tower", "chain_hoist"]
 ## Metres two tops' footprints may overlap each way and still not count.
 const OVERLAP_SLACK := 0.01
 ## The pieces with a top to stand on at their own height: none of them may go
@@ -61,8 +55,9 @@ static func clean(raw: Variant, mode: String, deck_set: String) -> Dictionary:
 ## deck grid (a stage slider with the walls on stays inside the hall, as the
 ## hall's limit has it); then, on a stage, a change to the setting, the deck
 ## set, the stage or the riser lays the Built for you pieces out again
-## (relay). Last the surface follows (sync), so what reads it next (a trap's
-## height) sees the new stage.
+## (relay; the canopy switch also puts the canopy up Deck by deck). Last the
+## surface follows (sync), so what reads it next (a trap's height) sees the
+## new stage.
 static func after_setting(doc: Dictionary, path: String, before: Variant = null) -> void:
 	var env: Dictionary = doc["environment"]
 	if path == "environment.stage.build" and Setting.has_stage(env) and before != env["stage"]["build"]:
@@ -70,7 +65,7 @@ static func after_setting(doc: Dictionary, path: String, before: Variant = null)
 	snap_sizes(doc, path.begins_with("environment.stage."))
 	if Setting.has_stage(doc["environment"]) and (path in ["environment.mode", "environment.deck_set"]
 			or path.begins_with("environment.stage.") or path.begins_with("environment.riser.")):
-		relay(doc)
+		relay(doc, path == "environment.stage.canopy")
 	sync(doc)
 
 
@@ -171,23 +166,34 @@ static func start_again(doc: Dictionary) -> void:
 
 
 ## Lays the Built for you pieces out again from the settings: with build
-## "auto" the stage's and the riser's ("built" "stage" and "riser"), with
-## "decks" the riser's alone. The riser stands on the highest top under its
-## centre of the stage pieces it doesn't build (StageSurface.under): the
-## stage just laid out, or the decks laid by hand. The old pieces' ids go to
-## new ones of their own kind and type, in order, so a piece that only moved
-## is moved, not rebuilt, and is never rebuilt as another (a ramp as a wing,
-## a riser deck as a stage deck); any more get new ids. The new pieces take
-## the old ones' place in the item order.
-static func relay(doc: Dictionary) -> void:
+## "auto" the stage's, the riser's and the roof canopy's ("built" "stage",
+## "riser" and "canopy"), with "decks" the riser's alone. The riser stands
+## on the highest top under its centre of the stage pieces it doesn't build
+## (StageSurface.under): the stage just laid out, or the decks laid by hand.
+## The canopy goes up outdoors with its switch on (StageLayout.canopy), over
+## the stage just laid out, with its scrims when it is new; Deck by deck it
+## keeps its size, and goes up only with `place` (the switch just turned on)
+## when there is none. With its switch off, or not outdoors, there is none.
+## The old pieces' ids go to new ones of their own kind and type, in order,
+## so a piece that only moved is moved, not rebuilt, and is never rebuilt as
+## another (a ramp as a wing, a riser deck as a stage deck); any more get
+## new ids, and what was on an old piece left over goes with it. The new
+## pieces take the old ones' place in the item order.
+static func relay(doc: Dictionary, place := false) -> void:
 	var env: Dictionary = doc["environment"]
 	var kinds := _relaid(env)
+	var canopy := Setting.is_outdoor(env) and bool(env["stage"]["canopy"])
+	var cleared := kinds.duplicate()
+	if not canopy and not cleared.has("canopy"):
+		cleared.append("canopy")
 	var old := {}
 	var kept: Array = []
 	var at := -1
+	var had_canopy := false
 	for it: Dictionary in doc["items"]:
 		var kind: String = it.get("built", "")
-		if kinds.has(kind):
+		had_canopy = had_canopy or kind == "canopy"
+		if cleared.has(kind):
 			if at < 0:
 				at = kept.size()
 			(old.get_or_add(_key(kind, it["type"]), []) as Array).append(it["id"])
@@ -203,15 +209,27 @@ static func relay(doc: Dictionary) -> void:
 		var below := StageSurface.tops({"environment": env, "items": kept + fresh})
 		var base := StageSurface.under(below, float(riser["x"]), float(riser["z"]))
 		_add_built(doc, fresh, StageLayout.riser_specs(env, base), old)
-	doc["items"] = kept.slice(0, at) + fresh + kept.slice(at)
+	if canopy and (kinds.has("canopy") or (place and not had_canopy)):
+		var reused: bool = not old.get(_key("canopy", "roof_canopy"), []).is_empty()
+		_add_built(doc, fresh, [StageLayout.canopy(StageSurface.tops({"environment": env, "items": kept + fresh}))], old)
+		if not reused:
+			_add_built(doc, fresh, StageLayout.canopy_scrims(fresh[-1]["id"]), {})
+	var items: Array = kept.slice(0, at) + fresh + kept.slice(at)
+	var gone := {}
+	for ids: Array in old.values():
+		for id: String in ids:
+			for d in KitDoc.descendants_of(doc, id):
+				gone[d] = true
+	doc["items"] = items if gone.is_empty() else items.filter(func(it: Dictionary) -> bool: return not gone.has(it["id"]))
 
 
-## The kinds of built piece relay lays out in `env`: the stage's and the
-## riser's in Built for you, the riser's alone Deck by deck.
+## The kinds of built piece relay lays out in `env`: the stage's, the
+## riser's and the canopy's in Built for you, the riser's alone Deck by deck.
 static func _relaid(env: Dictionary) -> Array[String]:
 	var kinds: Array[String] = ["riser"]
 	if env["stage"]["build"] != "decks":
 		kinds.push_front("stage")
+		kinds.append("canopy")
 	return kinds
 
 
@@ -240,16 +258,17 @@ static func _add_built(doc: Dictionary, fresh: Array, specs: Array[Dictionary], 
 
 
 ## Why `after`, an edit of the kit `before`, can't be made, or "" when it can:
-## - a piece Built for you lays out (the stage's in Built for you, the
-##   riser's either way) moved, removed, edited or copied, so that it is no
-##   longer as its settings lay it out (relay): MOVE_ONE, or RISER_OWN;
+## - a piece Built for you lays out (the stage's and the canopy's in Built
+##   for you, the riser's either way) moved, removed, edited or copied, so
+##   that it is no longer as its settings lay it out (relay): MOVE_ONE,
+##   CANOPY_OWN or RISER_OWN;
 ## - two of the decks, PA wings and loading dock (STANDING) newly through
 ##   each other at one level, their footprints overlapping by more than
 ##   OVERLAP_SLACK each way and their tops less than a deck's frame
 ##   (StageDecks.THICKNESS) apart: OVERLAP;
-## - a truss piece, tower or hoist newly at fault (_rig_fault): through the
-##   ceiling or the stage, a tower on the stage, a hoist with nothing to
-##   hang from.
+## - a roof canopy new indoors, or a truss piece, tower or hoist newly at
+##   fault: through the ceiling, the roof or the stage, a tower on the
+##   stage, a hoist with nothing to hang from (StageRig.refusal).
 ## An edit that left every stage piece as it was (sync kept the surface)
 ## needs no look.
 static func refusal(before: Dictionary, after: Dictionary) -> String:
@@ -268,9 +287,9 @@ static func refusal(before: Dictionary, after: Dictionary) -> String:
 			sync(laid)
 			for kind in kinds:
 				if _built(after, kind) != _built(laid, kind):
-					return MOVE_ONE if kind == "stage" else RISER_OWN
+					return {"stage": MOVE_ONE, "canopy": CANOPY_OWN}.get(kind, RISER_OWN)
 	var overlap := _top_overlap(before, after)
-	return overlap if overlap != "" else _rig_refusal(before, after)
+	return overlap if overlap != "" else StageRig.refusal(before, after)
 
 
 ## The pieces of `doc` built for you as `kind`, in item order.
@@ -323,151 +342,13 @@ static func at_level(a: Dictionary, b: Dictionary) -> bool:
 	return absf(float(a["params"]["height"]) - float(b["params"]["height"])) < StageDecks.THICKNESS - StageSurface.EDGE
 
 
-## The first fault (_rig_fault) of a truss piece, tower or hoist of
-## `after` that it didn't have in `before` (a piece new, moved, or with a
-## deck raised under it); "" when there is none. One that was already at
-## fault so (a file made elsewhere) doesn't stop an edit.
-static func _rig_refusal(before: Dictionary, after: Dictionary) -> String:
-	var faults := {}
-	for it: Dictionary in after["items"]:
-		if RIG.has(it["type"]):
-			var fault := _rig_fault(after, it)
-			if fault != "":
-				faults[it["id"]] = fault
-	if faults.is_empty():
-		return ""
-	var was := {}
-	for it: Dictionary in before["items"]:
-		if faults.has(it["id"]):
-			was[it["id"]] = _rig_fault(before, it)
-	for it: Dictionary in after["items"]:
-		if faults.has(it["id"]) and was.get(it["id"], "") != faults[it["id"]]:
-			return faults[it["id"]]
-	return ""
-
-
-## What is wrong with `it`, a truss piece, tower or hoist of `doc`, or "":
-## - a truss piece whose top is over the hall's ceiling indoors (the
-##   setting's room height, walls on or off): CEILING; a box truss carrying
-##   a hoist counts the hoist's body (ChainHoist.BODY) in its top, so the
-##   hoist's chain is never less than nothing;
-## - one whose trim is under a standing top of the surface its footprint
-##   reaches over (TrussCommon.reaches_over, by more than a micrometre):
-##   THROUGH_STAGE;
-## - a tower taller than the hall indoors (its room height, walls on or
-##   off): CEILING;
-## - a tower whose base plate reaches over a standing top: TOWER_ON_GROUND;
-## - outdoors, a hoist with nothing to hang from (hoist_anchor): NO_ANCHOR.
-static func _rig_fault(doc: Dictionary, it: Dictionary) -> String:
-	var env: Dictionary = doc["environment"]
-	var p: Dictionary = it["params"]
-	if it["type"] == "chain_hoist":
-		return NO_ANCHOR if Setting.is_outdoor(env) and is_nan(_hoist_top(doc, it)) else ""
-	if it["placement"]["kind"] != "floor":
-		return ""
-	var low := 0.0
-	var pts: PackedVector2Array
-	if it["type"] == "truss_tower":
-		if not Setting.is_outdoor(env) and float(p["height"]) > float(env["room"]["height"]) + StageSurface.EDGE:
-			return CEILING
-		pts = TrussTower.plate_corners(it)
-	else:
-		low = float(p["trim"])
-		if not Setting.is_outdoor(env):
-			var top := low + TrussCommon.SIZE + (ChainHoist.BODY.y if _carries_hoist(doc, it["id"]) else 0.0)
-			if top > float(env["room"]["height"]) + StageSurface.EDGE:
-				return CEILING
-		pts = TrussCommon.corners(it, TrussCommon.size_of(it))
-	for top: Dictionary in env.get("surface", []):
-		if top["stand"] and float(top["y"]) > low + StageSurface.EDGE:
-			var r := Rect2(top["x0"], top["z0"], float(top["x1"]) - float(top["x0"]), float(top["z1"]) - float(top["z0"]))
-			if TrussCommon.reaches_over(pts, r, StageSurface.EDGE):
-				return TOWER_ON_GROUND if it["type"] == "truss_tower" else THROUGH_STAGE
-	return ""
-
-
-## Whether a chain hoist of `doc` stands on the truss `truss_id`.
-static func _carries_hoist(doc: Dictionary, truss_id: String) -> bool:
-	for it: Dictionary in doc["items"]:
-		if it["type"] == "chain_hoist" and it["placement"]["kind"] == "mount" and it["placement"]["parent"] == truss_id:
-			return true
-	return false
-
-
-## The height chain hoists in `env` hang from at `spot` (a point on the
-## truss they stand on): indoors the hall's ceiling, the setting's own room
-## height whether the walls show or not; outdoors nothing yet (NAN).
-static func hoist_anchor(env: Dictionary, _spot: Vector3) -> float:
-	return NAN if Setting.is_outdoor(env) else float(env["room"]["height"])
-
-
-## The height chain hoist `it` of `doc` hangs from (hoist_anchor), at its
-## spot on its box truss worked out from the truss's placement
-## (TrussCommon.pick_spot); NAN when it hangs from nothing, or stands on no
-## truss on the floor.
-static func _hoist_top(doc: Dictionary, it: Dictionary) -> float:
-	var spot: Variant = _hoist_spot(doc, it)
-	return NAN if spot == null else hoist_anchor(doc["environment"], spot)
-
-
-## Where chain hoist `it` of `doc` stands on its truss, or null.
-static func _hoist_spot(doc: Dictionary, it: Dictionary) -> Variant:
-	var p: Dictionary = it["placement"]
-	if p["kind"] != "mount":
-		return null
-	var truss := KitDoc.find_item(doc, p["parent"])
-	if truss.is_empty() or truss["type"] != "box_truss" or truss["placement"]["kind"] != "floor":
-		return null
-	return TrussCommon.pick_spot(truss, p["socket"], float(p["along"]))
-
-
-## Keeps the rig in step: each tower's sleeve at the trim of the first truss
-## piece with an end face against its sleeve block (TrussTower.sleeve_faces),
-## else 0 (the block parks); each hoist's chain from its body's top
-## (ChainHoist.BODY, on its truss: _hoist_spot) up to what it hangs from
-## (hoist_anchor), else 0. Rounded to a micrometre, as a deck's base.
-static func _sync_rig(doc: Dictionary) -> void:
-	var trusses: Array[Dictionary] = []
-	var towers: Array[Dictionary] = []
-	var hoists: Array[Dictionary] = []
-	for it: Dictionary in doc["items"]:
-		if TrussCommon.PIECES.has(it["type"]) and it["placement"]["kind"] == "floor":
-			trusses.append(it)
-		elif it["type"] == "truss_tower" and it["placement"]["kind"] == "floor":
-			towers.append(it)
-		elif it["type"] == "chain_hoist":
-			hoists.append(it)
-	var free: bool = doc.get("free_mode", false)
-	if not towers.is_empty():
-		var sleeve_def := PartRegistry.get_type("truss_tower").param("sleeve")
-		var ends := trusses.map(func(t: Dictionary) -> Array: return TrussCommon.faces(t))
-		for tower in towers:
-			var sleeve := 0.0
-			var faces := TrussTower.sleeve_faces(tower)
-			for i in trusses.size():
-				if TrussCommon.meets(ends[i], faces):
-					sleeve = float(trusses[i]["params"]["trim"])
-					break
-			tower["params"]["sleeve"] = sleeve_def.clamp_value(sleeve, free)
-	if not hoists.is_empty():
-		var chain_def := PartRegistry.get_type("chain_hoist").param("chain")
-		for hoist in hoists:
-			var chain := 0.0
-			var spot: Variant = _hoist_spot(doc, hoist)
-			if spot != null:
-				var top := hoist_anchor(doc["environment"], spot)
-				if not is_nan(top):
-					chain = roundf((top - (spot as Vector3).y - ChainHoist.BODY.y) * 1e6) / 1e6
-			hoist["params"]["chain"] = chain_def.clamp_value(chain, free)
-
-
 ## Works out what follows from the stage pieces: each deck stands at the
 ## nearest quarter turn, however it was turned (a field, a turn, a file), as
 ## its footprint and top are; each deck's legs reach the highest other top
 ## under its centre lower than its own by at least a deck's frame
 ## (StageDecks.THICKNESS), or the ground; then
 ## environment.surface is the setting's tops (StageSurface.tops); last the
-## rig follows (_sync_rig: towers' sleeves, hoists' chains). When `before`
+## rig follows (StageRig.sync: towers' sleeves, hoists' chains, scrims). When `before`
 ## (the kit this one was made from) has the same stage pieces, the same
 ## setting, the same riser and the same hall height, its surface is the
 ## surface: a drum drag does no stage work. When it has other stage pieces
@@ -510,7 +391,7 @@ static func sync(doc: Dictionary, before: Dictionary = {}) -> void:
 			deck["params"]["base"] = base
 			top["base"] = base
 	env["surface"] = tops
-	_sync_rig(doc)
+	StageRig.sync(doc)
 
 
 ## With the riser on, when an edit (`doc`, made from `before`) changed stage

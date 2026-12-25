@@ -12,10 +12,11 @@ const EDGE := 1e-6
 ## The pieces that make tops, by type id: {"name", "stand", "rect":
 ## Callable(item) -> Rect2 on the ground, "y": Callable(item) -> its top's
 ## height}. A deck built for the riser is "the riser". Nothing stands on
-## the stairs, the ramp, the truss or its towers, but they are part of the
-## stage's outline, so the hall grows round them too: a truss piece over
-## the rectangle round its footprint, up to its top; a tower over all it
-## stands on, up to its height.
+## the stairs, the ramp, the truss, its towers or the canopy, but they are
+## part of the stage's outline, so the hall grows round them too: a truss
+## piece over the rectangle round its footprint, up to its top; a tower
+## over all it stands on, up to its height; the canopy over the rectangle
+## round its footprint, up to its ridge.
 static var SOURCES := {
 	"stage_deck": {"name": "the stage", "stand": true, "rect": _deck_rect, "y": _height},
 	"pa_wing": {"name": "the PA wing", "stand": true, "rect": _top_rect, "y": _height},
@@ -25,6 +26,7 @@ static var SOURCES := {
 	"box_truss": {"name": "the truss", "stand": false, "rect": _truss_rect, "y": _truss_top},
 	"truss_corner": {"name": "the truss", "stand": false, "rect": _truss_rect, "y": _truss_top},
 	"truss_tower": {"name": "the truss", "stand": false, "rect": _tower_rect, "y": _height},
+	"roof_canopy": {"name": "the canopy", "stand": false, "rect": _canopy_rect, "y": _canopy_top},
 }
 ## Metres on a side of a cell of the index top_at looks in (a full deck's
 ## length), and where the cells start, off the deck grids so a deck's edge
@@ -149,6 +151,14 @@ static func _truss_top(it: Dictionary) -> float:
 
 static func _tower_rect(it: Dictionary) -> Rect2:
 	return TrussTower.reach(it)
+
+
+static func _canopy_rect(it: Dictionary) -> Rect2:
+	return TrussCommon.bounds(RoofCanopy.footprint(it))
+
+
+static func _canopy_top(it: Dictionary) -> float:
+	return RoofCanopy.top(it["params"])
 
 
 ## The index in `surface` of the highest standing top with (x, z) on it

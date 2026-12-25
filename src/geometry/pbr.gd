@@ -31,6 +31,8 @@ const GRIP_SCALE := 40.0  # four diamonds per repeat: 6 mm diamonds
 const VINYL_SCALE := 120.0
 const PAD_RUBBER_SCALE := 160.0
 const ROPE_SCALE := 400.0
+const GRID_SCALE := 100.0  # two holes each way per repeat: 5 mm holes
+const PLEAT_SCALE := 6.7  # one pleat per repeat: 15 cm pleats
 
 ## Most materials kept at once: every colour tried makes one, so the cache is
 ## emptied when it fills (pieces built keep theirs).
@@ -236,8 +238,9 @@ static func rubber() -> StandardMaterial3D:
 ## "screen" (a lit display behind glass), "led" (a lit indicator),
 ## "binding" (a rug's edge tape), "phenolic" (a deck's dark film top with
 ## its raised hexagon pattern), "black_paint" (a deck's matte, gritty paint),
-## "painted". `color` tints acrylic, carpet, vinyl, wood, rope, binding, LEDs
-## and paint.
+## "windwall" (a scrim's see-through knitted mesh), "drape" (heavy cloth
+## hanging in pleats), "painted". `color` tints acrylic, carpet, vinyl, wood,
+## rope, binding, LEDs, windwall, drapes and paint.
 static func surface(kind: String, color := Color.WHITE) -> StandardMaterial3D:
 	var key := "surface:%s:%s" % [kind, color.to_html()]
 	if _cache.has(key):
@@ -320,6 +323,17 @@ static func surface(kind: String, color := Color.WHITE) -> StandardMaterial3D:
 			m = _new(key, Color8(20, 20, 21), 0.75)
 			_normal(m, "orange_peel_normal", 0.7)
 			_triplanar(m, PEEL_SCALE)
+		"windwall":
+			# A scrim's knitted mesh: see-through, in a fine square grid.
+			m = _new(key, Color(color, 0.55), 0.8)
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			_normal(m, "grid_normal", 0.8)
+			_triplanar(m, GRID_SCALE)
+		"drape":
+			# Heavy stage cloth: matte, hanging in deep pleats.
+			m = _new(key, color, 0.95)
+			_normal(m, "pleat_normal", 1.0)
+			_triplanar(m, PLEAT_SCALE)
 		_:  # "painted"
 			m = _new(key, color, 0.45)
 	_put(key, m)

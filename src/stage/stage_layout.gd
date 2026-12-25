@@ -7,6 +7,13 @@ class_name StageLayout
 const RISER_TOP := "carpet"
 ## Metres on a side of a PA wing Built for you lays out.
 const WING := 2.0
+## Metres the roof canopy reaches past the stage and its PA wings on every
+## side, and its clear height, as Built for you puts it up.
+const CANOPY_MARGIN := 0.6
+const CANOPY_CLEAR := 6.0
+## The walls Built for you hangs a scrim on, and the scrim.
+const CANOPY_WALLS := ["back_wall", "left_wall", "right_wall"]
+const CANOPY_SCRIM := {"kind": "mesh", "colour": "#141414"}
 
 
 ## The decks that tile a `width` × `depth` rectangle (whole grid steps of
@@ -109,3 +116,30 @@ static func _spec(d: Dictionary, dx: float, dz: float, params: Dictionary, built
 	var p := params.duplicate()
 	p["size"] = d["size"]
 	return {"type": "stage_deck", "params": p, "placement": KitDoc.floor_placement(dx + d["x"], dz + d["z"], d["rot_y"]), "built": built}
+
+
+## The roof canopy Built for you puts up over the stage `tops`
+## (StageSurface.tops): centred on the stage's and the PA wings' tops,
+## covering them with CANOPY_MARGIN to spare on every side, within its own
+## limits (so a 24 m canopy covers the 20 m stage with its wings exactly),
+## with no turn, CANOPY_CLEAR clear.
+static func canopy(tops: Array) -> Dictionary:
+	var t := PartRegistry.get_type("roof_canopy")
+	var box := StageSurface.outline({"surface": tops}, ["the stage", "the PA wing"])
+	var c := box.get_center()
+	var params := {
+		"width": t.param("width").clamp_value(box.size.x + CANOPY_MARGIN * 2.0, false),
+		"depth": t.param("depth").clamp_value(box.size.z + CANOPY_MARGIN * 2.0, false),
+		"clear": CANOPY_CLEAR,
+	}
+	return {"type": "roof_canopy", "params": params, "placement": KitDoc.floor_placement(c.x, c.z), "built": "canopy"}
+
+
+## The scrims Built for you hangs on canopy `canopy_id`'s walls
+## (CANOPY_WALLS), each CANOPY_SCRIM: the user's, not built.
+static func canopy_scrims(canopy_id: String) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for wall: String in CANOPY_WALLS:
+		out.append({"type": "scrim_wall", "params": CANOPY_SCRIM.duplicate(), "built": "",
+			"placement": KitDoc.mount_placement(canopy_id, wall, 0.5, RoofCanopy.WALLS[wall])})
+	return out

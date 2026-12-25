@@ -38,6 +38,7 @@ static func _types() -> Array[PartType]:
 		DrumRug.new(),
 		StageDeck.new(), PaWing.new(), LoadingDock.new(), StageStairs.new(), LoadingRamp.new(),
 		BoxTruss.new(), TrussCorner.new(), TrussTower.new(), ChainHoist.new(),
+		RoofCanopy.new(), ScrimWall.new(),
 		AcousticPanel.new("wall_panel"), AcousticPanel.new("ceiling_panel"), BassTrap.new(),
 	]
 

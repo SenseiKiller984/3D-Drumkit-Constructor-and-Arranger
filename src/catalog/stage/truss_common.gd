@@ -90,16 +90,22 @@ static func bounds(pts: PackedVector2Array) -> Rect2:
 ## Whether the convex polygon `pts` (on X, Z, in order round it) and `r`
 ## overlap by more than `slack` across every way they could be apart.
 static func reaches_over(pts: PackedVector2Array, r: Rect2, slack: float) -> bool:
-	var box := PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)])
+	return overlaps(pts, PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]), slack)
+
+
+## Whether the convex polygons `a` and `b` (on X, Z, each in order round
+## it) overlap by more than `slack` across every way they could be apart.
+static func overlaps(a: PackedVector2Array, b: PackedVector2Array, slack: float) -> bool:
 	var axes: Array[Vector2] = [Vector2(1, 0), Vector2(0, 1)]
-	for i in pts.size():
-		var e := pts[(i + 1) % pts.size()] - pts[i]
-		if e.length() > 1e-9:
-			axes.append(Vector2(-e.y, e.x).normalized())
+	for pts in [a, b]:
+		for i in pts.size():
+			var e: Vector2 = pts[(i + 1) % pts.size()] - pts[i]
+			if e.length() > 1e-9:
+				axes.append(Vector2(-e.y, e.x).normalized())
 	for ax in axes:
-		var a := _span(pts, ax)
-		var b := _span(box, ax)
-		if minf(a.y, b.y) - maxf(a.x, b.x) <= slack:
+		var sa := _span(a, ax)
+		var sb := _span(b, ax)
+		if minf(sa.y, sb.y) - maxf(sa.x, sb.x) <= slack:
 			return false
 	return true
 
@@ -201,15 +207,42 @@ static func pick_spot(truss: Dictionary, socket_id: String, along: float) -> Var
 ## along each side between the rungs. Each kind of tube is one mesh (one
 ## tube repeated), so a truss draws in three, all within its SIZE section.
 static func add_truss(root: Node3D, xf: Transform3D, length: float, mat: Material, name: String = "Truss") -> void:
+	var tubes := _tubes(length, xf)
+	put(root, name + "Chords", rod(length, CHORD_R), tubes["chords"], mat)
+	put(root, name + "Rungs", rod(CHORD_AT * 2.0, LACE_R), tubes["rungs"], mat)
+	put(root, name + "Lacing", rod(tubes["lace"], LACE_R), tubes["lacing"], mat)
+
+
+## A box truss `length` long along +Y, centred, as add_truss draws it, as
+## one mesh with tangents of its own, for long runs of it (RoofCanopy): put
+## together natively, with the rungs' and lacing's tubes 6-sided and open,
+## so a 24 m run builds in milliseconds. Share it between runs as long.
+static func run_mesh(length: float) -> ArrayMesh:
+	var tubes := _tubes(length, Transform3D.IDENTITY)
+	var st := SurfaceTool.new()
+	var chord := rod(length, CHORD_R)
+	for xf: Transform3D in tubes["chords"]:
+		st.append_from(chord, 0, xf)
+	for kind in [["rungs", CHORD_AT * 2.0], ["lacing", tubes["lace"]]]:
+		var tube := _open_tube(kind[1], LACE_R)
+		for xf: Transform3D in tubes[kind[0]]:
+			st.append_from(tube, 0, xf)
+	var out := st.commit()
+	out.set_meta("tangents", true)
+	return out
+
+
+## Where a `length` truss's tubes go, along local +Y of `xf`: "chords",
+## "rungs" and "lacing" (each rod's transforms), and "lace", a lacing
+## tube's length.
+static func _tubes(length: float, xf: Transform3D) -> Dictionary:
 	var c := CHORD_AT
-	var h := length * 0.5
 	var chords: Array[Transform3D] = []
 	for corner: Vector2 in [Vector2(-c, -c), Vector2(c, -c), Vector2(c, c), Vector2(-c, c)]:
 		chords.append(xf * Transform3D(Basis.IDENTITY, Vector3(corner.x, 0.0, corner.y)))
-	put(root, name + "Chords", rod(length, CHORD_R), chords, mat)
 	# Each side lies across one axis (x or z) at ±c, its two chords at ±c on
 	# the other.
-	var end := h - CHORD_R
+	var end := length * 0.5 - CHORD_R
 	var rungs: Array[Transform3D] = []
 	var lacing: Array[Transform3D] = []
 	var bays := maxi(1, roundi(end * 2.0 / BAY))
@@ -226,8 +259,20 @@ static func add_truss(root: Node3D, xf: Transform3D, length: float, mat: Materia
 			var b := face + Vector3(0, -end + step * (i + 1), 0) + across * c * flip
 			lacing.append(xf * between(a, b))
 		k += 1
-	put(root, name + "Rungs", rod(c * 2.0, LACE_R), rungs, mat)
-	put(root, name + "Lacing", rod(sqrt(step * step + c * c * 4.0), LACE_R), lacing, mat)
+	return {"chords": chords, "rungs": rungs, "lacing": lacing, "lace": sqrt(step * step + c * c * 4.0)}
+
+
+## A 6-sided open tube `length` long along +Y, centred.
+static func _open_tube(length: float, radius: float) -> Mesh:
+	var cm := CylinderMesh.new()
+	cm.top_radius = radius
+	cm.bottom_radius = radius
+	cm.height = length
+	cm.radial_segments = 6
+	cm.rings = 0
+	cm.cap_top = false
+	cm.cap_bottom = false
+	return cm
 
 
 ## A rod's transform from `a` to `b`: a mesh along +Y, centred, placed to
