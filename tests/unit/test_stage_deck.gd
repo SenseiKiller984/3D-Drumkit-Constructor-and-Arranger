@@ -209,10 +209,13 @@ func test_ground_pieces_stand_at_zero() -> void:
 	d["environment"]["riser"]["x"] = 0.0
 	d["environment"]["riser"]["z"] = 0.0
 	d["items"].append({"id": "seat", "type": "throne", "params": PartRegistry.get_type("throne").defaults(), "placement": KitDoc.floor_placement(0, 0), "locked": false})
+	StageRules.sync(d)
 	var w := KitWorld.compute(d)
 	assert_eq((w["xforms"]["deck"] as Transform3D).origin.y, 0.0, "a deck on the riser's spot")
 	assert_near((w["xforms"]["seat"] as Transform3D).origin.y, 0.4, 1e-6, "the throne stands on the riser")
 	d["environment"]["mode"] = "stage"
+	StageRules.relay(d)
+	StageRules.sync(d)
 	w = KitWorld.compute(d)
 	assert_eq((w["xforms"]["deck"] as Transform3D).origin.y, 0.0, "a deck on the stage's spot")
 	var pl: Dictionary = d["items"][0]["placement"]

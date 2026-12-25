@@ -25,34 +25,50 @@ func test_new_ids_are_unique() -> void:
 		seen[id] = true
 
 
+## `d` built by hand, with its stage laid out and its surface worked out, as
+## the store keeps a kit (StageRules.relay, then sync). Its environment.
+func _laid(d: Dictionary) -> Dictionary:
+	StageRules.relay(d)
+	StageRules.sync(d)
+	return d["environment"]
+
+
 func test_surface_heights_floor_stage_riser() -> void:
-	var env: Dictionary = KitDoc.new_doc()["environment"]
+	var d := KitDoc.new_doc()
+	var env := _laid(d)
 	assert_eq(KitWorld.surface_height(env, 0, 0), 0.0)
 	# The 8 x 6 m stage a metric kit's first visit gives.
 	env["deck_set"] = "metric"
 	env["stage"] = StageRules.defaults("stage", "metric")
 	env["mode"] = "stage"
+	_laid(d)
 	assert_near(KitWorld.surface_height(env, 0, 0), 0.6)
 	assert_near(KitWorld.surface_height(env, 4.0, 0), 0.6)
 	assert_eq(KitWorld.surface_height(env, 4.01, 0), 0.0)
 	env["riser"]["enabled"] = true
+	_laid(d)
 	assert_near(KitWorld.surface_height(env, 1.0, 1.0), 1.0)
 	env["mode"] = "floor"
+	_laid(d)
 	assert_near(KitWorld.surface_height(env, 1.0, 1.0), 0.4)
 	assert_eq(KitWorld.surface_height(env, 1.3, 0), 0.0)
 
 
 func test_riser_off_the_stage_stands_on_the_hall_floor() -> void:
-	var env: Dictionary = KitDoc.new_doc()["environment"]
+	var d := KitDoc.new_doc()
+	var env: Dictionary = d["environment"]
 	env["mode"] = "stage"
 	env["riser"]["enabled"] = true
 	env["riser"]["x"] = 6.0
+	_laid(d)
 	assert_near(KitWorld.surface_height(env, 6.0, 0.0), 0.4)
+	assert_eq(KitWorld.riser_base(env), 0.0)
 
 
 func test_floor_item_sits_on_surface_and_rotates() -> void:
 	var doc := FixtureTypes.doc_with([{"id": "a", "type": "fx_post", "params": {"height": 100.0}, "placement": KitDoc.floor_placement(1, 2, 90)}])
 	doc["environment"]["mode"] = "stage"
+	_laid(doc)
 	var w: Transform3D = KitWorld.compute(doc)["xforms"]["a"]
 	assert_vec_near(w.origin, Vector3(1, 0.6, 2))
 	assert_vec_near(w.basis.z, Vector3(1, 0, 0))
@@ -130,10 +146,10 @@ func test_compute_subtree_finds_new_orphans() -> void:
 
 
 func _env(mode: String, riser: bool) -> Dictionary:
-	var env: Dictionary = KitDoc.new_doc()["environment"]
-	env["mode"] = mode
-	env["riser"]["enabled"] = riser
-	return env
+	var d := KitDoc.new_doc()
+	d["environment"]["mode"] = mode
+	d["environment"]["riser"]["enabled"] = riser
+	return _laid(d)
 
 
 func test_a_ray_meets_the_floor() -> void:

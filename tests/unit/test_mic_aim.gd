@@ -89,6 +89,7 @@ func test_on_boom_measures_the_pivot_from_the_floor_under_the_foot() -> void:
 	var kit := KitDoc.new_doc()
 	var riser: Dictionary = kit["environment"]["riser"]
 	riser.merge({"enabled": true, "x": 0.8, "z": 0.2, "width": 1.0, "depth": 1.0, "height": 0.4}, true)
+	StageRules.sync(kit)
 	var target := Vector3(0.2, 1.15, -0.1)
 	var dir := (Vector3(0, 1.02, -0.1) - target).normalized()
 	var r := MicAim.on_boom("boom_mic_stand", Vector2(0.8, 0.2), "instrument_mic", target, dir, kit["environment"])

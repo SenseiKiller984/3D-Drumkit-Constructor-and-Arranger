@@ -104,6 +104,7 @@ func test_the_floor_leg_steps_at_a_riser_edge() -> void:
 	_mic(b, 0, 0, box)
 	var doc := b.doc("t")
 	doc["environment"]["riser"] = {"enabled": true, "width": 2.4, "depth": 2.4, "height": 0.4, "x": 0.0, "z": 0.0}
+	StageRules.sync(doc)
 	var runs := _runs(doc)
 	assert_eq(runs.size(), 1)
 	if runs.size() != 1:
@@ -123,10 +124,12 @@ func test_a_snake_on_a_stage_crosses_the_stage_front() -> void:
 	var desk := b.on_floor("mixing_console", 100, -1100)
 	var box := b.on_floor("stage_box", 250, 0, 0, {"console": desk})
 	var doc := b.doc("t")
-	# The 8 x 6 m stage a metric kit's first visit gives.
+	# The 8 x 6 m stage a metric kit's first visit gives, laid in decks.
 	doc["environment"]["deck_set"] = "metric"
 	doc["environment"]["stage"] = StageRules.defaults("stage", "metric")
 	doc["environment"]["mode"] = "stage"
+	StageRules.relay(doc)
+	StageRules.sync(doc)
 	var runs := _runs(doc)
 	assert_eq(runs.size(), 1)
 	if runs.size() != 1:
@@ -340,10 +343,12 @@ func test_a_snake_leaves_by_the_side_nearest_the_console() -> void:
 	var desk := b.on_floor("mixing_console", 100, 900)
 	b.on_floor("stage_box", 250, 0, 0, {"console": desk})
 	var doc := b.doc("t")
-	# The 8 x 6 m stage a metric kit's first visit gives.
+	# The 8 x 6 m stage a metric kit's first visit gives, laid in decks.
 	doc["environment"]["deck_set"] = "metric"
 	doc["environment"]["stage"] = StageRules.defaults("stage", "metric")
 	doc["environment"]["mode"] = "stage"
+	StageRules.relay(doc)
+	StageRules.sync(doc)
 	var runs := _runs(doc)
 	assert_eq(runs.size(), 1)
 	if runs.size() != 1:

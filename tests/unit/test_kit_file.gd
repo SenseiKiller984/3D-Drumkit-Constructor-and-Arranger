@@ -19,6 +19,7 @@ func _sample_doc() -> Dictionary:
 		if it.has("built"):
 			it["id"] = "deck%d" % n
 			n += 1
+	StageRules.sync(d)
 	return d
 
 
@@ -519,8 +520,9 @@ func test_v5_round_trip() -> void:
 	env["room"]["saved"] = {"floor": RoomRules.defaults("floor"), "outdoor": outdoor_room}
 	d["items"] = [_box("b1", 0.0, "stage"), _box("b2", 6.0, "riser"), _box("b3", 7.0)]
 	# As the app keeps it: Deck by deck lays the riser out from its settings,
-	# its first deck taking b2's id.
+	# its first deck taking b2's id, and the surface follows the decks.
 	StageRules.relay(d)
+	StageRules.sync(d)
 	assert_eq(d["items"].map(func(it: Dictionary) -> String: return it.get("built", "")), ["stage", "riser", "riser", "riser", ""])
 	assert_eq(d["items"][1]["id"], "b2")
 	var r := KitFile.parse(KitFile.serialize(d))

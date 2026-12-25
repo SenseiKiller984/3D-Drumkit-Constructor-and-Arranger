@@ -20,6 +20,8 @@ const DECIMALS := 9
 
 static func serialize(doc: Dictionary) -> String:
 	var out: Dictionary = _rounded(doc)
+	# Worked out from the decks again on load (StageRules.sync).
+	(out["environment"] as Dictionary).erase("surface")
 	# Always written, so the kit opens the same everywhere.
 	for it in out["items"]:
 		var value := Importance.of(doc, it)
@@ -124,7 +126,7 @@ static func parse(text: String) -> Dictionary:
 			id = KitDoc.new_id()
 		seen_ids[id] = true
 		var params: Dictionary = r["params"] if typeof(r.get("params")) == TYPE_DICTIONARY else {}
-		var clean := ParamDef.sanitize(t.params, params, doc["free_mode"])
+		var clean := _clean_params(t, params, doc)
 		if r.get(_FROM_CYMBAL, false) and params.has("size") and clean["size"] != params["size"]:
 			resized += 1
 		var item := {
@@ -173,12 +175,16 @@ static func parse(text: String) -> Dictionary:
 		notes.append("Removed 1 piece whose mount was missing." if removed == 1 else "Removed %d pieces whose mount was missing." % removed)
 	if homeless > 0:
 		notes.append("Removed 1 room piece that had no valid place." if homeless == 1 else "Removed %d room pieces that had no valid place." % homeless)
+	# A size off the deck grid snaps to it first, so the hall fits round it.
+	StageRules.snap_sizes(doc)
 	RoomRules.enforce(doc)
 	RoomRules.place_pieces(doc)
 	RoomRules.keep_pieces_inside(doc)
-	RoomRules.sync_trap_heights(doc)
-	# The Built for you pieces come from the settings, whatever the file had.
+	# The Built for you pieces come from the settings, whatever the file had,
+	# and the surface from the decks; a trap stands on that surface.
 	StageRules.relay(doc)
+	StageRules.sync(doc)
+	RoomRules.sync_trap_heights(doc)
 	return {"doc": doc, "notes": notes}
 
 
@@ -263,6 +269,21 @@ static func load_path(path: String) -> Dictionary:
 	if text == "" and FileAccess.get_open_error() != OK:
 		return {"error": "Couldn't read %s." % shown}
 	return parse(text)
+
+
+## A file's `params` for a piece of type `t`, made safe as ParamDef.sanitize
+## makes them; but a choice the file leaves out or has wrong starts as a new
+## piece from the catalog would in kit `doc` (PartType.defaults_in): a deck
+## of a size there is no such deck of is its deck set's full deck.
+static func _clean_params(t: PartType, params: Dictionary, doc: Dictionary) -> Dictionary:
+	var clean := ParamDef.sanitize(t.params, params, doc["free_mode"])
+	var start := {}
+	for d: ParamDef in t.params:
+		if d.kind == "enum" and not d.option_values().has(params.get(d.key)):
+			if start.is_empty():
+				start = t.defaults_in(doc)
+			clean[d.key] = start[d.key]
+	return clean
 
 
 static func _clean_placement(p: Variant) -> Dictionary:

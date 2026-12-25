@@ -141,6 +141,7 @@ func test_riser_is_drawn_where_pieces_stand() -> void:
 		env["riser"]["x"] = c[1]
 		env["riser"]["z"] = c[2]
 		StageRules.relay(d)
+		StageRules.sync(d)
 		var sv := StageView.new()
 		sv.apply(env)
 		var top := sv.riser_top()

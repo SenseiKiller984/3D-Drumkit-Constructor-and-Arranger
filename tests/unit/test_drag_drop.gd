@@ -160,7 +160,7 @@ func test_nothing_to_show_hides_the_preview() -> void:
 
 func test_on_stage_the_preview_stands_on_the_deck() -> void:
 	var s := _empty_store()
-	s.doc["environment"]["mode"] = "stage"
+	s.set_setting("environment.mode", "stage")
 	var h := float(s.doc["environment"]["stage"]["height"])
 	var p := DragPreview.new()
 	p.show_result(DropPlan.compute(s, "floor_tom", "", Vector2.ZERO))

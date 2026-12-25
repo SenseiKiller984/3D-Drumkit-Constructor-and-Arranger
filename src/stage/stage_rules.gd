@@ -40,14 +40,14 @@ static func clean(raw: Variant, mode: String, deck_set: String) -> Dictionary:
 ## and the riser's width and depth snap to the deck grid (a stage slider with
 ## the walls on stays inside the hall, as the hall's limit has it), then, on
 ## a stage, a change to the setting, the deck set, the stage or the riser lays
-## the Built for you pieces out again (relay).
+## the Built for you pieces out again (relay). Last the surface follows
+## (sync), so what reads it next (a trap's height) sees the new stage.
 static func after_setting(doc: Dictionary, path: String) -> void:
 	snap_sizes(doc, path.begins_with("environment.stage."))
-	if not Setting.has_stage(doc["environment"]):
-		return
-	if path in ["environment.mode", "environment.deck_set"] or path.begins_with("environment.stage.") \
-			or path.begins_with("environment.riser."):
+	if Setting.has_stage(doc["environment"]) and (path in ["environment.mode", "environment.deck_set"]
+			or path.begins_with("environment.stage.") or path.begins_with("environment.riser.")):
 		relay(doc)
+	sync(doc)
 
 
 ## The stage's and the riser's width and depth to the nearest whole steps of
@@ -78,16 +78,15 @@ static func snap_sizes(doc: Dictionary, in_hall: bool = false) -> void:
 
 ## Lays the Built for you pieces out again from the settings: with build
 ## "auto" the stage's and the riser's ("built" "stage" and "riser"), with
-## "decks" the riser's alone. The old pieces' ids go to the new ones in
-## order, so a piece that only moved is moved, not rebuilt; any more get new
-## ids. The new pieces take the old ones' place in the item order.
+## "decks" the riser's alone. The riser stands on the highest top under its
+## centre of the stage pieces it doesn't build (StageSurface.under): the
+## stage just laid out, or the decks laid by hand. The old pieces' ids go to
+## the new ones in order, so a piece that only moved is moved, not rebuilt;
+## any more get new ids. The new pieces take the old ones' place in the item
+## order.
 static func relay(doc: Dictionary) -> void:
 	var env: Dictionary = doc["environment"]
 	var kinds := ["riser"] if env["stage"]["build"] == "decks" else ["stage", "riser"]
-	var specs: Array[Dictionary] = []
-	if kinds.has("stage"):
-		specs.append_array(StageLayout.stage_specs(env))
-	specs.append_array(StageLayout.riser_specs(env))
 	var old_ids: Array[String] = []
 	var kept: Array = []
 	var at := -1
@@ -101,8 +100,21 @@ static func relay(doc: Dictionary) -> void:
 	if at < 0:
 		at = kept.size()
 	var fresh: Array = []
-	for i in specs.size():
-		var spec := specs[i]
+	if kinds.has("stage"):
+		_add_built(doc, fresh, StageLayout.stage_specs(env), old_ids)
+	var riser: Dictionary = env["riser"]
+	if Setting.has_stage(env) and riser["enabled"]:
+		var below := StageSurface.tops({"environment": env, "items": kept + fresh})
+		var base := StageSurface.under(below, float(riser["x"]), float(riser["z"]))
+		_add_built(doc, fresh, StageLayout.riser_specs(env, base), old_ids)
+	doc["items"] = kept.slice(0, at) + fresh + kept.slice(at)
+
+
+## `specs` as built pieces at the end of `fresh`, taking the next of
+## `old_ids` while there are any.
+static func _add_built(doc: Dictionary, fresh: Array, specs: Array[Dictionary], old_ids: Array[String]) -> void:
+	for spec in specs:
+		var i := fresh.size()
 		var t := PartRegistry.get_type(spec["type"])
 		fresh.append({
 			"id": old_ids[i] if i < old_ids.size() else KitDoc.new_id(),
@@ -112,4 +124,76 @@ static func relay(doc: Dictionary) -> void:
 			"locked": false,
 			"built": spec["built"],
 		})
-	doc["items"] = kept.slice(0, at) + fresh + kept.slice(at)
+
+
+## Works out what follows from the stage pieces: each deck's legs reach the
+## highest other top under its centre lower than its own by at least a
+## deck's frame (StageDecks.THICKNESS), or the ground; then
+## environment.surface is the setting's tops (StageSurface.tops). When
+## `before` (the kit this one was made from) has the same stage pieces, the
+## same setting and the same riser, its surface is the surface: a drum drag
+## does no stage work.
+static func sync(doc: Dictionary, before: Dictionary = {}) -> void:
+	var env: Dictionary = doc["environment"]
+	if not before.is_empty() and _same_stage(doc, before):
+		env["surface"] = before["environment"]["surface"]
+		return
+	var tops := StageSurface.tops(doc)
+	var decks := {}
+	for it: Dictionary in doc["items"]:
+		if it["type"] == "stage_deck":
+			decks[it["id"]] = it
+	if not decks.is_empty():
+		var base_def := PartRegistry.get_type("stage_deck").param("base")
+		# A deck no higher than the lowest top over it stands on the ground.
+		var lowest := INF
+		for top in tops:
+			if top["stand"]:
+				lowest = minf(lowest, float(top["y"]))
+		for top in tops:
+			var deck: Dictionary = decks.get(top["id"], {})
+			if deck.is_empty():
+				continue
+			var y := float(top["y"])
+			var under := 0.0
+			if y - StageDecks.THICKNESS + StageSurface.EDGE >= lowest:
+				var cx := (float(top["x0"]) + float(top["x1"])) * 0.5
+				var cz := (float(top["z0"]) + float(top["z1"])) * 0.5
+				# Rounded to a micrometre, so float noise never reaches the leg rules.
+				under = roundf(StageSurface.under(tops, cx, cz, y) * 1e6) / 1e6
+			var base: float = base_def.clamp_value(under, doc["free_mode"])
+			deck["params"]["base"] = base
+			top["base"] = base
+	env["surface"] = tops
+
+
+## Whether `a` and `b` have the same stage pieces in the same order (each
+## the same item: id, type, params, placement, build mark), the same setting
+## and the same riser, and `b` a surface.
+static func _same_stage(a: Dictionary, b: Dictionary) -> bool:
+	var ea: Dictionary = a["environment"]
+	var eb: Dictionary = b["environment"]
+	if not eb.has("surface") or ea["mode"] != eb["mode"] or ea["riser"] != eb["riser"]:
+		return false
+	var ia: Array = a["items"]
+	var ib: Array = b["items"]
+	if ia.size() == ib.size():
+		# Most edits change a piece or two in place: only those need a look.
+		for i in ia.size():
+			if ia[i] != ib[i] and (Setting.is_stage_type(ia[i]["type"]) or Setting.is_stage_type(ib[i]["type"])):
+				return false
+		return true
+	var j := 0
+	for it: Dictionary in ia:
+		if not Setting.is_stage_type(it["type"]):
+			continue
+		while j < ib.size() and not Setting.is_stage_type(ib[j]["type"]):
+			j += 1
+		if j >= ib.size() or it != ib[j]:
+			return false
+		j += 1
+	while j < ib.size():
+		if Setting.is_stage_type(ib[j]["type"]):
+			return false
+		j += 1
+	return true

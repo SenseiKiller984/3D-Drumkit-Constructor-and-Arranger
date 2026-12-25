@@ -6,7 +6,9 @@ extends RefCounted
 ## notice. Pieces already through each other (a file made elsewhere) can
 ## still be edited, as long as no new pair goes through. With the walls on,
 ## the walls stop pieces the same way (RoomFit). Loading, replacing the kit
-## and undo/redo are never checked.
+## and undo/redo are never checked. Every kit the store lands has its
+## surface in step with its decks (StageRules.sync), so undo and redo bring
+## back the surface with the kit.
 
 signal changed(reason: String)  # "load" | "items" | "params" | "importance" | "settings" | "undo" | "redo"
 signal notice(text: String)
@@ -73,6 +75,7 @@ var _gesture_snapshot_taken := false
 
 func _init(initial: Dictionary = {}) -> void:
 	doc = initial.duplicate(true) if not initial.is_empty() else KitDoc.new_doc()
+	StageRules.sync(doc)
 
 
 # --- history -------------------------------------------------------------
@@ -115,6 +118,7 @@ func redo() -> bool:
 
 func load_doc(d: Dictionary) -> void:
 	doc = d.duplicate(true)
+	StageRules.sync(doc)
 	_undo.clear()
 	_redo.clear()
 	changed.emit("load")
@@ -124,6 +128,7 @@ func load_doc(d: Dictionary) -> void:
 func replace_doc(d: Dictionary) -> void:
 	_snapshot()
 	doc = d.duplicate(true)
+	StageRules.sync(doc)
 	changed.emit("load")
 
 
@@ -211,6 +216,7 @@ func try_add(specs: Array, updates: Dictionary = {}, find_room: bool = false, ba
 			unplugged.append(id)
 		refs[spec.get("ref", id)] = id
 		ids.append(id)
+	StageRules.sync(work, from)
 	RoomRules.sync_trap_heights(work)
 	var moved := {}
 	for id in ids:
@@ -238,6 +244,7 @@ func try_add(specs: Array, updates: Dictionary = {}, find_room: bool = false, ba
 func commit(work: Dictionary) -> void:
 	if work == doc:
 		return
+	StageRules.sync(work, doc)
 	_snapshot()
 	doc = work
 	changed.emit("items")
@@ -304,6 +311,7 @@ func _with_params(idx: int, id: String, params: Dictionary) -> Dictionary:
 	var work: Dictionary = doc.duplicate(true)
 	work["items"][idx]["params"] = params
 	_drop_children_without_socket(work, id)
+	StageRules.sync(work, doc)
 	return work
 
 
@@ -337,6 +345,7 @@ func set_placement(id: String, placement: Dictionary) -> String:
 	var work: Dictionary = doc.duplicate(true)
 	work["items"][idx]["placement"] = clean
 	work["items"][idx]["type"] = type_id
+	StageRules.sync(work, doc)
 	RoomRules.sync_trap_heights(work)
 	var reason := _new_overlap(work, {id: true}, {})
 	if reason != "":
@@ -357,7 +366,10 @@ func remove(ids: PackedStringArray) -> void:
 	if gone.is_empty():
 		return
 	_snapshot()
-	doc["items"] = doc["items"].filter(func(it): return not gone.has(it["id"]))
+	var work: Dictionary = doc.duplicate()
+	work["items"] = doc["items"].filter(func(it): return not gone.has(it["id"]))
+	StageRules.sync(work, doc)
+	doc = work
 	changed.emit("items")
 	var carried := 0
 	for id in gone:
@@ -464,6 +476,7 @@ func _floor_edit(targets: Array[int], fn: Callable, f: float) -> Dictionary:
 	var work: Dictionary = doc.duplicate(true)
 	for idx in targets:
 		fn.call(work["items"][idx]["placement"], f)
+	StageRules.sync(work, doc)
 	return work
 
 
@@ -518,6 +531,7 @@ func duplicate_items(ids: PackedStringArray) -> PackedStringArray:
 		if holder != "" and KitDoc.index_of(doc, holder) < 0:
 			copied[holder] = true
 			new_root = holder
+		StageRules.sync(work, doc)
 		RoomRules.sync_trap_heights(work)
 		var check := {}
 		if _new_overlap(work, copied, check) != "" and not _find_room(work, new_root, copied, check):
@@ -573,6 +587,7 @@ func _placement_for_copy(work: Dictionary, item: Dictionary, world: Dictionary) 
 func mirror_kit() -> void:
 	var work := KitMirror.mirrored(doc)
 	StageRules.relay(work)
+	StageRules.sync(work, doc)
 	var all := {}
 	for it in doc["items"]:
 		all[it["id"]] = true
@@ -635,6 +650,7 @@ func set_setting(path: String, value: Variant) -> void:
 	for i in keys.size() - 1:
 		target = target[keys[i]]
 	target[keys[-1]] = v
+	# Which syncs the surface too (StageRules.after_setting).
 	RoomRules.after_setting(work, path, before)
 	# A limit may put the value straight back: then there is nothing to undo,
 	# but whoever showed the value still has to hear.
@@ -755,6 +771,9 @@ static func _changed(base: Dictionary, changes: Array) -> Dictionary:
 				_:
 					refuse.call("A %s can't go there." % t.name.to_lower())
 		r["moved"][id] = true
+	# A setting's change has synced the surface already (RoomRules.after_setting).
+	if not r["moved"].is_empty():
+		StageRules.sync(work, base)
 	return r
 
 

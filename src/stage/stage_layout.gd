@@ -57,31 +57,21 @@ static func stage_specs(env: Dictionary) -> Array[Dictionary]:
 
 
 ## The riser's decks on a stage, laid out the same way over the riser's
-## rectangle, all at one height: the riser's base plus its height, with a
-## carpet top. None in Floor, where the riser is a plain box, nor when it is off.
-static func riser_specs(env: Dictionary) -> Array[Dictionary]:
+## rectangle, all at one height: `base`, what the riser stands on
+## (StageRules.relay works it out from the stage under it), plus the riser's
+## height, with a carpet top. None in Floor, where the riser is a plain box,
+## nor when it is off.
+static func riser_specs(env: Dictionary, base: float) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var riser: Dictionary = env["riser"]
 	if not Setting.has_stage(env) or not riser["enabled"]:
 		return out
-	var base := riser_base(env)
 	# A whole micrometre, so a leg is never a hair short of a leg rule's length.
 	var height := roundf((base + float(riser["height"])) * 1e6) / 1e6
 	var params := {"height": height, "top": RISER_TOP, "base": base}
 	for d in grid(float(riser["width"]), float(riser["depth"]), env["deck_set"]):
 		out.append(_spec(d, float(riser["x"]), float(riser["z"]), params, "riser"))
 	return out
-
-
-## What the riser stands on: on a stage, the stage's height when the riser's
-## centre is over the stage, else the ground (as KitWorld.riser_base has it
-## indoors).
-static func riser_base(env: Dictionary) -> float:
-	var stage: Dictionary = env["stage"]
-	var riser: Dictionary = env["riser"]
-	var over := absf(float(riser["x"])) <= float(stage["width"]) * 0.5 + 1e-9 \
-		and absf(float(riser["z"])) <= float(stage["depth"]) * 0.5 + 1e-9
-	return float(stage["height"]) if Setting.has_stage(env) and over else 0.0
 
 
 ## A deck of the grid `d`, moved by (dx, dz), as an item spec.

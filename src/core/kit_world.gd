@@ -2,56 +2,44 @@ class_name KitWorld
 ## Computes where every item of a kit document sits in the world.
 
 
-## Height of the surface under (x, z): riser top, stage top, or the hall floor.
+## Height of what a piece at (x, z) stands on: the highest top of
+## environment.surface there (the decks of the stage and the riser, or the
+## Floor's riser box), else the ground.
 static func surface_height(env: Dictionary, x: float, z: float) -> float:
-	var on_stage_mode: bool = env["mode"] == "stage"
-	var stage: Dictionary = env["stage"]
-	var riser: Dictionary = env["riser"]
-	if riser["enabled"] and _inside(x, z, riser["x"], riser["z"], riser["width"], riser["depth"]):
-		return riser_base(env) + float(riser["height"])
-	if on_stage_mode and _inside(x, z, 0.0, 0.0, stage["width"], stage["depth"]):
-		return float(stage["height"])
-	return 0.0
+	return float(StageSurface.top_at(env, x, z).get("y", 0.0))
 
 
-## Height the riser stands on: the stage deck when the stage is on and the
-## riser's centre is over it, else the hall floor.
+## Height the riser stands on, as environment.surface has it: its top less
+## its height (its decks all have one height; the Floor's box stands on the
+## ground). 0 with no riser.
 static func riser_base(env: Dictionary) -> float:
-	var stage: Dictionary = env["stage"]
-	var riser: Dictionary = env["riser"]
-	if env["mode"] == "stage" and _inside(riser["x"], riser["z"], 0.0, 0.0, stage["width"], stage["depth"]):
-		return float(stage["height"])
+	for top: Dictionary in env["surface"]:
+		if top["name"] == "the riser":
+			return maxf(0.0, float(top["y"]) - float(env["riser"]["height"]))
 	return 0.0
 
 
-## Where a ray first meets what pieces stand on: the riser (its top or a
-## side, which stands on its top edge), the stage deck the same way, or the
-## hall floor. The point's y is the height a piece there stands at. Null
+## Where a ray first meets what pieces stand on: a standing top of
+## environment.surface (its top, or a side, which stands on its top edge),
+## or the ground. The point's y is the height a piece there stands at. Null
 ## when the ray meets none of them.
 static func ray_surface_point(env: Dictionary, from: Vector3, dir: Vector3) -> Variant:
 	var best: Variant = Plane(Vector3.UP, 0.0).intersects_ray(from, dir)
-	var boxes: Array[AABB] = []
-	var stage: Dictionary = env["stage"]
-	if env["mode"] == "stage":
-		boxes.append(AABB(Vector3(-stage["width"] * 0.5, 0.0, -stage["depth"] * 0.5), Vector3(stage["width"], stage["height"], stage["depth"])))
-	var riser: Dictionary = env["riser"]
-	if riser["enabled"]:
-		var base := riser_base(env)
-		boxes.append(AABB(Vector3(riser["x"] - riser["width"] * 0.5, base, riser["z"] - riser["depth"] * 0.5), Vector3(riser["width"], riser["height"], riser["depth"])))
 	var top := 0.0
-	for box in boxes:
+	for t: Dictionary in env["surface"]:
+		if not t["stand"]:
+			continue
+		var y := float(t["y"])
+		var base := minf(float(t["base"]), y)
+		var box := AABB(Vector3(t["x0"], base, t["z0"]), Vector3(float(t["x1"]) - float(t["x0"]), y - base, float(t["z1"]) - float(t["z0"])))
 		var hit: Variant = box.intersects_ray(from, dir)
 		if hit != null and (best == null or from.distance_to(hit) < from.distance_to(best)):
 			best = hit
-			top = box.end.y
+			top = y
 	if best == null:
 		return null
 	var p: Vector3 = best
 	return Vector3(p.x, top, p.z)
-
-
-static func _inside(x: float, z: float, cx: float, cz: float, w: float, d: float) -> bool:
-	return absf(x - cx) <= w * 0.5 + 1e-9 and absf(z - cz) <= d * 0.5 + 1e-9
 
 
 ## {"xforms": {id: Transform3D}, "orphans": PackedStringArray}. Items whose parent
@@ -71,8 +59,13 @@ static func compute(doc: Dictionary) -> Dictionary:
 
 ## `world` (as compute gave it) with only `root_id` and what is mounted on it
 ## worked out again from `doc`: for an edit to that piece alone, which can't
-## move anything else. `world` itself is left alone.
+## move anything else. A piece that makes a top (StageSurface.SOURCES) moves
+## what stands on it, so then the whole kit is worked out again. `world`
+## itself is left alone.
 static func compute_subtree(doc: Dictionary, world: Dictionary, root_id: String) -> Dictionary:
+	var root := KitDoc.find_item(doc, root_id)
+	if StageSurface.SOURCES.has(root.get("type", "")):
+		return compute(doc)
 	var by_id := {}
 	var children := {}
 	for it in doc["items"]:

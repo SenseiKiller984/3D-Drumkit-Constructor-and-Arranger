@@ -21,6 +21,8 @@ static func new_doc(p_name: String = "Untitled kit") -> Dictionary:
 			"outdoor": {"time": "night", "crowd": 30.0},
 			"riser": {"enabled": false, "width": 2.4384, "depth": 2.4384, "height": 0.4, "x": 0.0, "z": 0.0},
 			"room": room,
+			# What pieces stand on, worked out from the decks (StageRules.sync).
+			"surface": [],
 		},
 		"drummer": {"visible": false, "height_cm": 175.0, "show_reach": false},
 		"items": [],
