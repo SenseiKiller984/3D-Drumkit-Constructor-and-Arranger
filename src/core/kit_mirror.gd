@@ -13,9 +13,10 @@ static func mirrored(doc: Dictionary) -> Dictionary:
 		# Room pieces belong to the room, which isn't mirrored.
 		if RoomPieces.is_room_piece(it):
 			continue
+		var t := PartRegistry.get_type(it["type"])
 		if p["kind"] == "floor":
 			p["x"] = 2.0 * c - float(p["x"])
-			p["rot_y"] = -float(p["rot_y"])
+			p["rot_y"] = t.mirror_turn(it["params"], float(p["rot_y"])) if t != null else -float(p["rot_y"])
 		else:
 			p["spin"] = -float(p["spin"])
 			var parent := KitDoc.find_item(doc, p["parent"])
@@ -30,7 +31,6 @@ static func mirrored(doc: Dictionary) -> Dictionary:
 					# A tube or line that mirrors onto itself runs across the
 					# centre line (a truss's chords): the other way along it.
 					p["along"] = 1.0 - float(p["along"])
-		var t := PartRegistry.get_type(it["type"])
 		if t != null:
 			it["params"] = mirror_params(t.params, it["params"])
 	var riser: Dictionary = d["environment"]["riser"]

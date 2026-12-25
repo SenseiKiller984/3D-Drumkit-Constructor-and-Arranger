@@ -83,6 +83,14 @@ func is_floor() -> bool:
 	return mounts_on.has("floor")
 
 
+## Degrees a floor piece turned `rot_y` turns once the kit is mirrored
+## across X (KitMirror): -rot_y, for a piece the same either side of its own
+## X. One that isn't (a 2-way truss corner, an L) turns to wherever its
+## mirror image lies.
+func mirror_turn(_p: Dictionary, rot_y: float) -> float:
+	return -rot_y
+
+
 func socket(p: Dictionary, socket_id: String) -> Socket:
 	for s in sockets(p):
 		if s.id == socket_id:

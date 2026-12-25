@@ -354,6 +354,8 @@ static func _rig_refusal(before: Dictionary, after: Dictionary) -> String:
 ## - one whose trim is under a standing top of the surface its footprint
 ##   reaches over (TrussCommon.reaches_over, by more than a micrometre):
 ##   THROUGH_STAGE;
+## - a tower taller than the hall indoors (its room height, walls on or
+##   off): CEILING;
 ## - a tower whose base plate reaches over a standing top: TOWER_ON_GROUND;
 ## - outdoors, a hoist with nothing to hang from (hoist_anchor): NO_ANCHOR.
 static func _rig_fault(doc: Dictionary, it: Dictionary) -> String:
@@ -366,6 +368,8 @@ static func _rig_fault(doc: Dictionary, it: Dictionary) -> String:
 	var low := 0.0
 	var pts: PackedVector2Array
 	if it["type"] == "truss_tower":
+		if not Setting.is_outdoor(env) and float(p["height"]) > float(env["room"]["height"]) + StageSurface.EDGE:
+			return CEILING
 		pts = TrussTower.plate_corners(it)
 	else:
 		low = float(p["trim"])
