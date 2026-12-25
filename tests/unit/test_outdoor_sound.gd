@@ -8,6 +8,9 @@ extends TestCase
 const NO_WALLS := "Outdoors: no walls to ring or boom"
 const OPEN_AIR := "Open air: nothing bounces back."
 const BOUNCES := "What the stage bounces back"
+## The note outdoors, the plan's wording; indoors RoomAnalysis.ESTIMATES.
+const OUTDOOR_NOTE := "Estimates from standard formulas, not a measurement."
+const TODAYS_NOTE := "Estimates from standard room formulas, not a measurement. Dampeners change how the room sounds, not how much sound gets out."
 ## The share of the sound each surface sends back.
 const SHARE := {"roof": 0.90, "mesh": 0.15, "solid": 0.95, "drape": 0.35}
 
@@ -204,6 +207,72 @@ func test_open_air_bounces_nothing() -> void:
 	assert_eq(_result(s)["bounces"], [{"text": OPEN_AIR, "db": 0.0}], "a canopy not over the kit")
 
 
+func _texts(r: Dictionary) -> Array:
+	return r["bounces"].map(func(b: Dictionary) -> String: return b["text"])
+
+
+## Under a roof each surface that bounces back to the drummer has its line,
+## however little it sends: Built for you's canopy, 6 m clear with mesh
+## walls, sends next to nothing to the ears, so both read "under 0.1 dB".
+func test_a_canopy_overhead_never_reads_open_air() -> void:
+	var s := _outdoor()
+	s.set_setting("environment.stage.canopy", true)
+	var canopies: Array = s.doc["items"].filter(func(it: Dictionary) -> bool: return it["type"] == "roof_canopy")
+	assert_eq(canopies.size(), 1, "setup: one canopy")
+	assert_eq([canopies[0]["params"]["width"], canopies[0]["params"]["depth"], canopies[0]["params"]["clear"]], [9.2, 7.2, 6.0], "setup: Built for you's canopy, 6 m clear")
+	var back := ""
+	for it: Dictionary in s.doc["items"]:
+		if it["type"] == "scrim_wall":
+			assert_eq(it["params"]["kind"], "mesh", "setup: mesh walls")
+			if it["placement"]["socket"] == "back_wall":
+				back = it["id"]
+	var r := _result(s)
+	assert_eq(_texts(r), ["The roof adds under 0.1 dB at your ears.", "The mesh back wall adds under 0.1 dB at your ears."], "the roof's line and the back wall's")
+	for b: Dictionary in r["bounces"]:
+		assert_true(float(b["db"]) > 0.0 and float(b["db"]) < 0.05, "%s: %s dB" % [b["text"], b["db"]])
+	assert_false(_texts(r).has(OPEN_AIR), "no open air under a roof")
+	var p := _panel(s)
+	p.show_results(r)
+	var labels := _labels(p)
+	for text: String in _texts(r):
+		assert_has(labels, text)
+	assert_false(labels.has(OPEN_AIR), "the page doesn't say open air either")
+	_free()
+	# A bounce of 0.05 dB or more keeps its tenths.
+	s.update_params(back, {"kind": "solid"})
+	var solid := _result(s)
+	var b := _bounce(solid, "The solid back wall adds ")
+	assert_true(float(b.get("db", 0.0)) >= 0.05, "setup: the solid wall sends 0.05 dB or more: %s" % [solid["bounces"]])
+	assert_eq(_texts(solid), ["The roof adds under 0.1 dB at your ears.", "The solid back wall adds %.1f dB at your ears." % b.get("db", 0.0)])
+
+
+## Deck by deck, with the kit outside the canopy's footprint: when neither
+## its roof nor its back wall reaches the drummer, it is open air. Behind
+## the stage, its back wall faces the kit and still reaches.
+func test_the_kit_outside_the_canopy_hears_open_air() -> void:
+	var s := _outdoor()
+	s.set_setting("environment.stage.build", "decks")
+	var canopy := s.add_item("roof_canopy", KitDoc.floor_placement(30.0, 0.0))
+	assert_true(canopy != "", "setup: a canopy beside the stage")
+	var back := s.add_item("scrim_wall", KitDoc.mount_placement(canopy, "back_wall", 0.5))
+	assert_true(back != "", "setup: with a back wall")
+	var world := KitWorld.compute(s.doc)
+	var it := KitDoc.find_item(s.doc, canopy)
+	var src := _centroid(RoomModel.sources(s.doc, world))
+	assert_false(RoofCanopy.covers(it, src.x, src.z), "setup: the kit outside its footprint")
+	for ear in RoomModel.ears(s.doc, world):
+		assert_false(RoofCanopy.covers(it, ear.x, ear.z), "setup: the drummer outside it")
+	assert_eq(_result(s)["bounces"], [{"text": OPEN_AIR, "db": 0.0}], "the kit beside the canopy: open air")
+	var p := _panel(s)
+	p.show_results(_result(s))
+	assert_has(_labels(p), OPEN_AIR)
+	_free()
+	assert_eq(s.set_placement(canopy, KitDoc.floor_placement(0.0, 20.0)), "", "setup: the canopy behind the stage")
+	it = KitDoc.find_item(s.doc, canopy)
+	assert_false(RoofCanopy.covers(it, src.x, src.z), "setup: still outside its footprint")
+	assert_eq(_texts(_result(s)), ["The mesh back wall adds under 0.1 dB at your ears."], "its roof sends nothing, its back wall a little")
+
+
 ## The roof is the canopy's footprint, so it bounces down onto the stage and
 ## the front of the crowd, not to the back of it. A low bare canopy over the
 ## kit: the roof is all that bounces.
@@ -390,7 +459,7 @@ func test_outdoor_room_page_hides_the_room() -> void:
 		assert_has(labels, NO_WALLS)
 		assert_false(labels.has("Turn on Walls to work out the room's acoustics"), what + ": the sound is worked out without walls")
 		assert_false(labels.has("Audience"), what + ": no Empty / Half / Full")
-		assert_eq(labels[-1], RoomAnalysis.ESTIMATES, what + ": the estimates note last")
+		assert_eq(labels[-1], OUTDOOR_NOTE, what + ": the outdoor note last")
 		p.fields["environment.room.playing"].set_display_value("loud")
 		assert_eq(s.doc["environment"]["room"]["playing"], "loud", what + ": the playing choice works")
 		s.set_setting("environment.room.playing", "medium")
@@ -402,6 +471,26 @@ func test_outdoor_room_page_hides_the_room() -> void:
 	p.refresh()
 	assert_eq(_labels(p), ["Turn on Walls to work out the room's acoustics"], "indoors the walls are needed")
 	_free()
+
+
+## Outdoors the note is the plan's, with no room in it; indoors today's note
+## stays word for word.
+func test_outdoors_the_note_leaves_the_room_out() -> void:
+	var p := _panel(_outdoor())
+	var labels := _labels(p)
+	assert_eq(labels[-1], OUTDOOR_NOTE, "the outdoor note")
+	assert_false(labels.has(TODAYS_NOTE), "not today's")
+	_free()
+	assert_eq(RoomAnalysis.ESTIMATES, TODAYS_NOTE, "today's note as it was")
+	for mode in ["floor", "stage"]:
+		var indoor := KitStore.new(StarterKits.build("Rock 5-piece"))
+		indoor.set_setting("environment.mode", mode)
+		indoor.set_setting("environment.room.enabled", true)
+		var q := _panel(indoor)
+		var shown := _labels(q)
+		assert_eq(shown[-1], TODAYS_NOTE, mode + ": today's note indoors")
+		assert_false(shown.has(OUTDOOR_NOTE), mode + ": not the outdoor one")
+		_free()
 
 
 func test_a_tip_with_changes_has_a_fix_button() -> void:

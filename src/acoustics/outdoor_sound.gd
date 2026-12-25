@@ -18,9 +18,9 @@ class_name OutdoorSound
 ## The share of the sound each surface sends back: the roof's PVC and each
 ## scrim kind (ScrimWall.KINDS).
 const SHARE := {"roof": 0.90, "mesh": 0.15, "solid": 0.95, "drape": 0.35}
-## A bounce adding less than this (dB) at the ears isn't listed: it would
-## read 0.0.
-const LISTED_DB := 0.05
+## A bounce adding less than this (dB) at the ears reads "under 0.1 dB":
+## to one decimal it would read 0.0.
+const SMALL_DB := 0.05
 ## A solid back wall adding this much (dB) or more at the ears gets the tip.
 ## One bounce can add at most 10·log10(1 + share), 2.9 dB for a solid wall
 ## (an image is always further from a listener on the kit's side than the
@@ -30,6 +30,8 @@ const TIP_DB := 1.0
 const NO_WALLS := "Outdoors: no walls to ring or boom"
 const BOUNCES := "What the stage bounces back"
 const OPEN_AIR := "Open air: nothing bounces back."
+## The note under the results outdoors (indoors RoomAnalysis.ESTIMATES).
+const ESTIMATES := "Estimates from standard formulas, not a measurement."
 ## Metres of slack round a surface's edges, for an image on its edge.
 const EDGE := 1e-6
 
@@ -45,7 +47,8 @@ static func level(at_1m: float, d: float) -> float:
 ##  "levels": [{"name", "db", "distance"}] at the drummer's ears and in the
 ##   crowd ("Front row", "Middle", "Back row"), distances from the kit,
 ##  "bounces": [{"text", "db"}] what the roof and the back wall add at the
-##   louder ear, or the one line OPEN_AIR,
+##   louder ear, one line each that bounces back there however little it
+##   sends, or the one line OPEN_AIR when neither does,
 ##  "verdict": {"title", "lines"},
 ##  "tips": [{"kind", "text", "spot": {}, "add": {}, "changes"}]}.
 ## With no kit, no levels, bounces, verdict or tips.
@@ -86,11 +89,12 @@ static func analyze(doc: Dictionary, world: Dictionary) -> Dictionary:
 	var tips := []
 	for i in surfaces.size():
 		var s: Dictionary = surfaces[i]
-		var adds := _db((ear["direct"] + ear["images"][i]) / ear["direct"])
-		if adds < LISTED_DB:
+		if float(ear["images"][i]) <= 0.0:
 			continue
+		var adds := _db((ear["direct"] + ear["images"][i]) / ear["direct"])
 		var what := "The roof" if s["kind"] == "roof" else "The %s back wall" % s["kind"]
-		bounces.append({"text": "%s adds %.1f dB at your ears." % [what, adds], "db": adds})
+		var much := "under 0.1" if adds < SMALL_DB else "%.1f" % adds
+		bounces.append({"text": "%s adds %s dB at your ears." % [what, much], "db": adds})
 		if s["kind"] == "solid" and adds >= TIP_DB:
 			tips.append({"kind": "outdoor_back_wall",
 				"text": "The solid back wall adds %.1f dB at your ears. A drape there would soak most of it up." % adds,

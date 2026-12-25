@@ -184,7 +184,7 @@ func _rebuild() -> void:
 	if stage:
 		_field(ParamDef.choice("environment.room.audience", "Audience", AUDIENCE, "empty"))
 	_section("Results")
-	_add_results_and_tips()
+	_add_results_and_tips(RoomAnalysis.ESTIMATES)
 
 
 ## Outdoors: no room size, materials or audience (in open air how full the
@@ -195,11 +195,11 @@ func _rebuild_outdoor() -> void:
 	_field(ParamDef.choice("environment.room.playing", "Playing", PLAYING, "medium"))
 	_section("Results")
 	_text(_body, OutdoorSound.NO_WALLS, "DimLabel")
-	_add_results_and_tips()
+	_add_results_and_tips(OutdoorSound.ESTIMATES)
 
 
-## The boxes show_results fills, the Tips section and the estimates note.
-func _add_results_and_tips() -> void:
+## The boxes show_results fills, the Tips section and the estimates `note`.
+func _add_results_and_tips(note: String) -> void:
 	_results = VBoxContainer.new()
 	_body.add_child(_results)
 	_section("Tips")
@@ -207,7 +207,7 @@ func _add_results_and_tips() -> void:
 	_tips.add_theme_constant_override("separation", 12)
 	_body.add_child(_tips)
 	_body.add_child(HSeparator.new())
-	_text(_body, RoomAnalysis.ESTIMATES, "DimLabel").add_theme_font_size_override("font_size", 12)
+	_text(_body, note, "DimLabel").add_theme_font_size_override("font_size", 12)
 
 
 func _fill_results(r: Dictionary) -> void:
