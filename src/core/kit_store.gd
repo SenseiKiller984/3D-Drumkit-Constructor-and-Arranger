@@ -27,7 +27,7 @@ const _SETTINGS := {
 	"environment.deck_set": {"type": TYPE_STRING, "options": ["metric", "imperial"]},
 	"environment.stage.width": {"type": TYPE_FLOAT, "min": 2.0, "max": 20.0},
 	"environment.stage.depth": {"type": TYPE_FLOAT, "min": 2.0, "max": 15.0},
-	"environment.stage.height": {"type": TYPE_FLOAT, "min": 0.2, "max": 1.5},
+	"environment.stage.height": {"type": TYPE_FLOAT, "min": 0.2, "max": 2.0},
 	"environment.stage.build": {"type": TYPE_STRING, "options": ["auto", "decks"]},
 	"environment.stage.top": {"type": TYPE_STRING, "options": ["phenolic", "black", "carpet"]},
 	"environment.stage.stairs": {"type": TYPE_BOOL},

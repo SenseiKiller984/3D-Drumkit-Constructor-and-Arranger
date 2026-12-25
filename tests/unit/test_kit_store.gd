@@ -154,7 +154,7 @@ func test_remount_and_unmount() -> void:
 func test_settings_are_clamped_and_undoable() -> void:
 	var s := KitStore.new()
 	s.set_setting("environment.stage.height", 5.0)
-	assert_eq(s.doc["environment"]["stage"]["height"], 1.5)
+	assert_eq(s.doc["environment"]["stage"]["height"], 2.0)
 	s.set_setting("drummer.height_cm", 120.0)
 	assert_eq(s.doc["drummer"]["height_cm"], 150.0)
 	s.set_setting("units", "cm")

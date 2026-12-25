@@ -22,7 +22,8 @@ func _init() -> void:
 		sizes.append([k, StageDecks.SIZES[k]["label"]])
 	params = [
 		ParamDef.choice("size", "Size", sizes, "2x1").in_group("Size"),
-		ParamDef.number("height", "Height", "m", 0.2, 2.0, 0.6).in_group("Size"),
+		# Its top above the ground: up to a 0.8 m riser on a 2 m stage.
+		ParamDef.number("height", "Height", "m", 0.2, 2.8, 0.6).in_group("Size"),
 		ParamDef.choice("top", "Top", StageCommon.TOPS, "black").in_group("Finish"),
 		ParamDef.number("base", "Base", "m", 0.0, 2.0, 0.0).hidden_from_ui(),
 	]

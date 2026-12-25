@@ -58,7 +58,8 @@ func test_deck_sizes_are_true_to_scale() -> void:
 	var t := PartRegistry.get_type("stage_deck")
 	assert_eq(t.param("size").option_values(), want.keys(), "a deck offers every size")
 	assert_eq(t.defaults(), {"size": "2x1", "height": 0.6, "top": "black", "base": 0.0})
-	assert_eq([t.param("height").min_value, t.param("height").max_value, t.param("height").unit], [0.2, 2.0, "m"])
+	# Its top above the ground: up to a 0.8 m riser on a 2 m stage.
+	assert_eq([t.param("height").min_value, t.param("height").max_value, t.param("height").unit], [0.2, 2.8, "m"])
 	assert_true(t.param("base").hidden, "the base is the app's, not the user's")
 	assert_eq([t.param("base").min_value, t.param("base").max_value, t.param("base").unit], [0.0, 2.0, "m"])
 	assert_eq(t.param("top").options, [["phenolic", "Phenolic hexa"], ["black", "Black paint"], ["carpet", "Carpet"]])

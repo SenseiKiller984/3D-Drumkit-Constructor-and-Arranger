@@ -60,7 +60,7 @@ func test_bad_settings_are_repaired() -> void:
 	var r := KitFile.parse(JSON.stringify({"format": "drumkit", "version": 1, "units": "furlongs", "environment": {"mode": "moon", "stage": {"height": 9}}, "drummer": {"height_cm": "tall"}}))
 	assert_eq(r["doc"]["units"], "in")
 	assert_eq(r["doc"]["environment"]["mode"], "floor")
-	assert_eq(r["doc"]["environment"]["stage"]["height"], 1.5)
+	assert_eq(r["doc"]["environment"]["stage"]["height"], 2.0)
 	assert_eq(r["doc"]["drummer"]["height_cm"], 175.0)
 
 

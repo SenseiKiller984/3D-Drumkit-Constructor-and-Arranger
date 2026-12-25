@@ -236,6 +236,42 @@ func test_riser_is_built_from_decks_on_a_stage() -> void:
 	assert_eq(_decks(s, "riser").size(), 0, "a riser turned off takes its decks")
 
 
+## The highest riser on the highest stage: a riser deck's height is its top
+## above the ground, so nothing clamps it and a kit on the riser never floats.
+func test_the_highest_riser_on_the_highest_stage() -> void:
+	var s := _metric_stage()
+	s.set_setting("environment.stage.height", 2.0)
+	s.set_setting("environment.riser.enabled", true)
+	s.set_setting("environment.riser.height", 0.8)
+	var env: Dictionary = s.doc["environment"]
+	assert_eq([env["stage"]["height"], env["riser"]["height"]], [2.0, 0.8])
+	var stage := _decks(s)
+	assert_eq(stage.size(), 27)
+	for it in stage:
+		assert_eq([it["params"]["height"], it["params"]["base"]], [2.0, 0.0], "a stage deck")
+	var riser := _decks(s, "riser")
+	assert_eq(riser.size(), 3)
+	for it in riser:
+		assert_eq([it["params"]["height"], it["params"]["base"]], [2.8, 2.0], "a riser deck")
+		var p: Dictionary = it["placement"]
+		assert_near(KitWorld.surface_height(env, p["x"], p["z"]), 2.8, 1e-9, "pieces on the riser stand on its decks")
+	var t := PartRegistry.get_type("stage_deck")
+	assert_eq([t.param("height").min_value, t.param("height").max_value], [0.2, 2.8], "a deck reaches the highest riser's top")
+
+
+## The stage goes up to 2 m (the riser stays 0.1-0.8 m), and its decks with it.
+func test_stage_height_goes_to_2_m() -> void:
+	var s := _metric_stage()
+	s.set_setting("environment.stage.height", 2.0)
+	assert_eq(s.doc["environment"]["stage"]["height"], 2.0)
+	s.set_setting("environment.stage.height", 1.5)
+	s.set_setting("environment.stage.height", 2.5)
+	assert_eq(s.doc["environment"]["stage"]["height"], 2.0, "2.5 m clamps to 2 m")
+	assert_true(_decks(s).all(func(it: Dictionary) -> bool: return it["params"]["height"] == 2.0), "and the decks follow")
+	s.set_setting("environment.riser.height", 1.0)
+	assert_eq(s.doc["environment"]["riser"]["height"], 0.8, "the riser stays at 0.8 m at most")
+
+
 func test_riser_in_the_practice_room_stays_a_box() -> void:
 	var s := KitStore.new()
 	s.set_setting("environment.deck_set", "metric")
