@@ -47,7 +47,7 @@
   - stage width: metric 2–20 m, imperial 8–64 ft;
   - stage depth: metric 2–15 m, imperial 8–48 ft;
   - riser width and depth: metric 1–4 m, imperial 4–12 ft;
-  - stage height stays 0.2–1.5 m, not snapped.
+  - stage height is 0.2–2.0 m (the design's limit), not snapped.
 
   A first visit's stage is 8 × 6 m (metric) or 24 × 20 ft (imperial), 0.6 m high. The riser starts at 2 × 2 m or 8 × 8 ft.
 - **Deck sizes.** The size id, then metres along X × along Z with no turn, then the label:
@@ -65,7 +65,7 @@
 
   | id | Name | Subcategory | Settings |
   |---|---|---|---|
-  | `stage_deck` | Stage deck | Decks | size (8 above), height 0.2–2.0 (0.6), top, base (hidden, 0–2, 0) |
+  | `stage_deck` | Stage deck | Decks | size (8 above), height 0.2–2.8 (0.6; a riser deck's top can reach the highest stage plus the highest riser), top, base (hidden, 0–2, 0) |
   | `pa_wing` | PA wing | Decks | width 1–4 (2), depth 1–4 (2), height 0.2–2.0 (0.6), top |
   | `loading_dock` | Loading dock | Decks | width 2–4 (2.4), depth 1–3 (2.0), height 0.9–1.6 (1.2) |
   | `stage_stairs` | Stage stairs | Steps & ramps | width 1.0–2.0 (1.0), height 0.2–2.0 (0.6), handrails bool (true) |
