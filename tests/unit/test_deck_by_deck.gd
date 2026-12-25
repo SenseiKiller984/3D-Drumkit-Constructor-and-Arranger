@@ -555,3 +555,179 @@ func test_a_dropped_stage_piece_snaps() -> void:
 	var ids := s.add_items(DropPlan.compute(s, "stage_deck", "", Vector2(5.08, 0.55))["specs"])
 	assert_eq(ids.size(), 1, "the drop adds it")
 	_assert_place(KitDoc.find_item(s.doc, ids[0])["placement"], [5.0, 0.5, 0.0], "where the preview showed it")
+
+
+# --- Ruling A: box select -------------------------------------------------
+
+## The Rock 5-piece on a metric first-visit stage, built `build`.
+func _kit_on_stage(build: String) -> KitStore:
+	var s := KitStore.new(StarterKits.build("Rock 5-piece"))
+	s.set_setting("environment.deck_set", "metric")
+	s.set_setting("environment.mode", "stage")
+	s.set_setting("environment.stage.build", build)
+	return s
+
+
+## A top view of `s`'s stage and an Interaction on it: {"vp", "inter"}.
+func _top_view(s: KitStore) -> Dictionary:
+	var vp := SubViewport.new()
+	vp.size = Vector2i(1600, 900)
+	vp.own_world_3d = true
+	(Engine.get_main_loop() as SceneTree).root.add_child(vp)
+	var rig := CameraRig.new()
+	vp.add_child(rig)
+	var kv := KitView.new()
+	kv.bind(s)
+	vp.add_child(kv)
+	rig.apply_preset("top", AABB(Vector3(-5, 0, -4), Vector3(10, 1.5, 8)), Vector3.ZERO, true)
+	var inter := Interaction.new()
+	inter.store = s
+	inter.kit_view = kv
+	inter.rig = rig
+	inter.viewport = vp
+	inter._box = Panel.new()
+	return {"vp": vp, "inter": inter}
+
+
+func _free_view(view: Dictionary) -> void:
+	var inter: Interaction = view["inter"]
+	inter._box.free()
+	inter.free()
+	(view["vp"] as SubViewport).free()
+
+
+## The kit's pieces (not the stage's), in item order.
+func _kit_ids(s: KitStore) -> PackedStringArray:
+	var out := PackedStringArray()
+	for it: Dictionary in s.doc["items"]:
+		if not Setting.is_stage_type(it["type"]):
+			out.append(it["id"])
+	return out
+
+
+## The kit's floor outline (x, z), from its pieces' shapes.
+func _kit_outline(s: KitStore, inter: Interaction) -> Rect2:
+	var out := Rect2()
+	var has := false
+	for id in _kit_ids(s):
+		var b := MeshKit.aabb_of_node(inter.kit_view.node_for(id))
+		var r := Rect2(b.position.x, b.position.z, b.size.x, b.size.z)
+		out = out.merge(r) if has else r
+		has = true
+	return out
+
+
+## On screen, the box round the floor rectangle `r` (x, z).
+func _on_screen(inter: Interaction, r: Rect2) -> Rect2:
+	var cam := inter.rig.camera()
+	var out := Rect2(cam.unproject_position(Vector3(r.position.x, 0.0, r.position.y)), Vector2.ZERO)
+	for c: Vector2 in [r.end, Vector2(r.position.x, r.end.y), Vector2(r.end.x, r.position.y)]:
+		out = out.expand(cam.unproject_position(Vector3(c.x, 0.0, c.y)))
+	return out
+
+
+## The stage decks (not the riser's) whose footprint `r` (x, z) overlaps.
+func _decks_under(s: KitStore, r: Rect2) -> PackedStringArray:
+	var out := PackedStringArray()
+	for it: Dictionary in s.doc["items"]:
+		if it["type"] == "stage_deck" and it.get("built", "") != "riser":
+			var p: Dictionary = it["placement"]
+			if StageDecks.footprint(p["x"], p["z"], p["rot_y"], StageDecks.size_of(it["params"]["size"])).intersects(r):
+				out.append(it["id"])
+	return out
+
+
+## Built for you: a box round the kit on the stage takes the kit, not the
+## decks it stands on, so the kit can be moved.
+func test_a_box_round_the_kit_on_a_built_stage_takes_the_kit() -> void:
+	var s := _kit_on_stage("auto")
+	var view := _top_view(s)
+	var inter: Interaction = view["inter"]
+	var round_kit := _on_screen(inter, _kit_outline(s, inter)).grow(10.0)
+	var boxed := inter._in_box(round_kit)
+	var built := Array(boxed).filter(func(id: String) -> bool: return KitDoc.find_item(s.doc, id).get("built", "") == "stage")
+	assert_true(built.size() > 0, "setup: built decks are in the box")
+	inter._box_select(round_kit)
+	assert_eq(inter.selection, _kit_ids(s), "the kit, and no deck")
+	var got := Interaction.drag_step(s, inter.selection, Vector2(0.2, 0.0), Vector2.ZERO)
+	assert_near(got.x, 0.2, 1e-6, "the kit moves on the stage")
+	assert_eq(s.blocked_by, "")
+	_free_view(view)
+
+
+## Deck by deck: a box round the kit and the decks under it takes the kit
+## alone, so moving it leaves the stage where it is.
+func test_a_box_round_the_kit_and_its_decks_takes_the_kit() -> void:
+	var s := _kit_on_stage("decks")
+	var view := _top_view(s)
+	var inter: Interaction = view["inter"]
+	var outline := _kit_outline(s, inter)
+	var under := _decks_under(s, outline)
+	assert_true(under.size() > 0, "setup: decks under the kit")
+	var all := outline
+	for id in under:
+		var it := KitDoc.find_item(s.doc, id)
+		var p: Dictionary = it["placement"]
+		all = all.merge(StageDecks.footprint(p["x"], p["z"], p["rot_y"], StageDecks.size_of(it["params"]["size"])))
+	var round_all := _on_screen(inter, all).grow(10.0)
+	var boxed := inter._in_box(round_all)
+	for id in under:
+		assert_true(boxed.has(id), "setup: a deck under the kit is in the box")
+	inter._box_select(round_all)
+	assert_eq(inter.selection, _kit_ids(s), "the kit alone")
+	_free_view(view)
+
+
+## Deck by deck: a box round bare decks takes them.
+func test_a_box_round_bare_decks_takes_them() -> void:
+	var s := _kit_on_stage("decks")
+	var view := _top_view(s)
+	var inter: Interaction = view["inter"]
+	var a: Dictionary = _deck_at(s, 3.5, -2.5)
+	var b: Dictionary = _deck_at(s, 3.5, -1.5)
+	assert_true(a["id"] != b["id"], "setup: two decks")
+	# Round their centres, (3, -2.5) and (3.5, -1.5), and no other piece's.
+	var round_two := _on_screen(inter, Rect2(2.2, -2.8, 1.6, 1.6))
+	assert_eq(inter._in_box(round_two), PackedStringArray([a["id"], b["id"]]) if s.doc["items"].find(a) < s.doc["items"].find(b) \
+		else PackedStringArray([b["id"], a["id"]]), "setup: the two decks alone are in the box")
+	inter._box_select(round_two)
+	assert_eq(inter.selection.size(), 2, "both")
+	assert_true(inter.selection.has(a["id"]) and inter.selection.has(b["id"]))
+	_free_view(view)
+
+
+# --- Ruling B: a deck is always at a quarter turn ------------------------
+
+func test_a_deck_lands_at_a_quarter_turn() -> void:
+	var s := _by_hand()
+	var deck: String = _deck_at(s, 1.0, -2.5)["id"]
+	var p: Dictionary = KitDoc.find_item(s.doc, deck)["placement"]
+	var at := Vector2(p["x"], p["z"])
+	# Off the stage, where it can turn freely.
+	var spot := KitDoc.floor_placement(at.x, -6.0, 40.0)
+	assert_eq(s.set_placement(deck, spot), "", "setup: placed")
+	assert_eq(KitDoc.find_item(s.doc, deck)["placement"]["rot_y"], 0.0, "40° lands at 0°, the nearest quarter turn")
+	spot["rot_y"] = 50.0
+	assert_eq(s.set_placement(deck, spot), "")
+	assert_eq(KitDoc.find_item(s.doc, deck)["placement"]["rot_y"], 90.0, "50° lands at 90°")
+	spot["rot_y"] = 0.0
+	assert_eq(s.set_placement(deck, spot), "", "setup: squared again")
+	var squared := s.doc.duplicate(true)
+	assert_eq(s.rotate_floor(PackedStringArray([deck]), 15.0, Vector2(at.x, -6.0)), 0.0, "a 15° turn turns nothing")
+	assert_eq(KitDoc.find_item(s.doc, deck)["placement"]["rot_y"], 0.0, "a 15° turn leaves it at 0°")
+	assert_eq(s.doc, squared, "and lands nothing")
+	assert_eq(s.doc["environment"]["surface"], StageSurface.tops(s.doc), "the surface in step")
+
+
+func test_a_file_opens_with_its_decks_at_a_quarter_turn() -> void:
+	var s := _by_hand()
+	var d := s.doc.duplicate(true)
+	var deck: Dictionary = {}
+	for it: Dictionary in d["items"]:
+		if it["type"] == "stage_deck" and it.get("built", "") == "":
+			deck = it
+			break
+	deck["placement"]["rot_y"] = 100.0
+	var r := KitFile.parse(KitFile.serialize(d))
+	assert_false(r.has("error"), "setup: it opens")
+	assert_eq(KitDoc.find_item(r["doc"], deck["id"])["placement"]["rot_y"], 90.0, "100° opens at 90°")

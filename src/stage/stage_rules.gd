@@ -304,9 +304,11 @@ static func _footprint(deck: Dictionary) -> Rect2:
 	return StageDecks.footprint(float(p["x"]), float(p["z"]), float(p["rot_y"]), StageDecks.size_of(deck["params"]["size"]))
 
 
-## Works out what follows from the stage pieces: each deck's legs reach the
-## highest other top under its centre lower than its own by at least a
-## deck's frame (StageDecks.THICKNESS), or the ground; then
+## Works out what follows from the stage pieces: each deck stands at the
+## nearest quarter turn, however it was turned (a field, a turn, a file), as
+## its footprint and top are; each deck's legs reach the highest other top
+## under its centre lower than its own by at least a deck's frame
+## (StageDecks.THICKNESS), or the ground; then
 ## environment.surface is the setting's tops (StageSurface.tops). When
 ## `before` (the kit this one was made from) has the same stage pieces, the
 ## same setting and the same riser, its surface is the surface: a drum drag
@@ -319,11 +321,14 @@ static func sync(doc: Dictionary, before: Dictionary = {}) -> void:
 			env["surface"] = before["environment"]["surface"]
 			return
 		_follow(doc, before)
-	var tops := StageSurface.tops(doc)
 	var decks := {}
 	for it: Dictionary in doc["items"]:
 		if it["type"] == "stage_deck":
+			var p: Dictionary = it["placement"]
+			if p["kind"] == "floor":
+				p["rot_y"] = roundf(float(p["rot_y"]) / 90.0) * 90.0
 			decks[it["id"]] = it
+	var tops := StageSurface.tops(doc)
 	if not decks.is_empty():
 		var base_def := PartRegistry.get_type("stage_deck").param("base")
 		# A deck no higher than the lowest top over it stands on the ground.

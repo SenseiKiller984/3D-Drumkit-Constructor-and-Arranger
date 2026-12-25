@@ -481,7 +481,8 @@ func rotate_floor(ids: PackedStringArray, degrees: float, center: Vector2) -> fl
 
 ## Applies fn(placement, f) to the targets for the largest f in [0, 1] that
 ## puts no new pair through each other (f = 1 when the whole edit is clear).
-## Returns f; 0 changes nothing.
+## Returns f; 0 changes nothing. An edit that lands as the kit was (a deck
+## turned less than an eighth stays at its quarter turn) is no edit: 0.
 func _edit_floor(ids: PackedStringArray, fn: Callable) -> float:
 	var targets: Array[int] = []
 	var moved := {}
@@ -513,6 +514,8 @@ func _edit_floor(ids: PackedStringArray, fn: Callable) -> float:
 		if f <= 0.0:
 			return 0.0
 		work = _floor_edit(targets, fn, f)
+	if work == doc:
+		return 0.0
 	_snapshot()
 	doc = work
 	changed.emit("items")

@@ -6,7 +6,8 @@ extends Node
 ## mounted piece shows free sockets to drop it on; dragging a room piece
 ## slides a panel over the walls and the ceiling, or takes a bass trap from
 ## corner to corner (one undo step); dragging the ring turns the
-## selection; dragging empty space orbits, Shift-dragging box-selects; right
+## selection; dragging empty space orbits, Shift-dragging box-selects (not
+## the pieces built for you, nor a deck under the kit: box_picks); right
 ## or middle drag pans; the wheel zooms. Keys: Delete, Ctrl+Z, Ctrl+Shift+Z or
 ## Ctrl+Y, Ctrl+D, Q/E turn 15° (Shift 5°; a single stage piece a quarter
 ## turn), 1-4 views, Esc.
@@ -710,8 +711,38 @@ func _box_select(r: Rect2) -> void:
 	_box.visible = false
 	if r.size.length() < DRAG_THRESHOLD:
 		return
-	var cam := rig.camera()
 	var ids := selection.duplicate()
+	for id in box_picks(store.doc, _in_box(r)):
+		if not ids.has(id):
+			ids.append(id)
+	select(ids)
+
+
+## Of the pieces `found` in a box, those a box select takes: never a piece
+## built for you, which can't be moved, turned or deleted on its own; and a
+## background piece (a deck, the rug) only when the box holds nothing else.
+## So a box round the kit takes the kit, not the stage under it, and a box
+## round bare decks takes the decks.
+static func box_picks(doc: Dictionary, found: PackedStringArray) -> PackedStringArray:
+	var fore := PackedStringArray()
+	var back := PackedStringArray()
+	for id in found:
+		var it := KitDoc.find_item(doc, id)
+		if it.is_empty() or it.get("built", "") != "":
+			continue
+		var t := PartRegistry.get_type(it["type"])
+		if t != null and t.background:
+			back.append(id)
+		else:
+			fore.append(id)
+	return fore if not fore.is_empty() else back
+
+
+## The pieces whose centre is inside the screen rectangle `r`, in item order;
+## not a hidden one, as a click can't pick it either.
+func _in_box(r: Rect2) -> PackedStringArray:
+	var cam := rig.camera()
+	var out := PackedStringArray()
 	var xf: Dictionary = kit_view.latest_world()["xforms"]
 	for it in store.doc["items"]:
 		var n := kit_view.node_for(it["id"])
@@ -720,9 +751,9 @@ func _box_select(r: Rect2) -> void:
 		var p: Vector3 = MeshKit.aabb_of_node(n).get_center() if n != null else (xf.get(it["id"], Transform3D.IDENTITY) as Transform3D).origin
 		if cam.is_position_behind(p):
 			continue
-		if r.has_point(cam.unproject_position(p)) and not ids.has(it["id"]):
-			ids.append(it["id"])
-	select(ids)
+		if r.has_point(cam.unproject_position(p)):
+			out.append(it["id"])
+	return out
 
 
 ## Cancels the drag in progress: moves and turns are undone, markers hidden.
