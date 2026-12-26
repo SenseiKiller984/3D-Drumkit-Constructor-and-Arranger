@@ -1145,6 +1145,7 @@ static func _room(main: Node) -> void:
 	var title: String = main.room_result.get("verdict", {}).get("title", "")
 	check(title in ["Mics needed", "Mics needed for clarity", "Loud enough on its own"], "a stage verdict ('%s')" % title)
 	check(_room_says(main, title), "the Room tab shows the verdict")
+	await _hall_follows_a_deck(main)
 	await _click(main, main.toolbar.walls_btn)
 	check(not RoomGeometry.enabled(store.doc["environment"]), "the Walls button turns the walls off")
 	var drawn := false
@@ -1165,6 +1166,44 @@ static func _room(main: Node) -> void:
 	main.set_view("front", true)
 	await frames(main, 2)
 	check(KitFile.serialize(store.doc) == doc0, "three undos put the kit back")
+
+
+## In a hall Deck by deck, a deck dragged past the right wall: the hall
+## widens round it, and the room is drawn round the hall as it is now, the
+## right wall's panel on it. Undone at the end.
+static func _hall_follows_a_deck(main: Node) -> void:
+	var store: KitStore = main.store
+	var rv: RoomView = main.room_view
+	var kv: KitView = main.kit_view
+	var at_right := func(env: Dictionary, what: String) -> void:
+		var mi := rv.surface_node("right")
+		var f := RoomGeometry.surface_frame(env, "right")
+		check(mi != null and (mi.transform * mi.mesh.get_aabb().position).distance_to(f.origin) < 1e-4, "%s: the right wall drawn where the hall has it" % what)
+	store.set_setting("environment.stage.build", "decks")
+	var panel := store.add_item("wall_panel", KitDoc.surface_placement("right", 3.0, 1.5))
+	await frames(main, 2)
+	var env: Dictionary = store.doc["environment"]
+	var wall := RoomGeometry.bounds(env).end.x
+	var deck := ""
+	var right := -INF
+	for t: Dictionary in env["surface"]:
+		if t["name"] == "the stage" and float(t["x1"]) > right:
+			right = float(t["x1"])
+			deck = t["id"]
+	check(panel != "" and deck != "", "a panel on the right wall and the stage's rightmost deck")
+	var by := wall - right + 1.0
+	check(store.move_floor(PackedStringArray([deck]), by, 0.0).x > by - 1e-6, "the deck dragged past the right wall")
+	await frames(main, 2)
+	env = store.doc["environment"]
+	check(RoomGeometry.bounds(env).end.x > wall + 0.9, "the hall widens round it (%.2f -> %.2f m)" % [wall, RoomGeometry.bounds(env).end.x])
+	at_right.call(env, "widened")
+	if panel != "":
+		check(absf(kv.node_for(panel).global_position.x - RoomGeometry.bounds(env).end.x) < 0.2, "the panel on the right wall as drawn")
+	for i in 3:
+		store.undo()
+	await frames(main, 2)
+	check(is_equal_approx(RoomGeometry.bounds(store.doc["environment"]).end.x, wall), "three undos: the hall as it was")
+	at_right.call(store.doc["environment"], "undone")
 
 
 ## The Room tab outdoors: no room to set, the sound worked out with no walls,

@@ -651,7 +651,7 @@ func duplicate_items(ids: PackedStringArray) -> PackedStringArray:
 ## (_beside), as they can't overlap; when none, it is refused with the
 ## first side's reason. Any other moves to the nearest room (_find_room).
 ## `hall` is the hall before the copies went on (_hall_of): it grows round
-## the side a copy lands at alone.
+## the side or the spot a copy lands at alone.
 func _copy_refused(work: Dictionary, root_id: String, copied: Dictionary, item: Dictionary, hall: Array) -> String:
 	var refused := StageRules.refusal(doc, work)
 	if refused != "" and refused != StageRules.OVERLAP:
@@ -671,9 +671,16 @@ func _copy_refused(work: Dictionary, root_id: String, copied: Dictionary, item: 
 			if first == "":
 				first = why
 		return first
-	if _blocked(work, copied, check) != "" and not _find_room(work, root_id, copied, check):
-		return "There is no room for a copy of the %s." % _type_name(item["type"]).to_lower()
-	return ""
+	if _blocked(work, copied, check) == "":
+		return ""
+	var none := "There is no room for a copy of the %s." % _type_name(item["type"]).to_lower()
+	if not _find_room(work, root_id, copied, check):
+		return none
+	# It moved, and a top of its own with it (stairs, a ramp, truss): the
+	# hall grows round where it went, not round the spot it was refused at.
+	_put_hall(work, hall)
+	_settle(work, doc)
+	return none if _blocked(work, copied, check) != "" else ""
 
 
 ## Whether `item` is a deck, a PA wing or a dock on the floor (STANDING).

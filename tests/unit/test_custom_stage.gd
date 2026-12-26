@@ -5,6 +5,11 @@ extends TestCase
 ## hall's sound and the room-fit check.
 
 
+## Metres the snake keeps (at the least) off the footprint of stairs or a
+## ramp, below their top: a few cm more than its radius.
+const STAIRS_CLEAR := 0.03
+
+
 func before_each() -> void:
 	Detail.set_level("normal")
 
@@ -160,31 +165,49 @@ func test_the_snake_keeps_out_from_under_a_riser() -> void:
 			"no stretch across the riser's footprint: %s to %s" % [pts[i], pts[i + 1]])
 
 
-## Fix round 0: stairs on the front edge just where the snake came down. It
-## comes down the front edge beside them, not onto them.
+## Fix rounds 0 and 1: stairs on the front edge just where the snake came
+## down, and then by hand 1 mm in front of it. The snake comes down the front
+## edge beside them and keeps clear of them all the way to front of house.
 func test_the_snake_comes_down_clear_of_the_stairs() -> void:
 	var s := _metric()
 	s.set_setting("environment.stage.build", "decks")
 	var foh: Dictionary = MicUpGear.console_spot(s.doc, KitWorld.compute(s.doc))[0]
+	assert_near(float(foh["x"]), 0.0, 1e-6, "setup: front of house at x 0")
 	var desk := s.add_item("mixing_console", foh)
 	var box := s.add_item("stage_box", MicUpGear.box_spot(s.doc, KitWorld.compute(s.doc))[0], {"console": desk})
 	assert_true(desk != "" and box != "", "setup: the console and the stage box")
 	var was := _snake_ground(_snake(s), "setup: with the stairs at the side")
 	assert_near(was.z, -3.0, 1e-5, "setup: down the front edge")
+	assert_near(was.x, 0.0, 1e-5, "setup: at its centre")
 	var stairs := _first_of(s, "stage_stairs")
 	assert_true(stairs != "", "setup: the stage's stairs")
 	var run := StageStairs.run(0.6)
-	assert_eq(s.set_placement(stairs, KitDoc.floor_placement(was.x, -3.0 - run * 0.5, 0.0)), "", "setup: the stairs moved onto the front edge")
-	var foot := Rect2()
-	for t: Dictionary in s.doc["environment"]["surface"]:
-		if t["id"] == stairs:
-			foot = Rect2(t["x0"], t["z0"], float(t["x1"]) - float(t["x0"]), float(t["z1"]) - float(t["z0"]))
-	assert_true(foot.grow(1e-5).has_point(Vector2(was.x, was.z)), "setup: the stairs %s are where the snake came down" % foot)
-	var ground := _snake_ground(_snake(s), "beside the stairs")
-	assert_near(ground.z, -3.0, 1e-5, "still down the stage's front edge")
-	assert_true(ground.x >= -4.0 - 1e-5 and ground.x <= 4.0 + 1e-5, "on the stage's front edge: %s" % ground)
-	var inside := ground.x > foot.position.x and ground.x < foot.end.x and ground.z > foot.position.y - 1e-5 and ground.z < foot.end.y + 1e-5
-	assert_false(inside, "not onto the stairs %s: %s" % [foot, ground])
+	for gap in [0.0, 0.001]:
+		var what := "the stairs %s mm off the edge" % (gap * 1000.0)
+		assert_eq(s.set_placement(stairs, KitDoc.floor_placement(was.x, -3.0 - gap - run * 0.5, 0.0)), "", "setup: %s" % what)
+		var foot := Rect2()
+		var top := 0.0
+		for t: Dictionary in s.doc["environment"]["surface"]:
+			if t["id"] == stairs:
+				foot = Rect2(t["x0"], t["z0"], float(t["x1"]) - float(t["x0"]), float(t["z1"]) - float(t["z0"]))
+				top = float(t["y"])
+		assert_near(foot.end.y, -3.0 - gap, 1e-5, "setup: %s %s" % [what, foot])
+		assert_true(foot.position.x < was.x and foot.end.x > was.x, "setup: %s where the snake came down" % what)
+		var pts := _snake(s)
+		var ground := _snake_ground(pts, what)
+		assert_near(ground.z, -3.0, 1e-5, "%s: still down the stage's front edge" % what)
+		assert_true(ground.x >= -4.0 - 1e-5 and ground.x <= 4.0 + 1e-5, "%s: on the stage's front edge: %s" % [what, ground])
+		# Every point and stretch below their top, the drop and the whole
+		# floor run, CLEAR off their footprint.
+		var clear := foot.grow(STAIRS_CLEAR)
+		var below := 0
+		for i in pts.size() - 1:
+			if minf(pts[i].y, pts[i + 1].y) >= top:
+				continue
+			below += 1
+			assert_false(_crosses(Vector2(pts[i].x, pts[i].z), Vector2(pts[i + 1].x, pts[i + 1].z), clear),
+				"%s: %s to %s within %s m of %s" % [what, pts[i], pts[i + 1], STAIRS_CLEAR, foot])
+		assert_true(below >= 2, "%s: the drop and the floor run checked (%d)" % [what, below])
 
 
 ## Whether the way from `a` to `b` passes through the inside of `r`.
@@ -317,6 +340,38 @@ func test_hall_grows_when_a_deck_goes_past_its_wall() -> void:
 	if copies.size() == 1:
 		_assert_place(KitDoc.find_item(s.doc, copies[0])["placement"], [3.0, -7.0, 0.0], "the copy at the deck's left")
 	assert_near(s.doc["environment"]["room"]["width"], 14.0, 1e-9, "the hall as it was")
+
+
+## Fix round 1: a copy of the stairs goes 0.25 m on from them, which at the
+## widest a hall goes (100 m) is through its right wall: the copy moves to
+## the nearest room (KitStore._find_room), and the hall grows round where it
+## lands, not round the spot it was refused at.
+func test_a_copy_moved_off_a_wall_grows_the_hall_round_where_it_lands() -> void:
+	var s := _metric()
+	s.set_setting("environment.stage.build", "decks")
+	s.set_setting("environment.room.enabled", true)
+	s.set_setting("environment.room.width", 99.9)
+	var most: float = KitStore._SETTINGS["environment.room.width"]["max"]
+	assert_near(most, 100.0, 1e-9, "setup: a hall is at most 100 m wide")
+	var stairs := _first_of(s, "stage_stairs")
+	var run := StageStairs.run(0.6)
+	assert_eq(s.set_placement(stairs, KitDoc.floor_placement(49.95 - run * 0.5, 0.0, -90.0)), "", "setup: the stairs by the right wall")
+	var room: Dictionary = s.doc["environment"]["room"]
+	assert_near(float(room["width"]), 99.9, 1e-5, "setup: the hall as it was")
+	var copies := s.duplicate_items(PackedStringArray([stairs]))
+	assert_eq(copies.size(), 1, "copied")
+	if copies.size() != 1:
+		return
+	var p: Dictionary = KitDoc.find_item(s.doc, copies[0])["placement"]
+	var first := 49.95 - run * 0.5 + 0.25
+	assert_true(absf(float(p["x"]) - first) > 1e-3 or absf(float(p["z"])) > 1e-3, "setup: moved off its first spot: %s" % p)
+	var side := 0.0
+	for t: Dictionary in s.doc["environment"]["surface"]:
+		side = maxf(side, maxf(-float(t["x0"]), float(t["x1"])))
+	assert_true(2.0 * side < most - 1e-3, "setup: where it went needs less than all 100 m: %s" % (2.0 * side))
+	room = s.doc["environment"]["room"]
+	assert_near(float(room["width"]), maxf(99.9, 2.0 * side), 1e-5, "the hall as wide as where the copy is needs")
+	assert_eq(RoomFit.outside_ids(s.doc, KitWorld.compute(s.doc)), PackedStringArray(), "everything in the hall")
 
 
 func test_room_model_reads_deck_tops() -> void:

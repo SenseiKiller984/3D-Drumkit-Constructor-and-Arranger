@@ -71,6 +71,60 @@ func test_room_surfaces_match_the_room() -> void:
 		rv.free()
 
 
+## Each of `rv`'s surfaces drawn where `env`'s room has it.
+func _assert_drawn(rv: RoomView, env: Dictionary, what: String) -> void:
+	for s in RoomGeometry.SURFACES:
+		var mi := rv.surface_node(s)
+		assert_true(mi != null, "%s: %s drawn" % [what, s])
+		if mi == null:
+			continue
+		var size := RoomGeometry.surface_size(env, s)
+		var f := RoomGeometry.surface_frame(env, s)
+		var box := mi.mesh.get_aabb()
+		assert_vec_near(box.size, Vector3(size.x, size.y, 0.0), 1e-4, "%s: %s's size" % [what, s])
+		assert_vec_near(mi.transform * box.position, f.origin, 1e-4, "%s: %s's (0, 0) corner" % [what, s])
+		assert_vec_near(mi.transform * box.end, f * Vector3(size.x, size.y, 0.0), 1e-4, "%s: %s's far corner" % [what, s])
+
+
+## A deck dragged Deck by deck past a side wall widens the hall round it
+## (RoomRules.enforce), and its panels go with the walls (KitView): the room
+## is drawn again round the hall as it is now (follow, which the app calls
+## after every change to the kit's pieces). A piece added or dragged that
+## leaves the hall as it was leaves the room as it was drawn.
+func test_the_drawn_room_follows_the_hall() -> void:
+	var s := KitStore.new()
+	s.set_setting("environment.deck_set", "metric")
+	s.set_setting("environment.mode", "stage")
+	s.set_setting("environment.stage.build", "decks")
+	s.set_setting("environment.room.enabled", true)
+	var rv := _view(s.doc["environment"])
+	var drawn := rv.surface_node("right")
+	var stand := s.add_item("snare_stand", KitDoc.floor_placement(0.0, 0.5))
+	assert_true(stand != "", "setup: a stand on the stage")
+	assert_false(rv.follow(s.doc["environment"]), "a piece added: the room as drawn")
+	assert_eq(s.move_floor(PackedStringArray([stand]), 0.3, 0.0), Vector2(0.3, 0.0), "setup: the stand dragged")
+	assert_false(rv.follow(s.doc["environment"]), "a piece dragged: the room as drawn")
+	assert_true(is_instance_valid(drawn) and rv.surface_node("right") == drawn, "the walls not made again")
+	var deck := ""
+	for t: Dictionary in s.doc["environment"]["surface"]:
+		if t["name"] == "the stage" and Rect2(t["x0"], t["z0"], float(t["x1"]) - float(t["x0"]), float(t["z1"]) - float(t["z0"])).has_point(Vector2(3.0, -2.5)):
+			deck = t["id"]
+	assert_true(deck != "", "setup: the front-right deck")
+	assert_eq(s.move_floor(PackedStringArray([deck]), 4.5, 0.0), Vector2(4.5, 0.0), "setup: the deck to x 7.5, past the right wall")
+	var env: Dictionary = s.doc["environment"]
+	assert_true(float(env["room"]["width"]) >= 17.0 - 1e-6, "setup: the hall widened round it: %s" % env["room"]["width"])
+	assert_true(rv.follow(env), "the hall widened: the room drawn again")
+	_assert_drawn(rv, env, "the hall widened")
+	assert_true(s.undo(), "setup: undone")
+	assert_true(rv.follow(s.doc["environment"]), "the hall narrowed: drawn again")
+	_assert_drawn(rv, s.doc["environment"], "undone")
+	s.set_setting("environment.room.enabled", false)
+	assert_true(rv.follow(s.doc["environment"]), "walls off: drawn again")
+	_assert_no_room(rv, "walls off")
+	assert_false(rv.follow(s.doc["environment"]), "and left so")
+	rv.free()
+
+
 func test_fading() -> void:
 	var s := _store()
 	var env: Dictionary = s.doc["environment"]

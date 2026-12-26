@@ -582,8 +582,14 @@ func _on_store_changed(reason: String) -> void:
 	if reason in ["settings", "load", "undo", "redo"]:
 		_apply_environment()
 	else:
-		# A deck moved Deck by deck moves the skirt, the front edge and the pad.
-		stage_view.follow_surface(store.doc["environment"])
+		# A deck moved Deck by deck moves the skirt, the front edge and the
+		# pad, and past a hall's wall the hall widens round it: the room, and
+		# what metal reflects of it, are drawn again round the hall.
+		var env: Dictionary = store.doc["environment"]
+		stage_view.follow_surface(env)
+		if room_view.follow(env):
+			_fade_room(camera_rig.camera().global_position)
+			reflection_rig.set_surroundings(stage_view.mode(), stage_view.spot_positions(), env)
 	reflection_rig.fit(kit_view.items_box())
 	reflection_rig.request_refresh()
 	var kept := PackedStringArray()

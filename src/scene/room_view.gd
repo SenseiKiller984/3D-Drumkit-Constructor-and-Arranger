@@ -51,6 +51,8 @@ void fragment() {
 static var _grid_shader: Shader
 
 var _env := {}
+## What the room was last drawn from (_drawn_key).
+var _drawn := []
 ## Surface name → its MeshInstance3D, while the walls are on.
 var _surfaces := {}
 var _opacity := {}
@@ -80,6 +82,7 @@ func _init() -> void:
 ## its ceiling lights. With the walls off nothing is drawn, and the spots go.
 func apply(env: Dictionary) -> void:
 	_clear()
+	_drawn = _drawn_key(env)
 	if not RoomGeometry.enabled(env):
 		_env = {}
 		_spots = []
@@ -112,6 +115,27 @@ func apply(env: Dictionary) -> void:
 		add_child(lamp)
 		_lamps.append(lamp)
 	_draw_spots()
+
+
+## Draws the room again (apply) when `env`'s walls, setting, room or the
+## place of its walls changed since it was drawn: a deck moved past a hall's
+## wall widens the hall round it (RoomRules.enforce). Else leaves it be, as a
+## drum dragged leaves the hall as it was. True when it drew it again. The
+## app calls it after a change to the kit's pieces, and apply after a change
+## to the setting.
+func follow(env: Dictionary) -> bool:
+	if _drawn_key(env) == _drawn:
+		return false
+	apply(env)
+	return true
+
+
+## What the room is drawn from that a change to the kit's pieces can move:
+## [] with the walls off.
+static func _drawn_key(env: Dictionary) -> Array:
+	if not RoomGeometry.enabled(env):
+		return []
+	return [env["mode"], (env["room"] as Dictionary).duplicate(true), RoomGeometry.bounds(env)]
 
 
 ## A surface in its material's look: a quad of its size on its frame,

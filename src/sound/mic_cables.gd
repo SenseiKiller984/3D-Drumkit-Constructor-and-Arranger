@@ -3,8 +3,9 @@ class_name MicCables
 ## to buy for it and how it is drawn. A run goes from its source down whatever
 ## holds it to the floor, along the floor (the tops pieces stand on, stepping
 ## straight down or up at each one's edge) and up to the input. A snake on a
-## stage runs over the decks to the point of their edge nearest the console,
-## comes straight down there and runs on to the console on the audience floor.
+## stage runs over the decks to the point of their edge nearest the console
+## and clear of stairs and ramps, comes straight down there and runs on to
+## the console on the audience floor, round the stairs and ramps.
 
 const XLR_M: Array[float] = [1.0, 3.0, 5.0, 10.0, 15.0, 20.0, 30.0]
 const XLR_FT: Array[float] = [3.0, 10.0, 15.0, 25.0, 50.0, 75.0, 100.0]
@@ -29,8 +30,12 @@ const _PAST_SIDE := 0.02  # the level run gives up this far past the drum's foot
 const _UNDER := 0.02  # how far below a drum the cable crosses to its mount
 const _NAMES := {"xlr": "XLR mic cable", "snake": "Digital snake (Cat5 / fibre reel)"}
 ## The tops of the pieces a stage is climbed by (StageSurface.SOURCES): the
-## snake doesn't come down where they meet the deck's edge.
+## snake keeps _WAY_CLEAR off them, coming down the deck's edge and on the
+## floor.
 static var _WAYS_UP := [StageSurface.SOURCES["stage_stairs"]["name"], StageSurface.SOURCES["loading_ramp"]["name"]]
+## Metres the snake keeps off the footprint of stairs or a ramp: its radius
+## and 5 cm.
+const _WAY_CLEAR := _SNAKE_R + 0.05
 
 
 ## One "xlr" run per plugged mic or DI box, then one "snake" run per stage box
@@ -191,22 +196,27 @@ static func _run(kind: String, doc: Dictionary, world: Dictionary, from: String,
 	var at := points[points.size() - 1]
 	var here := Vector2(at.x, at.z)
 	var there := Vector2(end.x, end.z)
+	var floor_way := PackedVector2Array([here, there])
 	if kind == "snake" and Setting.has_stage(env):
 		# Over the decks the stage box stands on, and those joined to them at
-		# their level, to the point of their exposed edge nearest the console,
-		# and straight down there: it never jumps a gap or steps off a riser
-		# on the way.
+		# their level, to the point of their exposed edge nearest the console
+		# clear of stairs and ramps, and straight down there: it never jumps
+		# a gap or steps off a riser on the way. On the floor it goes round
+		# the stairs and ramps.
+		var ways := _ways_up(env)
 		var deck := StageSurface.top_at(env, here.x, here.y)
 		var level := StageEdges.joined(env["surface"], deck) if not deck.is_empty() else []
 		if not level.is_empty() and not _holds(level, StageSurface.top_at(env, there.x, there.y)):
-			var edge := _nearest_edge(env, level, there)
+			var edge := _nearest_edge(level, there, ways)
 			var way := _deck_way(env, level, here, edge)
 			for i in way.size() - 1:
 				points.append_array(_floor_leg(env, way[i], way[i + 1]))
 			var out_there := edge + (there - edge).normalized() * 0.001
 			points.append(Vector3(edge.x, _floor_y(env, out_there.x, out_there.y), edge.y))
 			here = edge
-	points.append_array(_floor_leg(env, here, there))
+		floor_way = _round_ways(ways, here, there)
+	for i in floor_way.size() - 1:
+		points.append_array(_floor_leg(env, floor_way[i], floor_way[i + 1]))
 	points.append(end)
 	points = _without_repeats(points)
 	var length := 0.0
@@ -454,16 +464,21 @@ static func _holds(tops: Array, top: Dictionary) -> bool:
 	return not top.is_empty() and tops.any(func(t: Dictionary) -> bool: return is_same(t, top) or t == top)
 
 
-## The point of the exposed edges of `tops` (StageEdges) nearest `p`, (x, z),
-## off the stretches that stairs or a ramp meet (their footprints, EDGE
-## larger, touch): the snake doesn't come down onto them. Any point of the
-## edges when they meet them all.
-static func _nearest_edge(env: Dictionary, tops: Array, p: Vector2) -> Vector2:
-	var runs := StageEdges.exposed_edges(tops)
-	var ways: Array[Rect2] = []
+## The footprints of `env`'s stairs and ramps (_WAYS_UP), _WAY_CLEAR larger.
+static func _ways_up(env: Dictionary) -> Array[Rect2]:
+	var out: Array[Rect2] = []
 	for t: Dictionary in env["surface"]:
 		if _WAYS_UP.has(t["name"]):
-			ways.append(Rect2(t["x0"], t["z0"], float(t["x1"]) - float(t["x0"]), float(t["z1"]) - float(t["z0"])).grow(StageSurface.EDGE))
+			out.append(Rect2(t["x0"], t["z0"], float(t["x1"]) - float(t["x0"]), float(t["z1"]) - float(t["z0"])).grow(_WAY_CLEAR))
+	return out
+
+
+## The point of the exposed edges of `tops` (StageEdges) nearest `p`, (x, z),
+## off the stretches where they pass through `ways` (_ways_up): the snake
+## doesn't come down onto stairs or a ramp, nor beside them closer than
+## _WAY_CLEAR. Any point of the edges when they all do.
+static func _nearest_edge(tops: Array, p: Vector2, ways: Array[Rect2]) -> Vector2:
+	var runs := StageEdges.exposed_edges(tops)
 	var best := p
 	var best_d := INF
 	for r: Dictionary in runs:
@@ -482,6 +497,83 @@ static func _nearest_edge(env: Dictionary, tops: Array, p: Vector2) -> Vector2:
 			best = q
 			best_d = dd
 	return best
+
+
+## The shortest way on the floor from `a` to `b` (x, z) that never goes into
+## one of `ways` (_ways_up: rectangles), going round them by their corners:
+## its corners, from a to b. A rectangle that `a` or `b` is in is no
+## obstacle; with no way round, the straight way.
+static func _round_ways(ways: Array[Rect2], a: Vector2, b: Vector2) -> PackedVector2Array:
+	# Their insides, by a hair: a way along a side or through a corner is clear.
+	var walls: Array[Rect2] = []
+	for r in ways:
+		var inner := r.grow(-1e-6)
+		if not inner.has_point(a) and not inner.has_point(b):
+			walls.append(inner)
+	if not walls.any(func(w: Rect2) -> bool: return _into(a, b, w)):
+		return PackedVector2Array([a, b])
+	var points := PackedVector2Array([a, b])
+	for w in walls:
+		var r := w.grow(1e-6)
+		for q: Vector2 in [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]:
+			if not walls.any(func(o: Rect2) -> bool: return o.has_point(q)):
+				points.append(q)
+	# Dijkstra over the few points: each step one that goes into no rectangle.
+	var n := points.size()
+	var dist: Array[float] = []
+	dist.resize(n)
+	dist.fill(INF)
+	dist[0] = 0.0
+	var came: Array[int] = []
+	came.resize(n)
+	came.fill(-1)
+	var done: Array[bool] = []
+	done.resize(n)
+	done.fill(false)
+	while true:
+		var at := -1
+		for i in n:
+			if not done[i] and dist[i] < INF and (at < 0 or dist[i] < dist[at]):
+				at = i
+		if at < 0 or at == 1:
+			break
+		done[at] = true
+		for i in n:
+			if done[i]:
+				continue
+			var cost := dist[at] + points[at].distance_to(points[i])
+			if cost < dist[i] and not walls.any(func(w: Rect2) -> bool: return _into(points[at], points[i], w)):
+				dist[i] = cost
+				came[i] = at
+	if came[1] < 0:
+		return PackedVector2Array([a, b])
+	var back: Array[int] = [1]
+	while back[0] != 0:
+		back.push_front(came[back[0]])
+	var out := PackedVector2Array()
+	for i in back:
+		out.append(points[i])
+	return out
+
+
+## Whether the straight way from `a` to `b` goes into `r` (its inside: along
+## a side, or through a corner, is not into it).
+static func _into(a: Vector2, b: Vector2, r: Rect2) -> bool:
+	var d := b - a
+	var t0 := 0.0
+	var t1 := 1.0
+	for axis in 2:
+		var lo: float = r.position[axis]
+		var hi: float = r.end[axis]
+		if absf(d[axis]) < 1e-12:
+			if a[axis] <= lo or a[axis] >= hi:
+				return false
+			continue
+		var u := (lo - a[axis]) / d[axis]
+		var v := (hi - a[axis]) / d[axis]
+		t0 = maxf(t0, minf(u, v))
+		t1 = minf(t1, maxf(u, v))
+	return t1 > t0
 
 
 ## The stretches [from, to] of the edge run `a`..`b` (along x or z, a first)
