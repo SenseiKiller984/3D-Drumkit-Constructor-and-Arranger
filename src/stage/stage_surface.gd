@@ -65,11 +65,29 @@ static func tops(doc: Dictionary) -> Array[Dictionary]:
 		var src: Dictionary = SOURCES.get(it["type"], {})
 		if src.is_empty() or it["placement"]["kind"] != "floor":
 			continue
-		var r: Rect2 = (src["rect"] as Callable).call(it)
+		var r := rect_of(it)
 		var name: String = "the riser" if it.get("built", "") == "riser" else src["name"]
-		out.append(_top(r.position.x, r.position.y, r.end.x, r.end.y, (src["y"] as Callable).call(it),
+		out.append(_top(r.position.x, r.position.y, r.end.x, r.end.y, top_of(it),
 			float(it["params"].get("base", 0.0)), name, it["id"], src["stand"]))
 	return out
+
+
+## The top (x, z) of `it`, a piece of SOURCES on the floor: its "rect".
+static func rect_of(it: Dictionary) -> Rect2:
+	match it["type"]:
+		"stage_deck":
+			return _deck_rect(it)
+		"pa_wing", "loading_dock":
+			return _top_rect(it)
+	return (SOURCES[it["type"]]["rect"] as Callable).call(it)
+
+
+## The height of the top of `it`, a piece of SOURCES on the floor: its "y".
+static func top_of(it: Dictionary) -> float:
+	match it["type"]:
+		"stage_deck", "pa_wing", "loading_dock":
+			return _height(it)
+	return (SOURCES[it["type"]]["y"] as Callable).call(it)
 
 
 ## The highest standing top of `env`'s surface with (x, z) on it, or {}.
@@ -173,6 +191,25 @@ static func _canopy_rect(it: Dictionary) -> Rect2:
 
 static func _canopy_top(it: Dictionary) -> float:
 	return RoofCanopy.top(it["params"])
+
+
+## The standing tops of `surface` in the cells of the index top_at looks in
+## that `r` (x, z) meets: every standing top reaching into `r` or within EDGE
+## of it, and some beside it; each once, in no set order.
+static func standing_near(surface: Array, r: Rect2) -> Array:
+	var out := []
+	if surface.is_empty():
+		return out
+	var cells := _cells(surface)
+	var seen := PackedByteArray()
+	seen.resize(surface.size())
+	for cx in range(_cell(r.position.x), _cell(r.end.x) + 1):
+		for cz in range(_cell(r.position.y), _cell(r.end.y) + 1):
+			for i: int in cells.get(Vector2i(cx, cz), []):
+				if seen[i] == 0:
+					seen[i] = 1
+					out.append(surface[i])
+	return out
 
 
 ## The index in `surface` of the highest standing top with (x, z) on it

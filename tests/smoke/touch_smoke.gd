@@ -40,6 +40,7 @@ static func run(main: Node) -> bool:
 		await _files(main)
 		await _screenshot(main)
 		await _room(main)
+		await _stage_build(main)
 		await _outdoor(main)
 		await _tips(main)
 		await _mics(main)
@@ -679,7 +680,8 @@ static func _room(main: Node) -> void:
 
 ## Outdoor with a finger on the Kit tab: it lights alone, Walls goes and
 ## its cell stays empty, so in and cm still share a row; the Setting row
-## reads Outdoor. Undone at the end.
+## reads Outdoor. Undone at the end. Then, on a phone held upright, the
+## stage built outdoors with fingers (_shared).
 static func _outdoor(main: Node) -> void:
 	var store: KitStore = main.store
 	var tb: Toolbar = main.toolbar
@@ -701,6 +703,69 @@ static func _outdoor(main: Node) -> void:
 	check(KitFile.serialize(store.doc) == doc0, "undo takes the kit back indoors")
 	check(tb.walls_btn.visible, "with Walls back")
 	await _close_panel(main)
+	if _upright_phone(main):
+		await _shared(main, "outdoor")
+
+
+## On a phone held upright, the stage built indoors with fingers (_shared).
+static func _stage_build(main: Node) -> void:
+	if _upright_phone(main):
+		await _shared(main, "stage")
+
+
+## Whether this is the run on a phone held upright, the smallest window: the
+## stage sections (_shared) run there alone, as they take a while.
+static func _upright_phone(main: Node) -> bool:
+	return _phone(main) and main.get_viewport().get_visible_rect().size.x < 600.0
+
+
+## The desktop run's stage section (SmokeRunner.stage_run) in `mode`, with
+## fingers (_hands); its failures are this run's.
+static func _shared(main: Node, mode: String) -> void:
+	var before := SmokeRunner._failures.size()
+	await SmokeRunner.stage_run(main, mode, _hands())
+	_failures.append_array(SmokeRunner._failures.slice(before))
+	await _close_panel(main)
+
+
+## How SmokeRunner.stage_run works the app with fingers: the tabs, taps and
+## a finger's drag.
+static func _hands() -> Dictionary:
+	return {"page": _hand_page, "press": _hand_press, "drag": _hand_drag, "settings": _hand_settings, "point_on": _point_on}
+
+
+## The Kit tab ("kit"), the Room tab's Room half ("room"), or the view clear
+## of the phone's panel ("view").
+static func _hand_page(main: Node, id: String) -> void:
+	if id == "view":
+		await _close_panel(main)
+		return
+	await _open(main, id)
+	var shell: TouchShell = main.touch_shell
+	if id == "room" and shell.shown_page() == "mics":
+		await _tap(main, _centre(_switch_half(shell, "Room")))
+		await _settle(main)
+
+
+## A tap on `c`, scrolled to first; it must be finger-sized (_tap_in).
+static func _hand_press(main: Node, c: Control) -> void:
+	var scroll := SmokeRunner.scroll_of(c)
+	if scroll != null:
+		await _tap_in(main, scroll, c)
+	else:
+		await _tap(main, _centre(c))
+		await _settle(main)
+
+
+static func _hand_drag(main: Node, from: Vector2, to: Vector2) -> void:
+	await _finger(main, from, true)
+	await _slide(main, from, to, 0, 10)
+	await _finger(main, to, false)
+	await frames(main, 2)
+
+
+static func _hand_settings(main: Node) -> KitSettingsPanel:
+	return (main.touch_shell as TouchShell).kit_tab.settings_panel()
 
 
 ## Arrangement tips with fingers, through the Tips tab: the ride pushed out

@@ -40,11 +40,16 @@ const _WAY_CLEAR := _SNAKE_R + 0.05
 
 ## One "xlr" run per plugged mic or DI box, then one "snake" run per stage box
 ## with a console: {"kind", "from", "to", "points" (world), "length" (metres,
-## with slack), "standard", "unit" ("m" or "ft"), "key"}. A piece that isn't
+## with slack), "standard", "unit" ("m" or "ft"), "key", "down": the points of
+## its way down from its source to the floor (down_path)}. A piece that isn't
 ## placed (an orphan, or on one) has none. "key" holds all that the run is
 ## worked out from (_key): a run whose key is in `known` ({key: run}, as an
 ## earlier call gave them) is taken from there, not worked out again, so a
-## drag redoes only the runs of what moved.
+## drag redoes only the runs of what moved. A mic's cable goes by the tops
+## it lies over alone: one of `known` is taken when all else it is worked
+## out from is as it was and so are the tops under it (its "floor"), and its
+## way down is taken when only its far end has moved; its key holds its
+## points, so a cable that runs another way has another key.
 static func runs(doc: Dictionary, world: Dictionary, known: Dictionary = {}) -> Array[Dictionary]:
 	var by_id := {}
 	for it in doc["items"]:
@@ -61,18 +66,142 @@ static func runs(doc: Dictionary, world: Dictionary, known: Dictionary = {}) -> 
 			wanted.append(["snake", it["id"], desk["id"]])
 	var out: Array[Dictionary] = []
 	var drums := {}  # id -> _drum, worked out once for all the runs
+	var env: Dictionary = doc["environment"]
 	var units: String = doc.get("units", "in")
-	var common := {"xlr": [units, _floor_key(doc["environment"], false)], "snake": [units, _floor_key(doc["environment"], true)]}
+	var floor_no: int = _floor_key(env, false)[0]
+	var snake_common := [units, _floor_key(env, true)]
+	var moved := {}  # floor number -> the tops changed since (_moved_since)
+	# The known mic cables by all they are worked out from but the floor, and by their ways down.
+	var by_core := {}
+	var downs := {}
+	for run: Dictionary in known.values():
+		if run.has("core"):
+			by_core[run["core"]] = run
+			downs[run["down_key"]] = run
 	for w in wanted:
-		var key := _key(w, by_id, world, common[w[0]])
-		if known.has(key):
-			out.append(known[key])
+		var source := _chain(w[1], by_id, world)
+		var ends: Array = source + _chain(w[2], by_id, world)
+		if w[0] == "snake":
+			var key: Array = w + snake_common + ends
+			if known.has(key):
+				out.append(known[key])
+				continue
+			var run := _run(w[0], doc, world, w[1], w[2], drums, null, by_id)
+			if not run.is_empty():
+				run["key"] = key
+				out.append(run)
 			continue
-		var run := _run(w[0], doc, world, w[1], w[2], drums)
-		if not run.is_empty():
-			run["key"] = key
-			out.append(run)
+		var core: Array = w + [units, env["mode"]] + ends
+		var was: Dictionary = by_core.get(core, {})
+		if not was.is_empty() and _floor_as_it_was(env, floor_no, was, "", moved):
+			out.append(was)
+			continue
+		var down_key := _down_key(source, w[2], by_id, world, env["mode"])
+		var had: Dictionary = downs.get(down_key, {})
+		var down: Variant = null
+		if not had.is_empty() and _floor_as_it_was(env, floor_no, had, "down_", moved):
+			down = had["down"]
+		var run := _run(w[0], doc, world, w[1], w[2], drums, down, by_id)
+		if run.is_empty():
+			continue
+		run["core"] = core
+		run["down_key"] = down_key
+		run["floor_no"] = floor_no
+		run["down_floor_no"] = floor_no
+		run["down_box"] = _box(run["down"])
+		run["key"] = core + [run["points"]]
+		out.append(run)
 	return out
+
+
+## Whether the floor under mic cable `run`, or (`part` "down_") under its
+## way down, is as it was: the standing tops in its "box" as they were on
+## its "surface" when its "floor_no" was the floor's number (_floor_key).
+## On that floor, or when none of the tops changed since that floor
+## (_moved_since: `moved` keeps them for the call) reaches into the box, or
+## the same tops are there; then the run is as good on this floor
+## (floor_no), and says so.
+static func _floor_as_it_was(env: Dictionary, floor_no: int, run: Dictionary, part: String, moved: Dictionary) -> bool:
+	var was := int(run[part + "floor_no"])
+	if was == floor_no:
+		return true
+	var box: Rect2 = run[part + "box"]
+	if not moved.has(was):
+		moved[was] = _moved_since(was, floor_no)
+	var since: Variant = moved[was]
+	var same: bool
+	if since != null:
+		same = not (since as Array).any(func(r: Rect2) -> bool: return r.intersects(box, true))
+	else:
+		same = _standing(env["surface"], box) == _standing(run["surface"], box)
+	if same:
+		run[part + "floor_no"] = floor_no
+	return same
+
+
+## The standing tops of `surface` reaching into `r` (x, z) or within EDGE of
+## it, in its order: all the heights there can come from. (A walk through
+## them all: `surface` may be one gone, which the index top_at looks in
+## isn't kept for.)
+static func _standing(surface: Array, r: Rect2) -> Array:
+	var e := StageSurface.EDGE
+	return surface.filter(func(t: Dictionary) -> bool:
+		return t["stand"] and float(t["x0"]) - e <= r.end.x and float(t["x1"]) + e >= r.position.x \
+			and float(t["z0"]) - e <= r.end.y and float(t["z1"]) + e >= r.position.y)
+
+
+## The rectangles (x, z) of the standing tops of floor number `was` (of
+## _floors) changed, in their places, in floor number `now`: those that
+## were and those that are, a hair larger. Null when they can't be told so
+## (a floor no longer kept, a different number of tops, or many changed).
+static func _moved_since(was: int, now: int) -> Variant:
+	var a: Array = []
+	var b: Array = []
+	for f: Array in _floors:
+		if f[1] == was:
+			a = f[0]
+		elif f[1] == now:
+			b = f[0]
+	if a.is_empty() or b.is_empty() or a[0] != b[0]:
+		return null
+	var tops_a: Array = a[1]
+	var tops_b: Array = b[1]
+	if tops_a.size() != tops_b.size():
+		return null
+	var out: Array[Rect2] = []
+	for i in tops_a.size():
+		if tops_a[i] != tops_b[i]:
+			if out.size() >= 16:
+				return null
+			for t: Dictionary in [tops_a[i], tops_b[i]]:
+				out.append(Rect2(float(t["x0"]), float(t["z0"]), float(t["x1"]) - float(t["x0"]), float(t["z1"]) - float(t["z0"])).grow(StageSurface.EDGE * 2.0))
+	return out
+
+
+## The rectangle (x, z) round `points`, the tops whose height any of the
+## run's points or the floor between them takes lie in or by.
+static func _box(points: PackedVector3Array) -> Rect2:
+	var r := Rect2(points[0].x, points[0].z, 0.0, 0.0)
+	for p in points:
+		r = r.expand(Vector2(p.x, p.z))
+	return r.grow(StageSurface.EDGE)
+
+
+## All that a source's way down to the floor (down_path) is worked out from
+## but the floor: the setting (`mode`), the source and all it is mounted on
+## (`chain`, _chain), and when it all stands on a drum, where the cable runs
+## to (piece `to`'s end of it), as the drop drapes over the drum toward it.
+static func _down_key(chain: Array, to: String, by_id: Dictionary, world: Dictionary, mode: String) -> Array:
+	var key: Array = ["down", mode] + chain
+	var root := PartRegistry.get_type(chain[-1][1]) if not chain.is_empty() else null
+	var target: Dictionary = by_id.get(to, {})
+	if root != null and root.category == "drums" and not target.is_empty() and world["xforms"].has(to):
+		var t := PartRegistry.get_type(target["type"])
+		var anchor: Variant = t.cable_anchor(target["params"]) if t != null else null
+		if anchor != null:
+			var end: Vector3 = (world["xforms"][to] as Transform3D) * (anchor as Vector3)
+			key.append(Vector2(end.x, end.z))
+	return key
 
 
 ## The length to buy for `length_m` metres of run: in metres for a centimetre
@@ -139,6 +268,14 @@ static func down_path(doc: Dictionary, world: Dictionary, id: String, toward: Va
 	return _without_repeats(pts)
 
 
+## Lays `node`, the cable build made for a run like `run` (the same kind),
+## along `run`'s way instead (Cables.restretch). False, changing nothing,
+## when it can't (High detail).
+static func restretch(node: Node3D, run: Dictionary) -> bool:
+	return node.get_meta("mic_cable", "") == run["kind"] \
+		and Cables.restretch(node, run["points"], _SNAKE_R if run["kind"] == "snake" else _XLR_R)
+
+
 ## A run's cable: black XLR or a thinner orange snake. High detail: smooth,
 ## round its corners, with a connector at each end.
 static func build(run: Dictionary) -> Node3D:
@@ -152,26 +289,24 @@ static func build(run: Dictionary) -> Node3D:
 	return node
 
 
-## Everything run [kind, from, to] is worked out from, to compare with an
-## earlier one: `common` (the kit's units and _floor_key), and for each end and
-## everything it is mounted on, the piece's type, settings, placement and
-## transform and whether it is an orphan. Copies, so a later edit made in place
-## can't change it.
-static func _key(run: Array, by_id: Dictionary, world: Dictionary, common: Array) -> Array:
-	var key := run + common
+## Piece `id` and everything it is mounted on, as a run's key holds them
+## (runs): for each, its id, type, settings, placement and transform and
+## whether it is an orphan, from the piece down. Copies, so a later edit
+## made in place can't change it.
+static func _chain(id: String, by_id: Dictionary, world: Dictionary) -> Array:
+	var out := []
 	var xforms: Dictionary = world["xforms"]
 	var orphans: PackedStringArray = world["orphans"]
-	for id in [run[1], run[2]]:
-		var it: Dictionary = by_id.get(id, {})
-		var seen := {}
-		while not it.is_empty() and not seen.has(it["id"]):
-			seen[it["id"]] = true
-			key.append([it["id"], it["type"], it["params"].duplicate(true), it["placement"].duplicate(true),
-				xforms.get(it["id"]), orphans.has(it["id"])])
-			if it["placement"]["kind"] != "mount":
-				break
-			it = by_id.get(it["placement"]["parent"], {})
-	return key
+	var it: Dictionary = by_id.get(id, {})
+	var seen := {}
+	while not it.is_empty() and not seen.has(it["id"]):
+		seen[it["id"]] = true
+		out.append([it["id"], it["type"], it["params"].duplicate(true), it["placement"].duplicate(true),
+			xforms.get(it["id"]), orphans.has(it["id"])])
+		if it["placement"]["kind"] != "mount":
+			break
+		it = by_id.get(it["placement"]["parent"], {})
+	return out
 
 
 ## What the floor's height and, for the snake (`snake`), its way off the
@@ -183,14 +318,26 @@ static func _key(run: Array, by_id: Dictionary, world: Dictionary, common: Array
 ## its tops are shared with the standing ones taken from it.
 static func _floor_key(env: Dictionary, snake: bool) -> Array:
 	var surface: Array = env["surface"]
-	var floor := [env["mode"], surface if snake else surface.filter(func(t: Dictionary) -> bool: return t["stand"])]
-	return [_floor_number(floor)]
+	if _keyed.is_empty() or not is_same(_keyed[0], surface) or _keyed[1] != surface.size() or _keyed[2] != env["mode"]:
+		_keyed = [surface, surface.size(), env["mode"], [], []]
+	var key: Array = _keyed[4 if snake else 3]
+	if key.is_empty():
+		var floor := [env["mode"], surface if snake else surface.filter(func(t: Dictionary) -> bool: return t["stand"])]
+		key.append(_floor_number(floor))
+	return key
+
+
+## The surface the floor keys were last asked for (a surface is never
+## changed in place), its size and the setting then, and its keys (_floor_key:
+## the standing tops', the snake's), each [] till asked for.
+static var _keyed: Array = []
 
 
 ## The floors runs were last worked out on, the newest last, each [floor,
-## its number]: a run's key holds the number, quick to look up, not the
-## floor's every top. Numbers are never given again, so a key holding one
-## is only ever for its own floor.
+## its number]: a snake's key holds the number, and a mic cable the one it
+## was worked out on, quick to look up, not the floor's every top. Numbers
+## are never given again, so a key holding one is only ever for its own
+## floor.
 static var _floors: Array = []
 static var _floors_made := 0
 
@@ -210,20 +357,32 @@ static func _floor_number(floor: Array) -> int:
 
 ## Run `kind` from piece `from` to `to`, or {} when either isn't placed or
 ## `from` has no cable.
-static func _run(kind: String, doc: Dictionary, world: Dictionary, from: String, to: String, drums: Dictionary) -> Dictionary:
-	var target := KitDoc.find_item(doc, to)
+## `down`, when given, is its way down (as down_path gives it); `by_id`
+## (id -> item), when given, where its pieces are looked up. A mic cable
+## ("xlr") also has "box", the rectangle (x, z) round it, and "surface",
+## the surface it was worked out on: all the heights it takes come from its
+## standing tops in the box.
+static func _run(kind: String, doc: Dictionary, world: Dictionary, from: String, to: String, drums: Dictionary, down: Variant = null, by_id: Dictionary = {}) -> Dictionary:
+	var target: Dictionary = by_id.get(to, {}) if not by_id.is_empty() else KitDoc.find_item(doc, to)
 	if not is_placed(doc, world, target):
 		return {}
 	var t := PartRegistry.get_type(target["type"])
 	var end: Vector3 = (world["xforms"][to] as Transform3D) * (t.cable_anchor(target["params"]) as Vector3)
-	var points := down_path(doc, world, from, Vector2(end.x, end.z), drums)
+	var points: PackedVector3Array = (down as PackedVector3Array).duplicate() if down != null \
+		else down_path(doc, world, from, Vector2(end.x, end.z), drums)
 	if points.is_empty():
 		return {}
+	var down_points := points.duplicate()
 	var env: Dictionary = doc["environment"]
 	var at := points[points.size() - 1]
 	var here := Vector2(at.x, at.z)
 	var there := Vector2(end.x, end.z)
 	var floor_way := PackedVector2Array([here, there])
+	# A mic cable runs straight on from its way down to its end: it lies in
+	# the rectangle round the two, over the tops there.
+	var box := Rect2()
+	if kind == "xlr":
+		box = _box(points).expand(there).grow(StageSurface.EDGE)
 	if kind == "snake" and Setting.has_stage(env):
 		# Over the decks the stage box stands on, and those joined to them at
 		# their level, to the point of their exposed edge nearest the console
@@ -234,7 +393,7 @@ static func _run(kind: String, doc: Dictionary, world: Dictionary, from: String,
 		var deck := StageSurface.top_at(env, here.x, here.y)
 		var level := StageEdges.joined(env["surface"], deck) if not deck.is_empty() else []
 		if not level.is_empty() and not _holds(level, StageSurface.top_at(env, there.x, there.y)):
-			var edge := _nearest_edge(level, there, ways)
+			var edge := _nearest_edge(env["surface"], level, there, ways)
 			var way := _deck_way(env, level, here, edge)
 			for i in way.size() - 1:
 				points.append_array(_floor_leg(env, way[i], way[i + 1]))
@@ -251,8 +410,12 @@ static func _run(kind: String, doc: Dictionary, world: Dictionary, from: String,
 		length += points[i - 1].distance_to(points[i])
 	length = length * (1.0 + SLACK) + EXTRA_M
 	var display: String = doc.get("units", "in")
-	return {"kind": kind, "from": from, "to": to, "points": points, "length": length,
-		"standard": standard(length, kind, display), "unit": "m" if display == Units.CM else "ft"}
+	var run := {"kind": kind, "from": from, "to": to, "points": points, "length": length,
+		"standard": standard(length, kind, display), "unit": "m" if display == Units.CM else "ft", "down": down_points}
+	if kind == "xlr":
+		run["box"] = box
+		run["surface"] = env["surface"]
+	return run
 
 
 ## Drum `item`'s shapes as the cables need them, kept in `drums`: {"xform",
@@ -446,22 +609,40 @@ static func _floor_leg(env: Dictionary, a: Vector2, b: Vector2) -> PackedVector3
 	var cuts: Array[float] = [0.0, 1.0]
 	var d := b - a
 	var e := StageSurface.EDGE
-	for top: Dictionary in env["surface"]:
-		if not top["stand"]:
+	var lo_x := minf(a.x, b.x) - e
+	var hi_x := maxf(a.x, b.x) + e
+	var lo_z := minf(a.y, b.y) - e
+	var hi_z := maxf(a.y, b.y) + e
+	var along_x := not is_zero_approx(d.x)
+	var along_z := not is_zero_approx(d.y)
+	# The standing tops the line passes over or by (each once): only those
+	# can cut it.
+	for top: Dictionary in StageSurface.standing_near(env["surface"], Rect2(lo_x, lo_z, hi_x - lo_x, hi_z - lo_z)):
+		var x0 := float(top["x0"])
+		var x1 := float(top["x1"])
+		var z0 := float(top["z0"])
+		var z1 := float(top["z1"])
+		if x0 > hi_x or x1 < lo_x or z0 > hi_z or z1 < lo_z:
 			continue
-		var lo := Vector2(top["x0"], top["z0"])
-		var hi := Vector2(top["x1"], top["z1"])
-		if maxf(a.x, b.x) < lo.x - e or minf(a.x, b.x) > hi.x + e or maxf(a.y, b.y) < lo.y - e or minf(a.y, b.y) > hi.y + e:
-			continue
-		for axis in 2:
-			if is_zero_approx(d[axis]):
-				continue
-			var other := 1 - axis
-			for edge: float in [lo[axis], hi[axis]]:
-				var t := (edge - a[axis]) / d[axis]
-				var across := a[other] + d[other] * t
-				if t > 0.0 and t < 1.0 and across >= lo[other] - e and across <= hi[other] + e:
-					cuts.append(t)
+		# Where the line crosses each of the top's edges, along it.
+		if along_x:
+			var t := (x0 - a.x) / d.x
+			var across := a.y + d.y * t
+			if t > 0.0 and t < 1.0 and across >= z0 - e and across <= z1 + e:
+				cuts.append(t)
+			t = (x1 - a.x) / d.x
+			across = a.y + d.y * t
+			if t > 0.0 and t < 1.0 and across >= z0 - e and across <= z1 + e:
+				cuts.append(t)
+		if along_z:
+			var t := (z0 - a.y) / d.y
+			var across := a.x + d.x * t
+			if t > 0.0 and t < 1.0 and across >= x0 - e and across <= x1 + e:
+				cuts.append(t)
+			t = (z1 - a.y) / d.y
+			across = a.x + d.x * t
+			if t > 0.0 and t < 1.0 and across >= x0 - e and across <= x1 + e:
+				cuts.append(t)
 	cuts.sort()
 	var out := PackedVector3Array()
 	var last := NAN
@@ -500,15 +681,19 @@ static func _ways_up(env: Dictionary) -> Array[Rect2]:
 	return out
 
 
-## The point of the exposed edges of `tops` (StageEdges) nearest `p`, (x, z),
-## off the stretches where they pass through `ways` (_ways_up): the snake
-## doesn't come down onto stairs or a ramp, nor beside them closer than
-## _WAY_CLEAR. Any point of the edges when they all do.
-static func _nearest_edge(tops: Array, p: Vector2, ways: Array[Rect2]) -> Vector2:
-	var runs := StageEdges.exposed_edges(tops)
+## The point of the exposed edges of `level` (StageEdges.level_edges: tops of
+## `surface` joined at one height) nearest `p`, (x, z), off the stretches
+## where they pass through `ways` (_ways_up): the snake doesn't come down
+## onto stairs or a ramp, nor beside them closer than _WAY_CLEAR. Any point
+## of the edges when they all do.
+static func _nearest_edge(surface: Array, level: Array, p: Vector2, ways: Array[Rect2]) -> Vector2:
+	var runs := StageEdges.level_edges(surface, level)
 	var best := p
 	var best_d := INF
 	for r: Dictionary in runs:
+		# No stretch of a run is nearer than the run.
+		if Geometry2D.get_closest_point_to_segment(p, r["a"], r["b"]).distance_squared_to(p) >= best_d:
+			continue
 		for piece: Array in _off(r["a"], r["b"], ways):
 			var q := Geometry2D.get_closest_point_to_segment(p, piece[0], piece[1])
 			var dd := q.distance_squared_to(p)

@@ -26,11 +26,13 @@ static func bounds_of(t: PartType, params: Dictionary) -> Dictionary:
 
 
 static func _entry(t: PartType, params: Dictionary) -> Dictionary:
-	var key := "%s|%s" % [t.id, JSON.stringify(params, "", true)]
-	if _cache.has(key):
-		return _cache[key]
+	var kept: Variant = _cache.get([t.id, params])
+	if kept != null:
+		return kept
 	if _cache.size() >= CACHE_MAX:
 		_cache.clear()
+	# A copy of the settings in the key, so a later edit made in place can't change it.
+	var key := [t.id, params.duplicate(true)]
 	var root := Detail.build_normal(t, params)
 	var shapes: Array[Dictionary] = []
 	_walk(root, root.transform, shapes)

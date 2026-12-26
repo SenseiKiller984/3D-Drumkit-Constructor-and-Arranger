@@ -536,8 +536,10 @@ func test_a_drag_step_on_a_miked_metal_kit_is_fast() -> void:
 	v.free()
 
 
-## A drag redraws the cables of what moved and keeps the others as they were;
-## what it draws is what a new view of the kit draws.
+## A drag redraws the cables of what moved and keeps the others as they were
+## (the same cables, where they were: a moved one may be the same cable laid
+## along its new way, Cables.restretch); what it draws is what a new view of
+## the kit draws.
 func test_a_drag_redraws_only_the_cables_that_moved() -> void:
 	var kit := _miked("Rock 5-piece")
 	var s: KitStore = kit["store"]
@@ -545,6 +547,9 @@ func test_a_drag_redraws_only_the_cables_that_moved() -> void:
 	var runs_before := MicCables.runs(s.doc, v.latest_world())
 	var before := _mic_cable_nodes(v)
 	assert_eq(before.size(), runs_before.size(), "setup: one node per run")
+	var boxes := {}
+	for n in before:
+		boxes[n] = MeshKit.aabb_of(n as Node3D)
 	s.move_floor(PackedStringArray([_first_of(s.doc, "snare_stand")["id"]]), 0.05, 0.0)
 	var runs_after := MicCables.runs(s.doc, v.latest_world())
 	var moved := 0
@@ -553,10 +558,89 @@ func test_a_drag_redraws_only_the_cables_that_moved() -> void:
 			moved += 1
 	assert_true(moved > 0 and moved < runs_after.size(), "setup: %d of %d runs moved" % [moved, runs_after.size()])
 	var after := _mic_cable_nodes(v)
-	var kept := after.filter(func(n: Node) -> bool: return before.has(n))
-	assert_eq(kept.size(), runs_after.size() - moved, "cables kept")
+	var kept := after.filter(func(n: Node) -> bool: return boxes.has(n) and MeshKit.aabb_of(n as Node3D) == boxes[n])
+	assert_eq(kept.size(), runs_after.size() - moved, "cables kept as they were")
 	_assert_drawn_as_new(v, s, "after the drag")
 	v.free()
+
+
+## What runs `known` lets MicCables give for `doc`: each run's ends and points.
+func _ways(doc: Dictionary, known: Array[Dictionary] = []) -> Array:
+	var by_key := {}
+	for run in known:
+		by_key[run["key"]] = run
+	return MicCables.runs(doc, KitWorld.compute(doc), by_key).map(func(run: Dictionary) -> Array:
+		return [run["kind"], run["from"], run["to"], run["points"]])
+
+
+## Runs kept from an earlier kit are only those that would run the same way:
+## Deck by deck, with a deck far off moved, one the cables cross raised, the
+## stage box moved (its cables keep their ways down) and the deck under it
+## taken away, the runs worked out from the earlier ones are those worked out
+## afresh, and so twice over from the same earlier runs.
+func test_kept_runs_are_the_runs_worked_out_afresh() -> void:
+	var s := KitStore.new(StarterKits.build("Rock 5-piece"))
+	s.set_setting("environment.deck_set", "metric")
+	s.set_setting("environment.mode", "stage")
+	s.set_setting("environment.riser.enabled", true)
+	MicUp.run(s, KitWorld.compute(s.doc), MicUp.EVERY, false)
+	s.set_setting("environment.stage.build", "decks")
+	var first := MicCables.runs(s.doc, KitWorld.compute(s.doc))
+	var xlr := first.filter(func(run: Dictionary) -> bool: return run["kind"] == "xlr")
+	assert_true(xlr.size() >= 4, "setup: %d mic cables" % xlr.size())
+	var box: Dictionary = _first_of(s.doc, "stage_box")
+	var at := Vector2(box["placement"]["x"], box["placement"]["z"])
+	# The decks: the one farthest from the stage box, and one a mic cable
+	# crosses with no piece standing on it.
+	var stood := {}
+	for it: Dictionary in s.doc["items"]:
+		if it["placement"]["kind"] == "floor" and it["type"] != "stage_deck":
+			stood[Vector2(it["placement"]["x"], it["placement"]["z"])] = true
+	var far := {}
+	var crossed := {}
+	for it: Dictionary in s.doc["items"]:
+		if it["type"] != "stage_deck" or it.get("built", "") == "riser":
+			continue
+		var r := StageDecks.footprint_of(it)
+		if far.is_empty() or r.get_center().distance_to(at) > StageDecks.footprint_of(far).get_center().distance_to(at):
+			far = it
+		if crossed.is_empty() and not stood.keys().any(func(p: Vector2) -> bool: return r.grow(0.05).has_point(p)):
+			for run: Dictionary in xlr:
+				var pts: PackedVector3Array = run["points"]
+				var a := Vector2(pts[0].x, pts[0].z)
+				var b := Vector2(pts[-1].x, pts[-1].z)
+				if r.grow(-0.05).intersects(Rect2(a, Vector2.ZERO).expand(b)) and Geometry2D.segment_intersects_segment(a, b, r.position, r.end) != null:
+					crossed = it
+					break
+	assert_false(far.is_empty(), "setup: a deck far off")
+	assert_false(crossed.is_empty(), "setup: a deck a mic cable crosses")
+	var edits := [
+		["a deck far off moved", func() -> void: s.move_floor(PackedStringArray([far["id"]]), 0.0, 0.005)],
+		["a deck the cables cross raised", func() -> void:
+			s.update_params(crossed["id"], {"height": float(crossed["params"]["height"]) + 0.2})],
+		["the stage box moved", func() -> void: s.move_floor(PackedStringArray([box["id"]]), 0.3, 0.0)],
+		["the stage box moved again", func() -> void: s.move_floor(PackedStringArray([box["id"]]), 0.0, 0.3)],
+	]
+	var known := first
+	for e: Array in edits:
+		var before: Dictionary = s.doc
+		(e[1] as Callable).call()
+		assert_false(is_same(s.doc, before), "setup: %s" % e[0])
+		var fresh := _ways(s.doc)
+		assert_eq(_ways(s.doc, known), fresh, e[0])
+		assert_eq(_ways(s.doc, known), fresh, "%s, from the same runs again" % e[0])
+		known = MicCables.runs(s.doc, KitWorld.compute(s.doc), _by_key(known))
+	var under := StageSurface.top_at(s.doc["environment"], float(box["placement"]["x"]) + 0.3, float(box["placement"]["z"]) + 0.3)
+	assert_false(under.is_empty(), "setup: a deck under the stage box")
+	s.remove(PackedStringArray([under["id"]]))
+	assert_eq(_ways(s.doc, known), _ways(s.doc), "the deck under the stage box taken away")
+
+
+func _by_key(runs: Array[Dictionary]) -> Dictionary:
+	var out := {}
+	for run in runs:
+		out[run["key"]] = run
+	return out
 
 
 ## Whatever a cable depends on, the view redraws it: the stand under a mic, the

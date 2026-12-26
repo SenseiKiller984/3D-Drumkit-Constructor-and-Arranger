@@ -50,12 +50,20 @@ static func check(doc: Dictionary, world: Dictionary, only: Dictionary = {}) -> 
 static func pairs(doc: Dictionary, world: Dictionary, only: Dictionary = {}, parents: Dictionary = {}) -> Array:
 	var out: Array = []
 	var entries := _entries(doc, world, parents if not parents.is_empty() else parents_of(doc))
+	# With `only`, the pairs with one of them in: [i, j] in the same order.
+	var picked: Array[int] = []
+	if not only.is_empty():
+		for i in entries.size():
+			if only.has(entries[i]["id"]):
+				picked.append(i)
+	var next := 0  # the first of `picked` past i
 	for i in entries.size():
-		for j in range(i + 1, entries.size()):
+		while next < picked.size() and picked[next] <= i:
+			next += 1
+		var all := only.is_empty() or only.has(entries[i]["id"])
+		for j in (range(i + 1, entries.size()) if all else picked.slice(next)):
 			var a: Dictionary = entries[i]
 			var b: Dictionary = entries[j]
-			if not only.is_empty() and not only.has(a["id"]) and not only.has(b["id"]):
-				continue
 			if a["parent"] == b["id"] or b["parent"] == a["id"]:
 				continue
 			if (a["carriers"] as Dictionary).has(b["id"]) or (b["carriers"] as Dictionary).has(a["id"]):
@@ -119,7 +127,8 @@ static func _carriers(id: String, parents: Dictionary) -> Dictionary:
 
 
 ## The world shapes of piece `item` (of type `t`, at `xform`), each with its
-## bounding sphere ("bc", "br"), kept with those of the last check.
+## bounding sphere ("bc", "br") and box ("box": an AABB), kept with those of
+## the last check.
 static func shapes_of(item: Dictionary, t: PartType, xform: Transform3D) -> Array:
 	return _world_shapes({"id": item["id"], "item": item, "type": t, "xform": xform})
 
@@ -140,6 +149,7 @@ static func _world_shapes(e: Dictionary) -> Array:
 		var bd := bounds(w)
 		w["bc"] = bd["center"]
 		w["br"] = bd["radius"]
+		w["box"] = box_of(w)
 		shapes.append(w)
 	if _world_cache.size() >= WORLD_CACHE_MAX:
 		_world_cache.clear()
@@ -148,12 +158,16 @@ static func _world_shapes(e: Dictionary) -> Array:
 	return shapes
 
 
-## The shapes that reach into the sphere around entry `other`: only those can
-## touch any of its shapes.
+## The shapes that reach into the sphere around entry `other`, and into the
+## box round that sphere: only those can touch any of its shapes. (A long
+## box's sphere is wide: a canopy's roof or a scrim's sphere reaches the
+## kit under it, its box doesn't.)
 static func _near(shapes: Array, other: Dictionary) -> Array:
 	var c: Vector3 = other["center"]
 	var r: float = other["radius"]
-	return shapes.filter(func(sh: Dictionary) -> bool: return (sh["bc"] as Vector3).distance_to(c) <= float(sh["br"]) + r)
+	var round := AABB(c - Vector3.ONE * r, Vector3.ONE * r * 2.0)
+	return shapes.filter(func(sh: Dictionary) -> bool:
+		return (sh["bc"] as Vector3).distance_to(c) <= float(sh["br"]) + r and (sh["box"] as AABB).intersects(round))
 
 
 static func _items_overlap(a: Array, b: Array) -> bool:
@@ -161,9 +175,36 @@ static func _items_overlap(a: Array, b: Array) -> bool:
 		for sb in b:
 			if (sa["bc"] as Vector3).distance_to(sb["bc"]) > float(sa["br"]) + float(sb["br"]):
 				continue
+			if not (sa["box"] as AABB).intersects(sb["box"]):
+				continue
 			if shapes_overlap(sa, sb):
 				return true
 	return false
+
+
+## The box round world shape `s` (to_world), its faces touching it.
+static func box_of(s: Dictionary) -> AABB:
+	var reach: Vector3
+	var c: Vector3
+	match s["type"]:
+		"capsule":
+			var a: Vector3 = s["a"]
+			var b: Vector3 = s["b"]
+			var r := Vector3.ONE * float(s["radius"])
+			return AABB(a.min(b) - r, (a.max(b) - a.min(b)) + r * 2.0)
+		"box":
+			c = s["center"]
+			var h: Vector3 = s["half"]
+			var ax: Array = s["axes"]
+			reach = ((ax[0] as Vector3) * h.x).abs() + ((ax[1] as Vector3) * h.y).abs() + ((ax[2] as Vector3) * h.z).abs()
+		_:
+			c = s["center"]
+			var axis: Vector3 = s["axis"]
+			var r := float(s["radius"])
+			# A disc of radius r across the axis reaches r·sqrt(1 - axis²) along each world axis.
+			var across := Vector3(sqrt(maxf(0.0, 1.0 - axis.x * axis.x)), sqrt(maxf(0.0, 1.0 - axis.y * axis.y)), sqrt(maxf(0.0, 1.0 - axis.z * axis.z)))
+			reach = (axis * float(s["half_height"])).abs() + across * r
+	return AABB(c - reach, reach * 2.0)
 
 
 static func shapes_overlap(a: Dictionary, b: Dictionary) -> bool:

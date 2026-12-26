@@ -248,8 +248,7 @@ static func relay(doc: Dictionary, place := false) -> void:
 		_add_built(doc, fresh, StageLayout.stage_specs(env), old)
 	var riser: Dictionary = env["riser"]
 	if Setting.has_stage(env) and riser["enabled"]:
-		var below := StageSurface.tops({"environment": env, "items": kept + fresh})
-		var base := StageSurface.under(below, float(riser["x"]), float(riser["z"]))
+		var base := _ground_under(kept + fresh, float(riser["x"]), float(riser["z"]))
 		_add_built(doc, fresh, StageLayout.riser_specs(env, base), old)
 	var gone := {}
 	if canopy and (kinds.has("canopy") or (place and was.is_empty())):
@@ -272,6 +271,44 @@ static func relay(doc: Dictionary, place := false) -> void:
 			for d in KitDoc.descendants_of(doc, id):
 				gone[d] = true
 	doc["items"] = items if gone.is_empty() else items.filter(func(it: Dictionary) -> bool: return not gone.has(it["id"]))
+
+
+## The height the riser stands on at (x, z) among `items` (on a stage): the
+## highest top there that pieces stand on (STANDING, StageSurface's standing
+## tops: of a deck, a PA wing or the dock), or the ground, 0, as
+## StageSurface.under finds it in their tops. Only a deck whose centre is
+## within the longest side of a deck of (x, z), on each axis, can be under
+## it.
+static func _ground_under(items: Array, x: float, z: float) -> float:
+	var reach := _deck_reach()
+	var e := StageSurface.EDGE
+	var best := 0.0
+	for it: Dictionary in items:
+		var type: String = it["type"]
+		if not STANDING.has(type):
+			continue
+		var p: Dictionary = it["placement"]
+		if p["kind"] != "floor":
+			continue
+		if type == "stage_deck" and (absf(float(p["x"]) - x) > reach or absf(float(p["z"]) - z) > reach):
+			continue
+		var r := StageSurface.rect_of(it)
+		if x >= r.position.x - e and x <= r.end.x + e and z >= r.position.y - e and z <= r.end.y + e:
+			best = maxf(best, StageSurface.top_of(it))
+	return best
+
+
+## The longest side of any deck (StageDecks.SIZES), and a hair: no deck's
+## top reaches further from its centre along X or Z.
+static func _deck_reach() -> float:
+	if _reach < 0.0:
+		for d: Dictionary in StageDecks.SIZES.values():
+			_reach = maxf(_reach, maxf((d["size"] as Vector2).x, (d["size"] as Vector2).y))
+		_reach += 1e-3
+	return _reach
+
+
+static var _reach := -1.0
 
 
 ## The kinds of built piece relay lays out in `env`: the stage's, the
@@ -386,12 +423,27 @@ static func _structure(before: Dictionary, after: Dictionary) -> Dictionary:
 ## (through), and the two weren't so before it; else "".
 static func _top_overlap(pieces: Dictionary) -> String:
 	var was: Dictionary = pieces["was"]
-	var decks: Array = (pieces["pieces"] as Array).filter(func(it: Dictionary) -> bool: return STANDING.has(it["type"]))
+	var decks: Array = []
+	for it: Dictionary in pieces["pieces"]:
+		if STANDING.has(it["type"]):
+			decks.append(it)
+	var reach := _deck_reach()
 	for a: Dictionary in pieces["moved"]:
 		if not STANDING.has(a["type"]):
 			continue
+		# through(a, b), with a's top worked out once, and a deck whose centre
+		# is further off than its longest side and a's half can't be.
+		var ra := _rect_of(a)
+		var c := ra.get_center()
+		var far := ra.size * 0.5 + Vector2.ONE * reach
 		for b: Dictionary in decks:
-			if not is_same(a, b) and through(a, b):
+			if is_same(a, b) or not at_level(a, b):
+				continue
+			if b["type"] == "stage_deck":
+				var p: Dictionary = b["placement"]
+				if absf(float(p["x"]) - c.x) > far.x or absf(float(p["z"]) - c.y) > far.y:
+					continue
+			if _over(ra, _rect_of(b)):
 				var wa: Dictionary = was.get(a["id"], {})
 				var wb: Dictionary = was.get(b["id"], {})
 				if wa.is_empty() or wb.is_empty() or not through(wa, wb):
@@ -502,7 +554,7 @@ static func _base_of(_it: Dictionary) -> float:
 
 ## The footprint of a piece of the structure `it` (StageSurface.SOURCES).
 static func _rect_of(it: Dictionary) -> Rect2:
-	return (StageSurface.SOURCES[it["type"]]["rect"] as Callable).call(it)
+	return StageSurface.rect_of(it)
 
 
 ## Whether rectangles `a` and `b` overlap by more than OVERLAP_SLACK each way.
@@ -692,7 +744,53 @@ static func _follow(doc: Dictionary, before: Dictionary) -> void:
 	for kind in _relaid(env):
 		if _built(doc, kind) != _built(before, kind):
 			return
-	relay(doc)
+	if not _laid_as_relay_lays(doc):
+		relay(doc)
+
+
+## Whether relay would leave `doc`, Deck by deck, as it is: no canopy to
+## mark built or take away, and the riser's decks, one after another in the
+## items, each the deck relay lays there (StageLayout.riser_specs, on what
+## stands under the riser's centre, with the deck's id, as _add_built makes
+## it). A drag of a deck the riser doesn't stand on then lays out nothing.
+static func _laid_as_relay_lays(doc: Dictionary) -> bool:
+	var env: Dictionary = doc["environment"]
+	if env["stage"]["build"] != "decks":
+		return false
+	var canopy := Setting.is_outdoor(env) and bool(env["stage"]["canopy"])
+	var items: Array = doc["items"]
+	var at := -1
+	var count := 0
+	var standing: Array = []
+	var has_canopy := false
+	for i in items.size():
+		var it: Dictionary = items[i]
+		var kind: String = it.get("built", "")
+		if kind == "riser":
+			if at < 0:
+				at = i
+			elif i != at + count:
+				return false
+			count += 1
+			continue
+		if kind == "canopy":
+			if not canopy:
+				return false
+			has_canopy = true
+		elif canopy and not has_canopy and it["type"] == "roof_canopy" and it["placement"]["kind"] == "floor":
+			return false
+		standing.append(it)
+	var riser: Dictionary = env["riser"]
+	var specs := StageLayout.riser_specs(env, _ground_under(standing, float(riser["x"]), float(riser["z"])))
+	if specs.size() != count:
+		return false
+	for k in count:
+		var it: Dictionary = items[at + k]
+		var spec: Dictionary = specs[k]
+		if it.size() != 6 or it["type"] != spec["type"] or it["locked"] != false or it["placement"] != spec["placement"] \
+				or it["params"] != ParamDef.sanitize(PartRegistry.get_type(spec["type"]).params, spec["params"], doc["free_mode"]):
+			return false
+	return true
 
 
 ## Whether `a`, made from `b`, is Deck by deck (relay lays out the riser

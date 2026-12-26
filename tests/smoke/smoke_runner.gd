@@ -72,6 +72,8 @@ static func run(main: Node) -> bool:
 	await _room(main)
 	await _outdoor_room(main)
 	await _stage_controls(main)
+	await _stage_build(main)
+	await _outdoor(main)
 	await _tips(main)
 	await _warnings(main)
 	await _measure_and_lists(main)
@@ -1384,6 +1386,320 @@ static func _stage_controls(main: Node) -> void:
 	main.select(PackedStringArray())
 	await frames(main, 2)
 	check(KitFile.serialize(store.doc) == doc0, "undone, the kit is as it was")
+
+
+## The stage built through the app indoors, on the Stage (stage_run).
+static func _stage_build(main: Node) -> void:
+	await stage_run(main, "stage", desktop_hands())
+
+
+## The stage built through the app outdoors (stage_run), with the canopy:
+## its solid back wall gets the Room tab's tip, whose Fix hangs a drape.
+static func _outdoor(main: Node) -> void:
+	await stage_run(main, "outdoor", desktop_hands())
+
+
+## How stage_run works the app on the desktop: the mouse, and the right
+## panel's pages (see stage_run).
+static func desktop_hands() -> Dictionary:
+	return {"page": _desk_page, "press": press, "drag": _desk_drag, "settings": _desk_settings, "point_on": _point_on}
+
+
+static func _desk_page(main: Node, id: String) -> void:
+	if id != "view":
+		main.right_panel.show_page("edit" if id == "kit" else id)
+	await frames(main, 2)
+
+
+static func _desk_drag(main: Node, from: Vector2, to: Vector2) -> void:
+	await _mouse(main, from, true)
+	var last := from
+	for i in range(1, 11):
+		var p := from.lerp(to, i / 10.0).round()
+		await _move_to(main, last, p)
+		last = p
+	await _mouse(main, last, false)
+	await frames(main, 2)
+
+
+static func _desk_settings(main: Node) -> KitSettingsPanel:
+	return main.properties.settings_panel()
+
+
+## Clicks `c`, scrolled into view first when it is in a scroll container.
+static func press(main: Node, c: Control) -> void:
+	var scroll := scroll_of(c)
+	if scroll != null:
+		scroll.ensure_control_visible(c)
+		await frames(main, 3)
+	await _click(main, c)
+
+
+## The scroll container `c` is in, or null.
+static func scroll_of(c: Control) -> ScrollContainer:
+	var n := c.get_parent()
+	while n != null and not n is ScrollContainer:
+		n = n.get_parent()
+	return n as ScrollContainer
+
+
+## The stage built through the app in `mode` ("stage" or "outdoor"), with
+## `hands`: {"page": shows the kit's settings ("kit"), the Room tab
+## ("room") or clears the 3D view of panels ("view"); "press": presses a
+## control; "drag": drags in the 3D view from one window point to another;
+## "settings": the kit's settings panel on show; "point_on": a window point
+## over a piece that picks it, or null}. The Setting chosen on the Kit tab
+## lays a stage Built for you; its switches each bring their pieces and a
+## slider step lays it again; Deck by deck its decks are yours, one dragged
+## off the right edge snaps flush against it, and "Start again from the
+## sliders" lays the sliders' stage in one undo step. A truss with a hoist
+## on it; outdoors the canopy's back wall made solid behind the drummer
+## gets the Room tab's tip, whose Fix hangs a drape. The parts list has a
+## Stage group; an undo, a save and an open give the kit back as it was.
+## Back as it was at the end.
+static func stage_run(main: Node, mode: String, hands: Dictionary) -> void:
+	var store: KitStore = main.store
+	var page: Callable = hands["page"]
+	var push: Callable = hands["press"]
+	var panel := func() -> KitSettingsPanel:
+		main.select(PackedStringArray())
+		return (hands["settings"] as Callable).call(main)
+	var choose := func(path: String, value: String) -> void:
+		var p: KitSettingsPanel = panel.call()
+		var f: ParamField = p.fields.get(path) if p != null else null
+		check(f != null and f.option != null, "%s: the Kit tab has its %s row" % [mode, path])
+		if f != null and f.option != null:
+			var i := f.def.option_values().find(value)
+			f.option.select(i)
+			f.option.item_selected.emit(i)
+		await frames(main, 2)
+	var turn := func(path: String, on: bool) -> void:
+		var p: KitSettingsPanel = panel.call()
+		var f: ParamField = p.fields.get(path) if p != null else null
+		check(f != null and f.check != null and f.check.is_visible_in_tree(), "%s: the Kit tab shows the %s switch" % [mode, path])
+		if f != null and f.check != null:
+			f.check.button_pressed = on
+		await frames(main, 1)
+		check(KitSettingsPanel._read(store.doc, path) == on, "%s: %s turned %s" % [mode, path, "on" if on else "off"])
+	main.catalog.set_query("")
+	main.apply_starter("Rock 5-piece")
+	main.select(PackedStringArray())
+	main.set_view("top", true)
+	await frames(main, 2)
+	var doc0 := KitFile.serialize(store.doc)
+	var start := "user://smoke_%s_start.drumkit.json" % mode
+	check(main.file_actions.save_path(start) == "", "%s: saved %s" % [mode, start])
+	store.set_setting("environment.deck_set", "metric")
+	await page.call(main, "kit")
+	# Built for you: the Setting row lays the stage out.
+	await choose.call("environment.mode", mode)
+	check(store.doc["environment"]["mode"] == mode, "%s chosen on the Kit tab" % mode)
+	var env: Dictionary = store.doc["environment"]
+	check(_built(store) > 0 and _built(store) == StageLayout.stage_specs(env).size(), "%s: the stage Built for you (%d decks)" % [mode, _built(store)])
+	for path in ["environment.stage.stairs", "environment.stage.ramp", "environment.stage.wings", "environment.stage.skirt", "environment.riser.enabled"]:
+		await turn.call(path, true)
+	if mode == "outdoor":
+		await turn.call("environment.stage.canopy", true)
+		check(_count(store, "roof_canopy") == 1, "outdoor: the canopy over the stage")
+	check(_count(store, "stage_stairs") == 1 and _count(store, "loading_ramp") == 1 and _count(store, "pa_wing") == 2,
+		"%s: the stairs, the ramp and two PA wings (%d, %d, %d)" % [mode, _count(store, "stage_stairs"), _count(store, "loading_ramp"), _count(store, "pa_wing")])
+	var riser: int = store.doc["items"].filter(func(it: Dictionary) -> bool: return it.get("built", "") == "riser").size()
+	check(riser > 0, "%s: the riser's decks (%d)" % [mode, riser])
+	check(main.stage_view.skirt_runs().size() > 0, "%s: the skirt hangs round the stage" % mode)
+	# The ramp off again: the back edge is clear for the canopy's back wall.
+	await turn.call("environment.stage.ramp", false)
+	check(_count(store, "loading_ramp") == 0, "%s: the ramp switched off goes" % mode)
+	# A slider step lays the stage again, a metre narrower.
+	var width: ParamField = (panel.call() as KitSettingsPanel).fields.get("environment.stage.width")
+	var was_wide: float = store.doc["environment"]["stage"]["width"]
+	check(width != null, "%s: the Stage width slider" % mode)
+	if width != null:
+		width.edit_started.emit()
+		width.set_display_value(width.to_display(width.value - 1.0))
+		width.edit_finished.emit()
+		await frames(main, 2)
+	env = store.doc["environment"]
+	check(is_equal_approx(float(env["stage"]["width"]), was_wide - 1.0), "%s: a slider step 1 m narrower (%.2f m)" % [mode, env["stage"]["width"]])
+	check(store.doc["items"].filter(func(it: Dictionary) -> bool: return it.get("built", "") == "stage" and it["type"] == "stage_deck").size() \
+		== StageLayout.stage_specs(env).filter(func(s: Dictionary) -> bool: return s["type"] == "stage_deck").size(), "%s: the decks laid again" % mode)
+	# Deck by deck: the decks are yours, where they were.
+	var decks := func() -> Array:
+		return store.doc["items"].filter(func(it: Dictionary) -> bool: return it["type"] == "stage_deck" and it.get("built", "") != "riser") \
+			.map(func(it: Dictionary) -> Dictionary: return it["placement"])
+	var laid: Array = decks.call()
+	await choose.call("environment.stage.build", "decks")
+	check(store.doc["environment"]["stage"]["build"] == "decks", "%s: Deck by deck chosen" % mode)
+	check(decks.call() == laid and store.doc["items"].all(func(it: Dictionary) -> bool: return it["type"] != "stage_deck" or it.get("built", "") != "stage"),
+		"%s: Deck by deck, the decks are yours, where they were" % mode)
+	# A deck on the right edge, clear of the PA wing, dragged off it and a
+	# little back: it snaps flush against the edge, in its row.
+	await page.call(main, "view")
+	main.set_view("top", true)
+	await frames(main, 1)
+	await main.get_tree().physics_frame
+	var right := -INF
+	for it: Dictionary in store.doc["items"]:
+		if it["type"] == "stage_deck" and not it.has("built"):
+			right = maxf(right, StageDecks.footprint_of(it).end.x)
+	# Zoomed out till the stage's right edge, and room past it, are in the
+	# view (the camera moves at once).
+	var cam: Camera3D = main.camera_rig.camera()
+	for i in 8:
+		var view: Rect2 = main.view_container.get_global_rect().grow(-30.0)
+		var origin: Vector2 = main.view_container.get_global_rect().position
+		if [-2.0, 2.5].all(func(dx: float) -> bool: return view.has_point(origin + cam.unproject_position(Vector3(right + dx, 0.6, 1.0)))):
+			break
+		main.camera_rig.zoom(1.5)
+	var deck := ""
+	var at: Variant = null
+	var best := INF
+	for it: Dictionary in store.doc["items"]:
+		if it["type"] != "stage_deck" or it.has("built"):
+			continue
+		var r := StageDecks.footprint_of(it)
+		if absf(r.end.x - right) > 1e-6 or absf(r.get_center().y - 1.0) >= best:
+			continue
+		var p: Variant = (hands["point_on"] as Callable).call(main, it["id"])
+		if p != null:
+			deck = it["id"]
+			at = p
+			best = absf(r.get_center().y - 1.0)
+	check(deck != "", "%s: a deck on the stage's right edge to drag" % mode)
+	if deck != "":
+		# Selected first: a background piece, as a deck is, takes hold only
+		# once it is.
+		main.select(PackedStringArray([deck]))
+		await frames(main, 2)
+		at = (hands["point_on"] as Callable).call(main, deck)
+		check(at != null, "%s: the deck selected can still be picked" % mode)
+	if deck != "" and at != null:
+		var it := KitDoc.find_item(store.doc, deck)
+		var r := StageDecks.footprint_of(it)
+		var x0 := float(it["placement"]["x"])
+		var z0 := float(it["placement"]["z"])
+		var c := Vector3(r.get_center().x, float(it["params"]["height"]), r.get_center().y)
+		var by := Vector2.ZERO
+		# Zoomed out till the whole drag is in the view.
+		for i in 6:
+			at = (hands["point_on"] as Callable).call(main, deck)
+			by = cam.unproject_position(c + Vector3(r.size.x + 0.08, 0.0, 0.05)) - cam.unproject_position(c)
+			var view: Rect2 = main.view_container.get_global_rect().grow(-20.0)
+			if at != null and view.has_point(at) and view.has_point(at + by):
+				break
+			main.camera_rig.zoom(1.5)
+		check(at != null, "%s: the deck to drag in the view" % mode)
+		if at != null:
+			await (hands["drag"] as Callable).call(main, at, at + by)
+		var p: Dictionary = KitDoc.find_item(store.doc, deck)["placement"]
+		check(absf(float(p["x"]) - (x0 + r.size.x)) < 1e-6 and absf(float(p["z"]) - z0) < 1e-6,
+			"%s: the deck dragged off the right edge snaps flush against it (%.3f, %.3f from %.3f, %.3f; %s by %s; '%s', %s)" % [mode, p["x"], p["z"], x0, z0, at, by, main.last_toast, main.selection])
+	var custom := KitFile.serialize(store.doc)
+	# Start again from the sliders, one undo step.
+	await page.call(main, "kit")
+	var again: Button = button_reading(panel.call(), KitSettingsPanel.RESTART)
+	check(again != null, "%s: the Kit tab has \"%s\"" % [mode, KitSettingsPanel.RESTART])
+	if again != null:
+		var before: Dictionary = store.doc
+		await push.call(main, again)
+		check(not is_same(store.doc, before) and decks.call() == laid, "%s: the stage is laid from the sliders again" % mode)
+		if not is_same(store.doc, before):
+			store.undo()
+			await frames(main, 2)
+			check(KitFile.serialize(store.doc) == custom, "%s: one undo puts your layout back" % mode)
+	# A truss over the stage's front, a hoist on it (under the canopy
+	# outdoors, whose grid it hangs from).
+	var front := StageSurface.outline(store.doc["environment"], ["the stage"]).position.z
+	var truss := store.add_item("box_truss", KitDoc.floor_placement(0.0, front + 0.5), {"trim": 5.0})
+	var hoist := store.add_item("chain_hoist", KitDoc.mount_placement(truss, "top_pick", 0.5)) if truss != "" else ""
+	await frames(main, 2)
+	check(truss != "" and hoist != "", "%s: a truss over the stage, a hoist on it ('%s')" % [mode, main.last_toast])
+	if hoist != "":
+		check(main.kit_view.node_for(truss).visible and main.kit_view.node_for(hoist).visible, "%s: the truss and the hoist drawn" % mode)
+	var undo_to := ""
+	if mode == "outdoor":
+		undo_to = await _back_wall_tip(main, hands)
+	# The parts list's Stage group.
+	main.open_parts_list()
+	await frames(main, 1)
+	var groups := {}
+	for row: Dictionary in main.parts_dialog.rows():
+		groups[row["category"]] = true
+	check(groups.has("Stage"), "%s: the parts list has a Stage group (%s)" % [mode, groups.keys()])
+	main.parts_dialog.hide()
+	await frames(main, 1)
+	if undo_to != "":
+		store.undo()
+		await frames(main, 2)
+		check(KitFile.serialize(store.doc) == undo_to, "outdoor: an undo takes the drape back off")
+	# Saved and opened: the kit as it was.
+	var path := "user://smoke_%s_build.drumkit.json" % mode
+	var saved := KitFile.serialize(store.doc)
+	check(main.file_actions.save_path(path) == "", "%s: saved %s" % [mode, path])
+	check(main.file_actions.open_path(path) == "", "%s: opened %s" % [mode, path])
+	await frames(main, 2)
+	check(KitFile.serialize(store.doc) == saved, "%s: the kit opened is the kit saved" % mode)
+	# Back as it was: the kit saved at the start opened again (in one step,
+	# not one undo for each).
+	check(main.file_actions.open_path(start) == "", "%s: opened %s" % [mode, start])
+	main.select(PackedStringArray())
+	await page.call(main, "kit")
+	main.set_view("front", true)
+	await frames(main, 2)
+	check(KitFile.serialize(store.doc) == doc0, "%s: back as it was" % mode)
+
+
+## Outdoors: the kit 2.2 m back on the stage, the canopy's back wall made
+## solid right behind the drummer: the Room tab's tip, and its Fix (pressed
+## with `hands`, stage_run) hangs a drape there. Returns the kit as it was
+## before the Fix (KitFile.serialize), or "" when there was none to press.
+static func _back_wall_tip(main: Node, hands: Dictionary) -> String:
+	var store: KitStore = main.store
+	var kit := PackedStringArray()
+	var setting := Setting.setting_pieces(store.doc)
+	for it: Dictionary in store.doc["items"]:
+		if it["placement"]["kind"] == "floor" and not setting.has(it["id"]):
+			kit.append(it["id"])
+	check(store.move_floor(kit, 0.0, 2.2).y > 2.2 - 1e-6, "outdoor: the kit 2.2 m back")
+	var canopy := ""
+	for it: Dictionary in store.doc["items"]:
+		if it["type"] == "roof_canopy" and it.get("built", "") == "canopy":
+			canopy = it["id"]
+	var back := ""
+	for it: Dictionary in store.doc["items"]:
+		var p: Dictionary = it["placement"]
+		if it["type"] == "scrim_wall" and p["kind"] == "mount" and p["parent"] == canopy and p["socket"] == "back_wall":
+			back = it["id"]
+	# The canopy, Deck by deck where it was put, brought forward to the
+	# stage's back edge: its back wall right behind the drummer.
+	var box := StageSurface.outline(store.doc["environment"], ["the stage"])
+	var reach: float = KitDoc.find_item(store.doc, canopy)["params"]["depth"] * 0.5 if canopy != "" else 0.0
+	var by := box.end.z + 0.01 - (float(KitDoc.find_item(store.doc, canopy)["placement"]["z"]) + reach) if canopy != "" else 0.0
+	var moved := store.move_floor(PackedStringArray([canopy]), 0.0, by) if canopy != "" else Vector2.ZERO
+	check(canopy != "" and moved.y < by + 1e-6, "outdoor: the canopy brought forward %.2f m (%.2f: '%s')" % [by, moved.y, store.blocked_by])
+	if back != "":
+		store.update_params(back, {"kind": "solid"})
+		check(KitDoc.find_item(store.doc, back)["params"]["kind"] == "solid", "outdoor: the canopy's back wall made solid")
+	else:
+		back = store.add_item("scrim_wall", KitDoc.mount_placement(canopy, "back_wall", 0.5), {"kind": "solid"}) if canopy != "" else ""
+		check(back != "", "outdoor: a solid back wall hung on the canopy")
+	await (hands["page"] as Callable).call(main, "room")
+	await frames(main, 2)
+	check(main.room_shown(), "outdoor: the Room tab on show")
+	var tips: Array = main.room_result.get("tips", [])
+	var i := -1
+	for n in tips.size():
+		if tips[n]["kind"] == "outdoor_back_wall":
+			i = n
+	check(i >= 0, "outdoor: the solid back wall gets a tip (%s)" % str(main.room_result.get("bounces", [])))
+	if i < 0:
+		return ""
+	var before := KitFile.serialize(store.doc)
+	var fix: Button = main.room_panel.tip_row(i)["fix"]
+	await (hands["press"] as Callable).call(main, fix)
+	await frames(main, 2)
+	check(KitDoc.find_item(store.doc, back).get("params", {}).get("kind", "") == "drape", "outdoor: the tip's Fix hangs a drape there")
+	check(not (main.room_result.get("tips", []) as Array).any(func(t: Dictionary) -> bool: return t["kind"] == "outdoor_back_wall"), "outdoor: and the tip goes")
+	return before
 
 
 ## Arrangement tips on the Tips page: the ride set to Every bar from its list

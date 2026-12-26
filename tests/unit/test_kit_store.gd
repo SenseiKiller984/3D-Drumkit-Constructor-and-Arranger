@@ -301,3 +301,49 @@ func test_commit_of_the_kit_as_it_is_does_nothing() -> void:
 	s.commit(s.doc.duplicate(true))
 	assert_false(s.can_undo())
 	assert_eq(reasons, [])
+
+
+## A drag step's world, which the store works out from the last step's for
+## the pieces it moves alone, is the kit's whole world: the stage box, a mic
+## stand with its mic, two pieces at once, onto the riser and off it, and a
+## stand pressed against a drum (a step cut short), on a stage.
+func test_a_drag_steps_world_is_the_whole_world() -> void:
+	var s := KitStore.new(StarterKits.build("Metal double-kick"))
+	s.set_setting("environment.deck_set", "metric")
+	s.set_setting("environment.mode", "stage")
+	s.set_setting("environment.riser.enabled", true)
+	MicUp.run(s, KitWorld.compute(s.doc), MicUp.EVERY, false)
+	var seen := {"steps": 0, "bad": []}
+	var check := func(_reason: String) -> void:
+		var got := s.world()
+		var whole := KitWorld.compute(s.doc)
+		seen["steps"] += 1
+		var a := Array(got["orphans"])
+		var b := Array(whole["orphans"])
+		a.sort()
+		b.sort()
+		if got["xforms"] != whole["xforms"] or a != b:
+			(seen["bad"] as Array).append(seen["steps"])
+	s.changed.connect(check)
+	var first := func(type_id: String) -> String:
+		return s.doc["items"].filter(func(it: Dictionary) -> bool: return it["type"] == type_id)[0]["id"]
+	var box: String = first.call("stage_box")
+	var stand: String = first.call("boom_mic_stand")
+	var floor_tom: String = first.call("floor_tom")
+	var drags := [
+		[PackedStringArray([box]), Vector2(0.0, 0.05)],
+		[PackedStringArray([stand]), Vector2(0.05, 0.0)],
+		[PackedStringArray([box, stand]), Vector2(-0.05, 0.05)],
+		[PackedStringArray([box]), Vector2(0.0, 3.0)],
+		[PackedStringArray([box]), Vector2(0.0, -6.0)],
+		[PackedStringArray([floor_tom]), Vector2(-1.0, 0.0)],
+	]
+	for d: Array in drags:
+		s.begin_gesture()
+		var got := Vector2.ZERO
+		for i in range(1, 11):
+			got = Interaction.drag_step(s, d[0], d[1] * i / 10.0, got)
+		s.end_gesture()
+	s.changed.disconnect(check)
+	assert_true(int(seen["steps"]) > 30, "setup: %d steps" % seen["steps"])
+	assert_eq(seen["bad"], [], "steps whose world isn't the whole world")

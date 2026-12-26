@@ -148,17 +148,34 @@ static func _find_orphans(by_id: Dictionary, ids: Array = [], socket_cache: Dict
 
 ## Piece `id`'s sockets by id ({} for an unknown type), worked out once per
 ## piece and kept in `socket_cache`: a drum with mics on its hoop is asked for
-## each of them.
+## each of them. Each type's sockets for each set of settings are kept from
+## one compute to the next too (_socket_memo): a drag works the same kit out
+## again and again, and a stage's decks are many alike.
 static func _sockets_of(id: String, by_id: Dictionary, socket_cache: Dictionary) -> Dictionary:
 	if not socket_cache.has(id):
 		var it: Dictionary = by_id[id]
 		var t := PartRegistry.get_type(it["type"])
 		var by_sid := {}
 		if t != null:
-			for s in t.sockets(it["params"]):
-				by_sid[s.id] = s
+			var key := [t.get_instance_id(), it["params"]]
+			var kept: Variant = _socket_memo.get(key)
+			if kept != null:
+				by_sid = kept
+			else:
+				for s in t.sockets(it["params"]):
+					by_sid[s.id] = s
+				if _socket_memo.size() >= SOCKET_MEMO_MAX:
+					_socket_memo.clear()
+				_socket_memo[[t.get_instance_id(), (it["params"] as Dictionary).duplicate(true)]] = by_sid
 		socket_cache[id] = by_sid
 	return socket_cache[id]
+
+
+## Sockets by id for a part type (by its instance) and a set of its
+## settings, as _sockets_of worked them out: {[type id, params]: {id: Socket}}.
+## Sockets are never changed once made. Cleared at SOCKET_MEMO_MAX.
+static var _socket_memo := {}
+const SOCKET_MEMO_MAX := 4096
 
 
 static func _resolve(id: String, by_id: Dictionary, orphans: Dictionary, socket_cache: Dictionary, xforms: Dictionary, env: Dictionary) -> Transform3D:

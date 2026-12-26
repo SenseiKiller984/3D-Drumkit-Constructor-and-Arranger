@@ -7,6 +7,13 @@ extends Node3D
 ## detail level: a detail switch keeps the bodies, and in High detail an
 ## edited piece gets its shapes a moment later (PICK_DELAY) or at the next
 ## flush_picks(), so dragging a slider stays smooth.
+## Stage pieces (Setting.is_stage_type) are drawn merged into one mesh per
+## material at either detail level (MeshMerge), so a phone draws a deck in
+## a few surfaces, not one per board, leg and brace. A stage is mostly
+## pieces alike (decks of one or two sizes at one height), so each one's
+## model and pick body is made once for its type and settings and copied
+## for every piece like it, sharing its meshes and shapes: a stage slider
+## that changes every deck (the height) builds each kind of deck once.
 
 const PICK_LAYER := 2
 ## Seconds after the last edit before a High piece's picking shapes are built.
@@ -16,16 +23,22 @@ const KINDS := ["selected", "warning", "hover", "tip"]
 var rebuild_count := 0
 var _store: KitStore
 var _nodes := {}  # id -> Node3D
-var _hashes := {}  # id -> int
+var _built_from := {}  # id -> [detail level, type, a copy of the params] its node was built from
 var _world := {"xforms": {}, "orphans": PackedStringArray()}
 var _highlight := {"selected": PackedStringArray(), "warning": PackedStringArray(), "hover": PackedStringArray(), "tip": PackedStringArray()}
 var _overlay_cache := {}
-var _pick_keys := {}  # id -> hash of the type and params its pick shapes were made from
+var _pick_keys := {}  # id -> the type and params its pick shapes were made from (_model_key)
 var _pick_pending := {}  # id -> true: High pieces whose pick body has no shapes yet
 var _pick_timer: Timer
 ## Room surfaces faded out of the camera's way ({surface: true}, RoomView):
 ## the panels on them are hidden and can't be picked.
 var _faded := {}
+## The stage pieces' shared models at this detail level and pick bodies
+## (out of the tree, copied for each piece), by _model_key; at most
+## SHARED_MAX of each are kept beyond those in use.
+var _shared_models := {}
+var _shared_picks := {}
+const SHARED_MAX := 64
 
 
 func bind(store: KitStore) -> void:
@@ -100,27 +113,29 @@ func items_box() -> AABB:
 
 func sync() -> void:
 	var doc := _store.doc
-	_world = KitWorld.compute(doc)
+	_world = _store.world()
 	var xforms: Dictionary = _world["xforms"]
 	var seen := {}
 	for it in doc["items"]:
 		var id: String = it["id"]
 		seen[id] = true
-		var h := (Detail.level + str(it["type"]) + JSON.stringify(it["params"], "", true)).hash()
-		if not _nodes.has(id) or _hashes.get(id) != h:
+		var was: Array = _built_from.get(id, [])
+		if not _nodes.has(id) or was.is_empty() or was[0] != Detail.level or was[1] != it["type"] or was[2] != it["params"]:
 			_rebuild(id, it)
-			_hashes[id] = h
+			_built_from[id] = [Detail.level, it["type"], (it["params"] as Dictionary).duplicate(true)]
 		var n: Node3D = _nodes[id]
-		if xforms.has(id):
+		# Only those that moved: a piece's every shape follows its node.
+		if xforms.has(id) and n.transform != xforms[id]:
 			n.transform = xforms[id]
 		_show(it)
 	for id in _nodes.keys():
 		if not seen.has(id):
 			_dispose(_nodes[id])
 			_nodes.erase(id)
-			_hashes.erase(id)
+			_built_from.erase(id)
 			_pick_keys.erase(id)
 			_pick_pending.erase(id)
+	_prune_shared()
 	_sync_cables(doc)
 	if drummer == null:
 		drummer = DrummerView.new()
@@ -165,7 +180,8 @@ func _gone(p: Dictionary) -> bool:
 
 ## Rebuilds every piece and cable (after the detail level changes).
 func rebuild_all() -> void:
-	_hashes.clear()
+	_built_from.clear()
+	_drop_shared(_shared_models)
 	_mic_runs.clear()
 	_drop_mic_cables()
 	sync()
@@ -202,6 +218,7 @@ func _sync_cables(doc: Dictionary) -> void:
 		_mic_level = Detail.level
 	var runs := {}
 	var nodes := {}
+	var moved: Array[Dictionary] = []
 	for run in MicCables.runs(doc, _world, _mic_runs):
 		var key: Array = run["key"]
 		runs[key] = run
@@ -209,9 +226,24 @@ func _sync_cables(doc: Dictionary) -> void:
 			nodes[key] = _mic_nodes[key]
 			_mic_nodes.erase(key)
 		else:
+			moved.append(run)
+	# A run that runs another way now: its cable laid along the new way
+	# (MicCables.restretch), else one built for it. A run's key starts with
+	# its kind and ends.
+	var spare := {}
+	for key: Array in _mic_nodes:
+		spare[key.slice(0, 3)] = key
+	for run in moved:
+		var key: Array = run["key"]
+		var was: Variant = spare.get([run["kind"], run["from"], run["to"]])
+		if was != null and MicCables.restretch(_mic_nodes[was], run):
+			nodes[key] = _mic_nodes[was]
+			_mic_nodes.erase(was)
+			spare.erase([run["kind"], run["from"], run["to"]])
+		else:
 			nodes[key] = MicCables.build(run)
 			_cables.add_child(nodes[key])
-	_drop_mic_cables()  # those whose runs changed or went
+	_drop_mic_cables()  # those whose runs went
 	_mic_runs = runs
 	_mic_nodes = nodes
 
@@ -224,7 +256,7 @@ func _drop_mic_cables() -> void:
 
 
 func _rebuild(id: String, it: Dictionary) -> void:
-	var key := (str(it["type"]) + JSON.stringify(it["params"], "", true)).hash()
+	var key := _model_key(it)
 	var pick: StaticBody3D = null
 	if _nodes.has(id):
 		if _pick_keys.get(id) == key and not _pick_pending.has(id):
@@ -238,16 +270,24 @@ func _rebuild(id: String, it: Dictionary) -> void:
 	holder.name = "Item_" + id
 	var t := PartRegistry.get_type(it["type"])
 	if t != null:
-		var mesh_root := t.build(it["params"])
-		if pick == null:
-			pick = _pick_body(id, null if Detail.high() else mesh_root)
+		var mesh_root: Node3D
+		if Setting.is_stage_type(t.id):
+			mesh_root = _shared_model(t, it["params"], key)
+			if pick == null:
+				pick = _shared_pick(id, key)
+		else:
+			mesh_root = t.build(it["params"])
+			if pick == null and not Detail.high():
+				pick = _pick_body(id, mesh_root)
 			if Detail.high():
-				_pick_pending[id] = true
-				_schedule_picks()
-		if Detail.high():
-			var merged := MeshMerge.merge(mesh_root)
-			mesh_root.free()
-			mesh_root = merged
+				var merged := MeshMerge.merge(mesh_root)
+				mesh_root.free()
+				mesh_root = merged
+		if pick == null:
+			# In High detail its shapes come a moment later (flush_picks).
+			pick = _pick_body(id, null)
+			_pick_pending[id] = true
+			_schedule_picks()
 		mesh_root.name = "Mesh"
 		holder.add_child(mesh_root)
 		holder.add_child(pick)
@@ -258,6 +298,80 @@ func _rebuild(id: String, it: Dictionary) -> void:
 	_nodes[id] = holder
 	rebuild_count += 1
 	_apply_overlay(id)
+
+
+## What an item's model and pick shapes are made from: its type and params.
+static func _model_key(it: Dictionary) -> String:
+	return str(it["type"]) + JSON.stringify(it["params"], "", true)
+
+
+## A copy of the shared model of stage piece type `t` with `params` (key
+## `key`) at this detail level: built and merged the first time
+## (MeshMerge).
+func _shared_model(t: PartType, params: Dictionary, key: String) -> Node3D:
+	var at := Detail.level + "|" + key
+	var model: Node3D = _shared_models.get(at)
+	if model == null:
+		var built := t.build(params)
+		model = MeshMerge.merge(built)
+		built.free()
+		_shared_models[at] = model
+	return model.duplicate() as Node3D
+
+
+## A copy of the shared pick body for `key` for piece `id`. In Normal
+## detail it is made from the shared model the first time; in High, null
+## until flush_picks makes it from the Normal model.
+func _shared_pick(id: String, key: String) -> StaticBody3D:
+	var body: StaticBody3D = _shared_picks.get(key)
+	if body == null and not Detail.high() and _shared_models.has(Detail.level + "|" + key):
+		body = _pick_body("", _shared_models[Detail.level + "|" + key])
+		_shared_picks[key] = body
+	if body == null:
+		return null
+	var copy := body.duplicate() as StaticBody3D
+	copy.set_meta("item_id", id)
+	return copy
+
+
+## The shared pick body for stage piece type `t` with `params` (key
+## `key`), made from its Normal model, merged as it is drawn there.
+func _make_shared_pick(t: PartType, params: Dictionary, key: String) -> void:
+	if _shared_picks.has(key):
+		return
+	var built := Detail.build_normal(t, params)
+	var merged := MeshMerge.merge(built)
+	built.free()
+	_shared_picks[key] = _pick_body("", merged)
+	merged.free()
+
+
+## Drops the shared models and pick bodies no piece uses once there are
+## more than SHARED_MAX of either beyond those in use.
+func _prune_shared() -> void:
+	if _shared_models.size() <= SHARED_MAX and _shared_picks.size() <= SHARED_MAX:
+		return
+	var used := {}
+	for id in _pick_keys:
+		used[_pick_keys[id]] = true
+		used[Detail.level + "|" + _pick_keys[id]] = true
+	for cache: Dictionary in [_shared_models, _shared_picks]:
+		for key: String in cache.keys():
+			if not used.has(key):
+				(cache[key] as Node).free()
+				cache.erase(key)
+
+
+func _drop_shared(cache: Dictionary) -> void:
+	for n: Node in cache.values():
+		n.free()
+	cache.clear()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		_drop_shared(_shared_models)
+		_drop_shared(_shared_picks)
 
 
 ## Detach a node now (so lookups never see it) and free it safely.
@@ -292,9 +406,14 @@ func flush_picks() -> void:
 			continue
 		# A body that enters the world with its shapes is hit by rays at once;
 		# shapes added to a body already there only count after a physics step.
-		var root := Detail.build_normal(t, it["params"])
-		var body := _pick_body(id, root)
-		root.free()
+		var body: StaticBody3D
+		if Setting.is_stage_type(t.id):
+			_make_shared_pick(t, it["params"], _model_key(it))
+			body = _shared_pick(id, _model_key(it))
+		else:
+			var root := Detail.build_normal(t, it["params"])
+			body = _pick_body(id, root)
+			root.free()
 		var old := holder.get_node_or_null("Pick")
 		if old != null:
 			holder.remove_child(old)

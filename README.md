@@ -397,6 +397,159 @@ These join the other warnings:
 Mics and their stands count in the kit's footprint; consoles, stage boxes and
 DI boxes don't.
 
+## Stage
+
+Put the kit on a stage built from real stage decks, true to size, with the
+stairs, wings, truss and roof a show needs, and get the stage pieces in the
+parts list.
+
+### Three settings
+
+**Floor**, **Stage** and **Outdoor** in the toolbar (or the **Setting** row
+in the kit's settings: the properties panel with nothing selected, or the
+**Kit** tab on a phone or tablet) choose where the kit stands:
+
+- **Floor:** a plain floor, or with the walls on a practice room (the
+  button then reads **Practice room**). A drum riser here is a simple box.
+- **Stage:** an indoor stage. With the walls on it stands in a hall, which
+  grows to fit: drag a deck past a wall and the wall moves out round it. A
+  stage slider stops where the stage still fits in the hall with room for
+  its stairs, so in a 12 m hall the widest stage with stairs is 10 m.
+- **Outdoor:** a stage on a tarmac pad in a field, by night or by day
+  (**Time of day**), with the crowd reaching out in front of it (**Crowd
+  reaches**, 5–150 m). There are no walls outdoors.
+
+Stage and Outdoor each keep their own stage settings: switching between them
+brings back the ones you left there.
+
+### Built for you and Deck by deck
+
+**Build** on the kit's settings chooses how the stage is made:
+
+- **Built for you** (to start with): set **Stage width**, **Stage depth**
+  and **Stage height**, and the decks are laid out for you, the way crews lay
+  them, with no join running on from one row into the next. The switches
+  add **Stairs** (on to start with), a **Loading ramp** on the back edge and
+  two **PA wings**, one each side at the front; outdoors **Roof canopy**
+  puts a roof over the stage and its wings. A stage deck can't be moved on
+  its own here: it says to choose Deck by deck.
+- **Deck by deck:** the stage is yours to change. The first time, the stage
+  that was built for you becomes your own, as it is. Add decks, stairs, a
+  ramp, a loading dock and wings from the catalog's **Stage** section (its
+  **Decks** entries are only on Deck by deck), drag them, turn them or
+  delete them. **Start again from the sliders** lays the sliders' stage out
+  again in place of yours; one Undo brings yours back. Switching back to
+  Built for you puts your layout aside, and Deck by deck brings it back.
+
+**Deck top** (black paint, carpet or phenolic hexa) and **Skirt** (a black
+cloth skirt hung round the stage's open edges, on to start with indoors)
+work either way. A marker runs along the stage's front edge.
+
+### Decks and the grid
+
+**Deck set** chooses the decks: **Metric** (2 × 1 m, 1 × 1 m, 2 × 0.5 m
+and 1 × 0.5 m) or **Imperial** (8 × 4 ft, 4 × 4 ft, 8 × 2 ft and 4 × 2 ft).
+The stage's width and depth snap to the set's grid, a metre or 4 ft at a
+time: 2–20 m across and 2–15 m deep (8–64 ft across in imperial), and
+0.2–2 m high.
+
+A deck dragged or turned goes edge to edge with the decks near it: its edges
+go to the nearest edges of other decks within 15 cm, and it turns to the
+nearest quarter turn. Decks can't overlap by more than 1 cm. Each deck
+stands on legs down to whatever is under it: the ground, or a lower deck.
+Legs under 2 cm are left off; from 1 m a deck gets a cross brace on each
+long side, and over 1.5 m scaffold uprights braced on all four sides. The
+parts list counts the decks by size and top, their legs and uprights (cut
+to the next 5 cm) and their cross braces.
+
+### The drum riser
+
+**Drum riser** on the kit's settings puts the kit up on a riser. On a stage
+it is built of decks (carpet topped) on top of the stage: set its width and
+depth (1–4 m, on the grid), its height (0.1–0.8 m) and where it stands
+(**Riser left/right** and **Riser front/back**). It always stands on what is
+under its middle, so raising, moving or taking away a deck there carries it
+up or down. Its decks follow its settings, Deck by deck too: change the
+riser on the kit's settings, not deck by deck.
+
+### Stairs, ramp, dock and wings
+
+- **Stairs** climb from the ground to a deck's edge, with as many steps as
+  the height needs. Built for you puts them against the left edge, a
+  quarter of the depth back, or the next clear place round the stage.
+- **Loading ramp:** a ramp up to the back edge for gear.
+- **Loading dock** (from the catalog): a raised platform at the edge, with a
+  plate that bridges to a truck.
+- **PA wings:** platforms beside the stage at its height for the speakers;
+  Built for you makes them 2 × 2 m, their fronts flush with the stage's.
+
+Placed by hand, stairs, a ramp and the dock go to the nearest free edge
+(within 50 cm) facing in, and stairs and a ramp take that deck's height; a
+wing's side goes flush with an edge. Stairs and ramps can't overlap other
+stage pieces.
+
+### Truss, towers, hoists, the canopy and scrims
+
+All in the catalog's **Stage** section:
+
+- **Box truss** (0.5, 1, 2 or 3 m long) at a **Trim height** of 1–15 m,
+  and **Truss corners** joining it two, three or four ways. A truss end
+  placed near another goes flush against it (within 30 cm).
+- **Truss tower** (2–10 m): stands on the ground beside the stage; a truss
+  placed against it is carried on its sleeve, which follows the truss's
+  height.
+- **Chain hoist** (500 kg or 1 t) on a truss: its chain reaches up to the
+  hall's ceiling indoors, or outdoors to the roof canopy's grid. The parts
+  list counts its chain in whole metres.
+- **Roof canopy** (outdoors only, one per kit): Built for you sizes it round
+  the stage and its wings, 0.6 m past them on every side and 6 m clear, and
+  hangs a black mesh scrim on its back and sides, except where stairs or a
+  ramp come through. Deck by deck you can move it and set its size.
+- **Scrim wall** hung from a truss or one of the canopy's walls: **Mesh
+  (windwall)**, **Solid (vinyl)** or **Drape (heavy cloth)**, 1–24 m wide
+  with a 1–10 m drop.
+
+The truss can't go through the stage, the hall's ceiling or the canopy's
+roof.
+
+### Outdoor sound
+
+Outdoors the **Room** tab has no room to set: there are no walls to ring or
+boom, only **How hard you play**. It shows how loud the kit is at your ears
+and in the front, middle and back of the crowd, whether you need mics, and
+what the stage bounces back at your ears: the canopy's roof and its back
+wall, each with how many dB it adds, or "Open air: nothing bounces back."
+A solid back wall that adds 1 dB or more, about when your back is half a
+metre from it, gets a tip, and its **Fix** hangs a drape there instead,
+which soaks up most of it. The note under the results says what these are:
+estimates from standard formulas, not a measurement.
+
+### Stage warnings
+
+A move the stage can't take is refused with a short message, and the piece
+stays where it was:
+
+- "Decks can't overlap." or "Stairs and ramps can't overlap other stage
+  pieces."
+- "Choose Deck by deck on the Kit tab to move a single deck." (Built for
+  you lays the decks out.)
+- "The riser is built from its settings on the Kit tab."
+- "The roof canopy sizes itself round the stage in Built for you. …",
+  "The kit already has a roof canopy." and "The roof canopy is for the
+  Outdoor setting."
+- "The truss would go through the ceiling." (or "the roof", or "the
+  stage"), "A truss tower stands on the ground, not on the stage." and
+  "Outdoors a chain hoist hangs from the roof canopy's grid."
+
+These join the other warnings, which never block anything:
+
+- "The floor tom's legs stand on two levels.": its legs reach from one top
+  onto another, such as half on the riser.
+- "The floor tom is half off the stage.": some of its legs are over the
+  edge.
+- "The chain hoist goes through the ceiling.": in a hall whose ceiling was
+  lowered onto the rig.
+
 ## Quality settings
 
 **Settings → Quality** in the toolbar chooses how the 3D view looks.

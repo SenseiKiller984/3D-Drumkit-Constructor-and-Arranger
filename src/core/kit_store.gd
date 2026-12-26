@@ -75,11 +75,41 @@ var _undo: Array[Dictionary] = []
 var _redo: Array[Dictionary] = []
 var _gesture_depth := 0
 var _gesture_snapshot_taken := false
+## The kit's world (KitWorld.compute) that an edit's checks last worked out,
+## [the kit it is for, the world]; and, while an edit that made that kit
+## the doc is announced (_announce), the same: what world() gives, so the
+## view draws a drag step from the world its check worked out. The world of
+## the doc, once known (_world_now, the same pair): a drag's next step
+## works out only what it moves from it (_world_after).
+var _checked_world: Array = []
+var _world_hint: Array = []
+var _world_now: Array = []
 
 
 func _init(initial: Dictionary = {}) -> void:
 	doc = initial.duplicate(true) if not initial.is_empty() else KitDoc.new_doc()
 	StageRules.sync(doc)
+
+
+## The kit's world (KitWorld.compute) as it is now: while an edit is
+## announced, the one its checks worked out for it, else worked out.
+func world() -> Dictionary:
+	if not _world_hint.is_empty() and is_same(_world_hint[0], doc):
+		return _world_hint[1]
+	var w := KitWorld.compute(doc)
+	_world_now = [doc, w]
+	return w
+
+
+## Says the doc changed (changed), with the world the edit's checks worked
+## out for it at hand (world) while it is said.
+func _announce(reason: String) -> void:
+	_world_hint = _checked_world if not _checked_world.is_empty() and is_same(_checked_world[0], doc) else []
+	if not _world_hint.is_empty():
+		_world_now = _world_hint
+	_checked_world = []
+	changed.emit(reason)
+	_world_hint = []
 
 
 # --- history -------------------------------------------------------------
@@ -540,7 +570,7 @@ func _edit_floor(ids: PackedStringArray, fn: Callable) -> float:
 	blocked_by = ""
 	if targets.is_empty():
 		return 0.0
-	var check := {}
+	var check := {"edited": moved.keys()}
 	var f := 1.0
 	var work := _floor_edit(targets, fn, f)
 	blocked_by = _blocked(work, moved, check)
@@ -564,7 +594,7 @@ func _edit_floor(ids: PackedStringArray, fn: Callable) -> float:
 		return 0.0
 	_snapshot()
 	doc = work
-	changed.emit("items")
+	_announce("items")
 	return f
 
 
@@ -866,7 +896,7 @@ func apply_changes(changes: Array) -> String:
 		return ""
 	_snapshot()
 	doc = r["work"]
-	changed.emit("settings" if r["settings"] else "items")
+	_announce("settings" if r["settings"] else "items")
 	return ""
 
 
@@ -1023,7 +1053,8 @@ func _new_overlap(after: Dictionary, moved: Dictionary, check: Dictionary) -> St
 	var walls := RoomGeometry.enabled(after["environment"])
 	if not check["shaped"] and not walls:
 		return ""
-	var world := KitWorld.compute(after)
+	var world := _world_after(after, check)
+	_checked_world = [after, world]
 	var walled := _new_through_wall(after, world, only, check) if walls else ""
 	if walled != "" or not check["shaped"]:
 		return walled
@@ -1032,7 +1063,8 @@ func _new_overlap(after: Dictionary, moved: Dictionary, check: Dictionary) -> St
 		return ""
 	if not check.has("before"):
 		var base: Dictionary = check.get("base", doc)
-		check["before"] = Overlap.pair_keys(base, KitWorld.compute(base), only)
+		var was: Dictionary = _world_now[1] if not _world_now.is_empty() and is_same(_world_now[0], base) else KitWorld.compute(base)
+		check["before"] = Overlap.pair_keys(base, was, only)
 	var before: Dictionary = check["before"]
 	var units: String = after.get("units", "in")
 	for pair in pairs:
@@ -1046,6 +1078,29 @@ func _new_overlap(after: Dictionary, moved: Dictionary, check: Dictionary) -> St
 			b = swap
 		return "%s would go through %s." % [(a["type"] as PartType).parts_label(a["item"]["params"], units), (b["type"] as PartType).parts_label(b["item"]["params"], units)]
 	return ""
+
+
+## The world of `after`, an edit of the current kit (or of `check`'s
+## "base"): when the edit moved floor pieces alone (its "edited", a few, as
+## _edit_floor makes them) over the same surface, the world of the kit it
+## was made from (_world_now) with those and what is mounted on them worked
+## out again (KitWorld.compute_subtree: nothing else can move); else worked
+## out whole.
+func _world_after(after: Dictionary, check: Dictionary) -> Dictionary:
+	var base: Dictionary = check.get("base", doc)
+	var edited: Array = check.get("edited", [])
+	if edited.is_empty() or edited.size() > _SUBTREE_MAX or _world_now.is_empty() or not is_same(_world_now[0], base) \
+			or not is_same(after["environment"].get("surface"), base["environment"].get("surface")):
+		return KitWorld.compute(after)
+	var world: Dictionary = _world_now[1]
+	for id: String in edited:
+		world = KitWorld.compute_subtree(after, world, id)
+	return world
+
+
+## More pieces moved at once than this, their world is worked out whole:
+## it is quicker.
+const _SUBTREE_MAX := 4
 
 
 ## `_new_overlap` for the walls: the first of `only` that is through a wall

@@ -19,15 +19,16 @@ static func required_length(a: Vector3, b: Vector3) -> float:
 ## either piece, or `required`) and `owner` (the id holding `cable_length`, or "").
 static func links(doc: Dictionary, xforms: Dictionary) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
+	var by_id := {}
+	for it in doc["items"]:
+		by_id[it["id"]] = it
 	for it in doc["items"]:
 		var t := PartRegistry.get_type(it["type"])
 		if t == null or not xforms.has(it["id"]):
 			continue
-		for d in t.params:
-			if d.kind != "ref" or d.key in Patch.PLUG_KEYS:
-				continue
-			var other_id: String = str(it["params"].get(d.key, ""))
-			var other := KitDoc.find_item(doc, other_id) if other_id != "" else {}
+		for key: String in _refs_of(t):
+			var other_id: String = str(it["params"].get(key, ""))
+			var other: Dictionary = by_id.get(other_id, {}) if other_id != "" else {}
 			if other.is_empty() or not xforms.has(other_id):
 				continue
 			var ot := PartRegistry.get_type(other["type"])
@@ -46,6 +47,23 @@ static func links(doc: Dictionary, xforms: Dictionary) -> Array[Dictionary]:
 					break
 			out.append(link)
 	return out
+
+
+## The keys of part type `t`'s "ref" parameters that a part cable runs along
+## (not the sound plugs, Patch.PLUG_KEYS), worked out once for each type.
+static func _refs_of(t: PartType) -> Array:
+	var kept: Variant = _refs.get(t.id)
+	if kept == null:
+		var keys := []
+		for d in t.params:
+			if d.kind == "ref" and not d.key in Patch.PLUG_KEYS:
+				keys.append(d.key)
+		_refs[t.id] = keys
+		kept = keys
+	return kept
+
+
+static var _refs := {}
 
 
 ## Points of a cable of `length` hanging from a to b: a parabola whose arc
@@ -79,9 +97,74 @@ static func build(points: PackedVector3Array, radius: float = RADIUS, material: 
 		root.add_child(_plug(points[0], points[1] - points[0]))
 		root.add_child(_plug(points[n - 1], points[n - 2] - points[n - 1]))
 		return root
+	# A tube for each stretch: one cylinder a metre long, shared, stretched to it.
+	var unit := _unit(radius)
 	for i in range(1, points.size()):
-		root.add_child(MeshKit.tube(points[i - 1], points[i], radius, mat, 6))
+		var mi := MeshInstance3D.new()
+		mi.mesh = unit
+		mi.material_override = mat
+		mi.transform = _stretch(points[i - 1], points[i])
+		root.add_child(mi)
 	return root
+
+
+## Lays `node`, a cable build made in Normal detail, along `points` instead:
+## its stretches moved and stretched to the new ones, one added or taken
+## away for each point more or fewer. False, changing nothing, in High
+## detail, or when `node` isn't such a cable of `radius` with a stretch.
+static func restretch(node: Node3D, points: PackedVector3Array, radius: float) -> bool:
+	if Detail.high() or points.size() < 2 or node.get_child_count() == 0:
+		return false
+	var unit := _unit(radius)
+	var first := node.get_child(0) as MeshInstance3D
+	if first == null or first.mesh != unit:
+		return false
+	var mat := first.material_override
+	var n := points.size() - 1
+	while node.get_child_count() > n:
+		var last := node.get_child(node.get_child_count() - 1)
+		node.remove_child(last)
+		last.free()
+	for i in n:
+		var mi: MeshInstance3D
+		if i < node.get_child_count():
+			mi = node.get_child(i) as MeshInstance3D
+		else:
+			mi = MeshInstance3D.new()
+			mi.mesh = unit
+			mi.material_override = mat
+			node.add_child(mi)
+		mi.transform = _stretch(points[i], points[i + 1])
+	return true
+
+
+## The shared cylinder a metre long of `radius` (_units).
+static func _unit(radius: float) -> CylinderMesh:
+	var sides := Detail.segments(6, radius, false)
+	var key := Vector2(radius, sides)
+	var unit: CylinderMesh = _units.get(key)
+	if unit == null:
+		unit = CylinderMesh.new()
+		unit.top_radius = radius
+		unit.bottom_radius = radius
+		unit.height = 1.0
+		unit.radial_segments = sides
+		unit.rings = 1
+		_units[key] = unit
+	return unit
+
+
+## The transform that lays the cylinder a metre long (_unit) from a to b.
+static func _stretch(a: Vector3, b: Vector3) -> Transform3D:
+	var length := a.distance_to(b)
+	var dir := (b - a) / length if length > 1e-6 else Vector3.UP
+	return Transform3D(Socket.frame(Vector3.ZERO, dir).basis.scaled_local(Vector3(1.0, maxf(length, 1e-4), 1.0)), (a + b) * 0.5)
+
+
+## The cylinders a metre long Normal detail stretches along a cable's
+## stretches, by [radius, sides]: a mic cable's or snake's dozen stretches
+## share one, so a drag that moves the cables makes no new meshes.
+static var _units := {}
 
 
 ## A plug in a jack at `at`, its body and strain relief running out along `out`.
