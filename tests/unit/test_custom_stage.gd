@@ -441,6 +441,42 @@ func test_back_wall_panels_stay_above_the_highest_deck() -> void:
 	assert_near(float(KitDoc.find_item(s.doc, panel)["placement"]["v"]), 1.2 + 0.5 + 0.3, 1e-6, "above the riser on the higher stage")
 
 
+## When the hall's walls stop a stage width or depth slider, a notice says
+## why and what to do, once a drag (a slider held past the walls sends a
+## value on every move), and once for a value typed in. The slider still
+## stops there: the hall stays as it was. A size inside the hall, or with
+## the walls off, has no notice.
+func test_a_stage_slider_stopped_by_the_walls_says_so() -> void:
+	const STOPS := "The stage stops at the hall's walls. Widen the hall on the Room tab."
+	var s := _metric()
+	s.set_setting("environment.room.enabled", true)
+	var notices := []
+	s.notice.connect(func(t: String) -> void: notices.append(t))
+	s.set_setting("environment.stage.width", 16.0)
+	assert_eq(s.doc["environment"]["stage"]["width"], 10.0, "setup: the widest stage with stairs in the 12 m hall")
+	assert_eq(notices, [STOPS], "a value typed in: told once")
+	s.begin_gesture()
+	for w in [11.0, 12.0, 13.0, 14.0]:
+		s.set_setting("environment.stage.width", w)
+	s.end_gesture()
+	assert_eq(notices, [STOPS, STOPS], "a drag held past the walls: told once")
+	s.set_setting("environment.room.length", 10.0)
+	assert_eq(notices.size(), 2, "setup: a 10 m long hall, nothing to say")
+	s.begin_gesture()
+	s.set_setting("environment.stage.depth", 12.0)
+	s.set_setting("environment.stage.depth", 14.0)
+	s.end_gesture()
+	assert_eq(notices.size(), 3, "the depth slider too: %s" % [notices])
+	assert_eq(s.doc["environment"]["stage"]["depth"], 8.0, "stopped short of the audience floor")
+	assert_eq([s.doc["environment"]["room"]["width"], s.doc["environment"]["room"]["length"]], [12.0, 10.0], "the hall stays as it was")
+	notices.clear()
+	s.set_setting("environment.stage.width", 6.0)
+	assert_eq(notices, [], "a stage inside the hall: nothing to say")
+	s.set_setting("environment.room.enabled", false)
+	s.set_setting("environment.stage.width", 16.0)
+	assert_eq([s.doc["environment"]["stage"]["width"], notices], [16.0, []], "no walls, no stop")
+
+
 ## Beyond the brief: with the walls on, the stage slider leaves the hall room
 ## for the stairs beside the stage, so a slider dragged on never pushes the
 ## hall wider step by step.

@@ -27,6 +27,9 @@ const STANDING := ["stage_deck", "pa_wing", "loading_dock"]
 ## the structure (STEPS_OVERLAP, steps_clash).
 const STEPS := ["stage_stairs", "loading_ramp"]
 const STEPS_OVERLAP := "Stairs and ramps can't overlap other stage pieces."
+## The notice when the hall's walls stop a stage width or depth slider
+## (stopped_by_walls).
+const HALL_STOPS := "The stage stops at the hall's walls. Widen the hall on the Room tab."
 ## A first visit's stage, [width, depth] in metres: 8 × 6 m, or 24 × 20 ft.
 const FIRST_SIZE := {"metric": [8.0, 6.0], "imperial": [7.3152, 6.096]}
 
@@ -142,6 +145,17 @@ static func snap_sizes(doc: Dictionary, in_hall: bool = false, up: bool = false)
 			# Only what moved: a size on the grid keeps its exact value.
 			if absf(v - float(d[side])) > 1e-9:
 				d[side] = v
+
+
+## Whether the hall's walls stopped the stage's `side` ("width" or "depth")
+## of `doc` short of `asked` (metres, within the setting's limits): it is
+## less than `asked` snapped to the grid with no hall (snap_sizes' fit).
+static func stopped_by_walls(doc: Dictionary, side: String, asked: float) -> bool:
+	var env: Dictionary = doc["environment"]
+	if env["mode"] != "stage" or not RoomGeometry.enabled(env):
+		return false
+	var rule: Dictionary = KitStore._SETTINGS["environment.stage." + side]
+	return float(env["stage"][side]) < StageDecks.snap(asked, env["deck_set"], rule["min"], rule["max"]) - 1e-9
 
 
 ## How much wider (as the hall centred on x 0 has it: twice its furthest

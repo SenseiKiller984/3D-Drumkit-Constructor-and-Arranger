@@ -416,7 +416,9 @@ in the kit's settings: the properties panel with nothing selected, or the
 - **Stage:** an indoor stage. With the walls on it stands in a hall, which
   grows to fit: drag a deck past a wall and the wall moves out round it. A
   stage slider stops where the stage still fits in the hall with room for
-  its stairs, so in a 12 m hall the widest stage with stairs is 10 m.
+  its stairs, so in a 12 m hall the widest stage with stairs is 10 m, and
+  says "The stage stops at the hall's walls. Widen the hall on the Room
+  tab."
 - **Outdoor:** a stage on a tarmac pad in a field, by night or by day
   (**Time of day**), with the crowd reaching out in front of it (**Crowd
   reaches**, 5–150 m). There are no walls outdoors.

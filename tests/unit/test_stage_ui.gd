@@ -310,7 +310,7 @@ func test_start_again_from_the_sliders() -> void:
 
 ## Rows show the doc's value after every change: a stage slider asked past
 ## what the hall leaves (12 m in a 12 m hall with the stairs on) ends at the
-## snapped value, with no notice.
+## snapped value, with the notice that says why.
 func test_rows_follow_the_doc() -> void:
 	var s := _store("stage")
 	s.set_setting("environment.room.enabled", true)
@@ -327,7 +327,7 @@ func test_rows_follow_the_doc() -> void:
 	assert_true(tab.settings_panel().fields["environment.stage.width"] == w, "the same row, not a new one")
 	assert_eq(w.value, width, "the row reads the doc's width")
 	assert_near(w.slider.value, w.to_display(width), 1e-6, "and the handle ends there")
-	assert_eq(notices, [], "with no notice")
+	assert_eq(notices, ["The stage stops at the hall's walls. Widen the hall on the Room tab."], "with the notice that says why")
 	# Between two whole steps, the row snaps back too.
 	w.set_display_value(w.to_display(8.3))
 	assert_eq(s.doc["environment"]["stage"]["width"], 8.0)

@@ -13,7 +13,8 @@ extends VBoxContainer
 ## - the drum riser's rows, then Add rug.
 ## Each row shows the doc's value after every change (refresh), so a slider
 ## asked past what the stage's rules allow (StageRules.snap_sizes) ends
-## where they put it.
+## where they put it; one the hall's walls stop also says so, through the
+## store's notice (StageRules.HALL_STOPS).
 
 signal add_rug_requested
 

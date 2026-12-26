@@ -75,6 +75,9 @@ var _undo: Array[Dictionary] = []
 var _redo: Array[Dictionary] = []
 var _gesture_depth := 0
 var _gesture_snapshot_taken := false
+## Whether this gesture has said StageRules.HALL_STOPS: a slider held past
+## the hall's walls says it once a drag.
+var _walls_told := false
 ## The kit's world (KitWorld.compute) that an edit's checks last worked out,
 ## [the kit it is for, the world]; and, while an edit that made that kit
 ## the doc is announced (_announce), the same: what world() gives, so the
@@ -117,6 +120,7 @@ func _announce(reason: String) -> void:
 func begin_gesture() -> void:
 	if _gesture_depth == 0:
 		_gesture_snapshot_taken = false
+		_walls_told = false
 	_gesture_depth += 1
 
 
@@ -835,6 +839,10 @@ static func setting_paths() -> Array:
 	return _SETTINGS.keys()
 
 
+## Sets the kit setting at `path` to `value` (coerce_setting), with what
+## follows from it (RoomRules.after_setting), as one undo step. A stage
+## width or depth the hall's walls stop short says so (StageRules.
+## HALL_STOPS), once a gesture: a slider held past them sends every move.
 func set_setting(path: String, value: Variant) -> void:
 	if not _SETTINGS.has(path):
 		push_error("Unknown kit setting '%s'" % path)
@@ -856,6 +864,11 @@ func set_setting(path: String, value: Variant) -> void:
 	target[keys[-1]] = v
 	# Which syncs the surface too (StageRules.after_setting).
 	RoomRules.after_setting(work, path, before)
+	# A stage slider the hall's walls stopped says so, once a drag.
+	if path in ["environment.stage.width", "environment.stage.depth"] \
+			and StageRules.stopped_by_walls(work, keys[-1], float(v)) and not (_gesture_depth > 0 and _walls_told):
+		_walls_told = _gesture_depth > 0
+		notice.emit(StageRules.HALL_STOPS)
 	# A limit may put the value straight back: then there is nothing to undo,
 	# but whoever showed the value still has to hear.
 	if work != doc:
