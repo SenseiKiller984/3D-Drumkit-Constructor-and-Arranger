@@ -3,8 +3,8 @@ extends PanelContainer
 ## Right panel. Nothing selected: kit settings. One piece: its parameters
 ## (not hidden ones), position or mount (for a room piece: the surface and
 ## where on it, or the corner), and Duplicate/Delete/Lock; but a deck built
-## for you (built_deck) shows the kit settings it is built from, in Built for
-## you with BUILT_NOTE. Several: count, Duplicate, Delete and Rotate ±15°.
+## for you (built_deck) shows the kit settings it is built from, a stage deck
+## with BUILT_NOTE. Several: count, Duplicate, Delete and Rotate ±15°.
 ## The layout is rebuilt only when its shape changes
 ## (selection, type, units, free mode, mount, a panel's surface and that
 ## surface's size); otherwise values refresh in place, so a slider keeps
@@ -19,7 +19,9 @@ const POSITION_RANGE_CM := 1500.0
 ## The surfaces a panel can go on and the corners a trap can stand in.
 const SURFACE_CHOICES := [["front", "Front wall"], ["back", "Back wall"], ["left", "Left wall"], ["right", "Right wall"], ["ceiling", "Ceiling"]]
 const CORNER_CHOICES := [["back_left", "Back left"], ["back_right", "Back right"], ["front_left", "Front left"], ["front_right", "Front right"]]
-## Above the kit settings for a selected deck built for you, in Built for you.
+## Above the kit settings for a selected stage deck built for you (Built for
+## you): Deck by deck frees it. Not for a riser deck, which no way of
+## building frees.
 const BUILT_NOTE := "This deck is built for you from these settings. To move one deck, choose Deck by deck."
 
 var store: KitStore
@@ -158,7 +160,7 @@ func _shape_now() -> String:
 	if it.is_empty():
 		return "missing"
 	if built_deck(it):
-		return "built|" + KitSettingsPanel.shape_of(doc)
+		return "built|%s|%s" % [it["built"], KitSettingsPanel.shape_of(doc)]
 	var p: Dictionary = it["placement"]
 	var s := "one|%s|%s|%s|%s|%s" % [it["id"], it["type"], doc["units"], doc["free_mode"], p["kind"]]
 	if p["kind"] == "mount":
@@ -192,9 +194,9 @@ func _rebuild(shape: String) -> void:
 	else:
 		var it := KitDoc.find_item(store.doc, selection[0])
 		if built_deck(it):
-			# The riser's decks follow its settings Deck by deck too, where
-			# the note's way to move one doesn't apply.
-			if store.doc["environment"]["stage"]["build"] != "decks":
+			# The riser's decks follow its settings in either way of
+			# building, so the note's way to move one doesn't apply.
+			if it["built"] == "stage":
 				_label(BUILT_NOTE).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			_build_settings()
 		elif not it.is_empty():

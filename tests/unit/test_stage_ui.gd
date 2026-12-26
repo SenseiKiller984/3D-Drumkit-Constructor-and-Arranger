@@ -416,14 +416,11 @@ func test_selecting_a_built_deck_opens_the_stage_settings() -> void:
 	var riser := _first(s, "stage_deck", "riser")
 	assert_true(riser != "", "setup: a riser deck")
 	p.show_selection(PackedStringArray([riser]))
-	assert_true(p.settings_panel() != null and _labels(p).has(NOTE), "a riser deck too")
+	assert_true(p.settings_panel() != null, "a riser deck shows the Kit settings, where its rows are")
+	assert_false(_labels(p).has(NOTE), "but not the note: Deck by deck doesn't free a riser deck either")
 	var stairs := _first(s, "stage_stairs", "stage")
 	p.show_selection(PackedStringArray([stairs]))
 	assert_true(p.settings_panel() == null and not _labels(p).has(NOTE), "built stairs keep their own page")
-	p.show_selection(PackedStringArray([deck]))
-	p.kit_when_empty = false
-	assert_true(p.settings_panel() != null and _labels(p).has(NOTE), "and on touch, whose Edit tab has no Kit settings when nothing is selected")
-	p.kit_when_empty = true
 	# Deck by deck, the stage's decks are the user's own: their own settings.
 	s.set_setting("environment.stage.build", "decks")
 	var own := _first(s, "stage_deck", "")
@@ -433,8 +430,99 @@ func test_selecting_a_built_deck_opens_the_stage_settings() -> void:
 	# The riser's decks follow its settings in either way of building.
 	p.show_selection(PackedStringArray([_first(s, "stage_deck", "riser")]))
 	assert_true(p.settings_panel() != null, "a riser deck Deck by deck shows the Kit settings")
-	assert_false(_labels(p).has(NOTE), "but not the note, which points to Deck by deck")
+	assert_false(_labels(p).has(NOTE), "without the note")
 	_free()
+
+
+## On touch the Edit tab shows only a hint with nothing selected; a built
+## deck selected from there still opens the stage's settings, with the note.
+func test_on_touch_a_built_deck_opens_the_stage_settings() -> void:
+	var s := _store("stage")
+	var p := PropertiesPanel.new()
+	p.kit_when_empty = false
+	_keep(p)
+	p.bind(s)
+	assert_true(p.settings_panel() == null and _labels(p).has("Tap a piece to edit it."), "setup: nothing selected, the hint")
+	p.show_selection(PackedStringArray([_first(s, "stage_deck", "stage")]))
+	assert_true(p.settings_panel() != null, "a built deck opens the Kit settings")
+	assert_has(_labels(p), NOTE, "with the note")
+	assert_false(_labels(p).has("Tap a piece to edit it."), "in place of the hint")
+	_free()
+
+
+## The stage's settings page outlives a stage slider that takes decks away,
+## the selected one among them: the selection moves to a deck still there
+## (as main keeps it: Interaction.kept), so the same page, and the
+## slider on it, stay up. On the desktop and on touch.
+func test_the_stage_page_outlives_a_slider_that_takes_its_deck() -> void:
+	for touch in [false, true]:
+		var s := _store("stage")
+		var p := PropertiesPanel.new()
+		p.kit_when_empty = not touch
+		_keep(p)
+		p.bind(s)
+		var decks: Array = s.doc["items"].filter(func(it: Dictionary) -> bool: return it.get("built", "") == "stage" and it["type"] == "stage_deck")
+		var last: String = decks[-1]["id"]
+		# Main's wiring: Interaction owns the selection, the panel shows it,
+		# and every change keeps what it can of it, then refreshes the panel.
+		var inter := Interaction.new()
+		inter.store = s
+		inter.selection_changed.connect(p.show_selection)
+		var follow := func(_r: String) -> void:
+			var kept := inter.kept()
+			if kept != inter.selection:
+				inter.select(kept)
+			p.refresh()
+		s.changed.connect(follow)
+		inter.select(PackedStringArray([last]))
+		var page := p.settings_panel()
+		assert_eq(s.doc["environment"]["stage"]["width"], 8.0, "setup: an 8 m stage")
+		assert_true(page != null, "setup: the last deck's page is the stage's settings")
+		if page == null:
+			continue
+		var w: ParamField = page.fields["environment.stage.width"]
+		w.edit_started.emit()
+		w.set_display_value(w.to_display(6.0))
+		var left: Array = s.doc["items"].filter(func(it: Dictionary) -> bool: return it.get("built", "") == "stage" and it["type"] == "stage_deck")
+		assert_true(left.size() < decks.size() and KitDoc.index_of(s.doc, last) < 0, "setup: 8 → 6 m takes the last deck away (%d → %d)" % [decks.size(), left.size()])
+		assert_eq(p.selection.size(), 1, "touch %s: still one piece selected" % touch)
+		var now := KitDoc.find_item(s.doc, p.selection[0]) if p.selection.size() == 1 else {}
+		assert_true(now.get("type", "") == "stage_deck" and now.get("built", "") == "stage", "touch %s: a deck that is still there" % touch)
+		assert_true(p.settings_panel() == page, "touch %s: the same page stays up" % touch)
+		assert_true(page.fields.get("environment.stage.width") == w and w.is_inside_tree(), "touch %s: and the slider on it" % touch)
+		assert_eq(w.value, 6.0, "touch %s: reading the new width" % touch)
+		w.set_display_value(w.to_display(4.0))
+		assert_true(p.settings_panel() == page, "touch %s: a second step keeps it too" % touch)
+		w.edit_finished.emit()
+		s.undo()
+		assert_eq(s.doc["environment"]["stage"]["width"], 8.0, "touch %s: one undo takes the drag back" % touch)
+		assert_true(p.settings_panel() == page and KitDoc.index_of(s.doc, p.selection[0]) >= 0, "touch %s: the page still up, on a deck that is there" % touch)
+		s.changed.disconnect(follow)
+		inter.free()
+		_free()
+
+
+## A selected piece that an edit leaves in the kit stays selected; one gone
+## is dropped, unless Built for you laid it out and a piece of its kind and
+## type is left, which takes its place (the last one of them not already
+## selected).
+func test_the_selection_after_a_re_lay() -> void:
+	var s := _store("stage")
+	var decks: Array = s.doc["items"].filter(func(it: Dictionary) -> bool: return it.get("built", "") == "stage" and it["type"] == "stage_deck")
+	var last: String = decks[-1]["id"]
+	var first: String = decks[0]["id"]
+	var snare := _first(s, "snare_drum", "")
+	var ids := PackedStringArray([first, last, snare])
+	var built := Interaction.built_of(s.doc, ids)
+	assert_eq(built, {first: "stage/stage_deck", last: "stage/stage_deck"}, "only the pieces built for you are noted")
+	s.set_setting("environment.stage.width", 6.0)
+	var left: Array = s.doc["items"].filter(func(it: Dictionary) -> bool: return it.get("built", "") == "stage" and it["type"] == "stage_deck")
+	var kept := Interaction.kept_after(s.doc, ids, built)
+	assert_eq(kept, PackedStringArray([first, left[-1]["id"], snare]), "the last deck left takes the gone one's place")
+	s.remove(PackedStringArray([snare]))
+	assert_eq(Interaction.kept_after(s.doc, ids, built), PackedStringArray([first, left[-1]["id"]]), "a piece removed is dropped")
+	s.set_setting("environment.mode", "floor")
+	assert_eq(Interaction.kept_after(s.doc, ids, built), PackedStringArray(), "no decks left: nothing in their place")
 
 
 # --- the catalog ---------------------------------------------------------

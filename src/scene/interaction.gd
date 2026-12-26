@@ -30,6 +30,8 @@ const BLOCK_TOAST_M := 0.05
 const BLOCK_TOAST_DEG := 5.0
 
 var selection := PackedStringArray()
+## The selected pieces laid out for you, as built_of had them when selected.
+var _built_selected := {}
 var store: KitStore
 var kit_view: KitView
 var rig: CameraRig
@@ -216,6 +218,44 @@ static func floor_ids(doc: Dictionary, ids: PackedStringArray, unlocked_only: bo
 	return out
 
 
+## Each of `ids` that Built for you laid out, as id -> "<built>/<type>"
+## ("stage/stage_deck"): what kept_after needs to find another of its kind.
+static func built_of(doc: Dictionary, ids: PackedStringArray) -> Dictionary:
+	var out := {}
+	for id in ids:
+		var it := KitDoc.find_item(doc, id)
+		if it.has("built"):
+			out[id] = "%s/%s" % [it["built"], it["type"]]
+	return out
+
+
+## The selection `ids` as it stands in `doc` after an edit: each piece still
+## there, in order. A piece gone is dropped, unless it was laid out for you
+## (`built`, from built_of before the edit) and the re-lay left others of its
+## kind and type: a stage slider that takes decks away drops the last ids
+## (StageRules.relay), so the last of those left not already selected takes
+## its place, and the stage's settings page it showed stays up.
+static func kept_after(doc: Dictionary, ids: PackedStringArray, built: Dictionary) -> PackedStringArray:
+	var out := PackedStringArray()
+	for id in ids:
+		if KitDoc.index_of(doc, id) >= 0:
+			out.append(id)
+	if out.size() == ids.size():
+		return out
+	out.clear()
+	for id in ids:
+		if KitDoc.index_of(doc, id) >= 0:
+			out.append(id)
+		elif built.has(id):
+			var items: Array = doc["items"]
+			for i in range(items.size() - 1, -1, -1):
+				var it: Dictionary = items[i]
+				if it.has("built") and "%s/%s" % [it["built"], it["type"]] == built[id] and not out.has(it["id"]) and not ids.has(it["id"]):
+					out.append(it["id"])
+					break
+	return out
+
+
 ## Mean floor position of the floor items among `ids`, or null if none.
 static func selection_centre(doc: Dictionary, ids: PackedStringArray) -> Variant:
 	var sum := Vector2.ZERO
@@ -252,8 +292,14 @@ func setup(p_store: KitStore, p_view: KitView, p_rig: CameraRig, p_container: Co
 
 func select(ids: PackedStringArray) -> void:
 	selection = ids
+	_built_selected = built_of(store.doc, ids) if store != null else {}
 	_refresh_ring()
 	selection_changed.emit(ids)
+
+
+## The selection as it stands in the kit now, after an edit (kept_after).
+func kept() -> PackedStringArray:
+	return kept_after(store.doc, selection, _built_selected)
 
 
 func toggle(id: String) -> void:

@@ -592,12 +592,10 @@ func _on_store_changed(reason: String) -> void:
 			reflection_rig.set_surroundings(stage_view.mode(), stage_view.spot_positions(), env)
 	reflection_rig.fit(kit_view.items_box())
 	reflection_rig.request_refresh()
-	var kept := PackedStringArray()
-	var sel := selection
-	for id in sel:
-		if KitDoc.index_of(store.doc, id) >= 0:
-			kept.append(id)
-	if kept.size() != sel.size():
+	# A deck a stage slider took away hands the selection to one left
+	# (Interaction.kept_after), so the stage's settings page stays up.
+	var kept := interaction.kept()
+	if kept != selection:
 		select(kept)
 	toolbar.refresh()
 	properties.refresh()
