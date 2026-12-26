@@ -20,8 +20,8 @@ const OVERLAP_SLACK := 0.01
 ## through another at one level (OVERLAP).
 const STANDING := ["stage_deck", "pa_wing", "loading_dock"]
 ## The pieces a stage is climbed by: stairs and ramps stand on the ground at
-## a top's edge, and can't go through another piece of the structure
-## (STEPS_OVERLAP).
+## a top's edge (their local +Z end), and can't go through another piece of
+## the structure (STEPS_OVERLAP, steps_clash).
 const STEPS := ["stage_stairs", "loading_ramp"]
 const STEPS_OVERLAP := "Stairs and ramps can't overlap other stage pieces."
 ## A first visit's stage, [width, depth] in metres: 8 × 6 m, or 24 × 20 ft.
@@ -321,8 +321,9 @@ static func _add_built(doc: Dictionary, fresh: Array, specs: Array[Dictionary], 
 ##   each other at one level, their footprints overlapping by more than
 ##   OVERLAP_SLACK each way and their tops less than a deck's frame
 ##   (StageDecks.THICKNESS) apart: OVERLAP;
-## - stairs or a ramp newly through another piece of the structure, or one
-##   newly through them (steps_through): STEPS_OVERLAP;
+## - stairs or a ramp newly over a deck's, a PA wing's or the dock's top, or
+##   through other stairs or a ramp, or one of those newly over or through
+##   them (steps_clash): STEPS_OVERLAP;
 ## - a roof canopy new indoors, or a truss piece, tower or hoist newly at
 ##   fault: through the ceiling, the roof or the stage, a tower on the
 ##   stage, a hoist with nothing to hang from (StageRig.refusal).
@@ -348,9 +349,10 @@ static func refusal(before: Dictionary, after: Dictionary) -> String:
 			for kind in kinds:
 				if _built(after, kind) != _built(laid, kind):
 					return {"stage": MOVE_ONE, "canopy": CANOPY_OWN}.get(kind, RISER_OWN)
-	var overlap := _top_overlap(before, after)
+	var pieces := _structure(before, after)
+	var overlap := _top_overlap(pieces)
 	if overlap == "":
-		overlap = _steps_overlap(before, after)
+		overlap = _steps_overlap(pieces)
 	return overlap if overlap != "" else StageRig.refusal(before, after)
 
 
@@ -359,70 +361,123 @@ static func _built(doc: Dictionary, kind: String) -> Array:
 	return doc["items"].filter(func(it: Dictionary) -> bool: return it.get("built", "") == kind)
 
 
-## OVERLAP when a deck, wing or dock (STANDING) of `after` that is new or
-## changed since `before` is through another at its level (through), and the
-## two weren't so in `before`; else "".
-static func _top_overlap(before: Dictionary, after: Dictionary) -> String:
-	var was := {}
-	for it: Dictionary in before["items"]:
-		if STANDING.has(it["type"]) and it["placement"]["kind"] == "floor":
-			was[it["id"]] = it
-	var decks: Array = []
-	var moved: Array[int] = []
-	for it: Dictionary in after["items"]:
-		if not STANDING.has(it["type"]) or it["placement"]["kind"] != "floor":
-			continue
-		if was.get(it["id"], {}) != it:
-			moved.append(decks.size())
-		decks.append(it)
-	for i in moved:
-		for j in decks.size():
-			if j != i and through(decks[i], decks[j]):
-				var a: Dictionary = was.get(decks[i]["id"], {})
-				var b: Dictionary = was.get(decks[j]["id"], {})
-				if a.is_empty() or b.is_empty() or not through(a, b):
-					return OVERLAP
-	return ""
-
-
-## STEPS_OVERLAP when, of the structure's pieces (STRUCTURE) on the floor of
-## `after`, one new or changed since `before` and another, one of them
-## stairs or a ramp (STEPS), are through each other (steps_through), and
-## the two weren't so in `before`; else "".
-static func _steps_overlap(before: Dictionary, after: Dictionary) -> String:
+## The structure's pieces (STRUCTURE) on the floor of the edit `after` of
+## `before`: {"was": those of `before` by id, "pieces": those of `after` in
+## order, "moved": those of `after` new or changed since `before`}, for
+## _top_overlap and _steps_overlap to share.
+static func _structure(before: Dictionary, after: Dictionary) -> Dictionary:
 	var was := {}
 	for it: Dictionary in before["items"]:
 		if STRUCTURE.has(it["type"]) and it["placement"]["kind"] == "floor":
 			was[it["id"]] = it
-	var pieces: Array = []
-	var moved: Array[int] = []
-	var steps := false
+	var pieces: Array[Dictionary] = []
+	var moved: Array[Dictionary] = []
 	for it: Dictionary in after["items"]:
 		if not STRUCTURE.has(it["type"]) or it["placement"]["kind"] != "floor":
 			continue
-		steps = steps or STEPS.has(it["type"])
-		if was.get(it["id"], {}) != it:
-			moved.append(pieces.size())
 		pieces.append(it)
-	if not steps:
+		if was.get(it["id"], {}) != it:
+			moved.append(it)
+	return {"was": was, "pieces": pieces, "moved": moved}
+
+
+## OVERLAP when a deck, wing or dock (STANDING) of the edit (`pieces`,
+## _structure) that is new or changed is through another at its level
+## (through), and the two weren't so before it; else "".
+static func _top_overlap(pieces: Dictionary) -> String:
+	var was: Dictionary = pieces["was"]
+	var decks: Array = (pieces["pieces"] as Array).filter(func(it: Dictionary) -> bool: return STANDING.has(it["type"]))
+	for a: Dictionary in pieces["moved"]:
+		if not STANDING.has(a["type"]):
+			continue
+		for b: Dictionary in decks:
+			if not is_same(a, b) and through(a, b):
+				var wa: Dictionary = was.get(a["id"], {})
+				var wb: Dictionary = was.get(b["id"], {})
+				if wa.is_empty() or wb.is_empty() or not through(wa, wb):
+					return OVERLAP
+	return ""
+
+
+## STEPS_OVERLAP when, of the structure's pieces of the edit (`pieces`,
+## _structure), one new or changed and another, one of them stairs or a
+## ramp (STEPS), clash (steps_clash), and the two didn't before it; else "".
+## Only the pairs with stairs or a ramp in them are looked at, so a group of
+## decks moved together costs little, and a flight's footprint is worked out
+## once for all the tops it might be over.
+static func _steps_overlap(pieces: Dictionary) -> String:
+	var all: Array = pieces["pieces"]
+	var steps: Array = all.filter(func(it: Dictionary) -> bool: return STEPS.has(it["type"]))
+	if steps.is_empty():
 		return ""
-	for i in moved:
-		var a: Dictionary = pieces[i]
-		for j in pieces.size():
-			var b: Dictionary = pieces[j]
-			if j == i or not (STEPS.has(a["type"]) or STEPS.has(b["type"])) or not steps_through(a, b):
+	var was: Dictionary = pieces["was"]
+	for a: Dictionary in pieces["moved"]:
+		var climbs := STEPS.has(a["type"])
+		var r := _rect_of(a) if climbs else Rect2()
+		for b: Dictionary in (all if climbs else steps):
+			if is_same(a, b):
+				continue
+			var clash := steps_through(a, b) if climbs and STEPS.has(b["type"]) \
+				else (_over_top(a, r, b) if climbs else _over_top(b, _rect_of(b), a))
+			if not clash:
 				continue
 			var wa: Dictionary = was.get(a["id"], {})
 			var wb: Dictionary = was.get(b["id"], {})
-			if wa.is_empty() or wb.is_empty() or not steps_through(wa, wb):
+			if wa.is_empty() or wb.is_empty() or not steps_clash(wa, wb):
 				return STEPS_OVERLAP
 	return ""
 
 
-## Whether `a` and `b`, pieces of the structure (STRUCTURE) on the floor, go
-## through each other by their real shapes (Overlap.shapes_of), standing on
-## the ground as KitWorld places them: two shapes sunk into each other by
-## more than OVERLAP_SLACK, so stairs that meet a deck's edge don't count.
+## Whether `a` and `b`, pieces of the structure (STRUCTURE) on the floor, at
+## least one of them stairs or a ramp (STEPS), clash:
+## - two of STEPS: through each other by their real shapes (steps_through);
+## - stairs or a ramp and a deck, a PA wing or the dock (STANDING) whose top
+##   is higher than the stairs' or ramp's own base: their footprints
+##   (StageSurface.SOURCES) overlapping by more than OVERLAP_SLACK each way
+##   (_over). So they stop at a top's edge, never under its frame, and the
+##   top they stand on is no clash. Stairs and ramps stand on the ground
+##   (PartType.on_ground, KitWorld): their base is 0.
+static func steps_clash(a: Dictionary, b: Dictionary) -> bool:
+	var a_steps := STEPS.has(a["type"])
+	var b_steps := STEPS.has(b["type"])
+	if a_steps and b_steps:
+		return steps_through(a, b)
+	if a_steps == b_steps:
+		return false
+	var climb: Dictionary = a if a_steps else b
+	return _over_top(climb, _rect_of(climb), b if a_steps else a)
+
+
+## Whether stairs or a ramp `climb`, its footprint `r`, is over the top of
+## `top`, a deck, a PA wing or the dock (steps_clash): a top higher than its
+## base, the two footprints overlapping by more than OVERLAP_SLACK each way.
+static func _over_top(climb: Dictionary, r: Rect2, top: Dictionary) -> bool:
+	var src: Dictionary = StageSurface.SOURCES[top["type"]]
+	if not src["stand"] or float((src["y"] as Callable).call(top)) <= _base_of(climb) + StageSurface.EDGE:
+		return false
+	return _over(r, (src["rect"] as Callable).call(top))
+
+
+## Metres up the stairs or ramp `it` stands: on the ground (PartType.on_ground).
+static func _base_of(_it: Dictionary) -> float:
+	return 0.0
+
+
+## The footprint of a piece of the structure `it` (StageSurface.SOURCES).
+static func _rect_of(it: Dictionary) -> Rect2:
+	return (StageSurface.SOURCES[it["type"]]["rect"] as Callable).call(it)
+
+
+## Whether rectangles `a` and `b` overlap by more than OVERLAP_SLACK each way.
+static func _over(a: Rect2, b: Rect2) -> bool:
+	return minf(a.end.x, b.end.x) - maxf(a.position.x, b.position.x) > OVERLAP_SLACK \
+		and minf(a.end.y, b.end.y) - maxf(a.position.y, b.position.y) > OVERLAP_SLACK
+
+
+## Whether `a` and `b`, two stairs or ramps (STEPS) on the floor, go through
+## each other by their real shapes (Overlap.shapes_of), standing on the
+## ground as KitWorld places them: two shapes sunk into each other by more
+## than OVERLAP_SLACK, so flights side by side don't count.
 static func steps_through(a: Dictionary, b: Dictionary) -> bool:
 	var ta := PartRegistry.get_type(a["type"])
 	var tb := PartRegistry.get_type(b["type"])
@@ -451,17 +506,50 @@ static func _on_ground(it: Dictionary) -> Transform3D:
 	return Transform3D(Basis(Vector3.UP, deg_to_rad(float(p["rot_y"]))), Vector3(float(p["x"]), 0.0, float(p["z"])))
 
 
+## Metres from the foot of stairs or a ramp (STEPS) of type `type_id` to
+## its top end at `params`' height: its run.
+static func steps_run(type_id: String, params: Dictionary) -> float:
+	var h := float(params["height"])
+	return StageStairs.run(h) if type_id == "stage_stairs" else LoadingRamp.run(h)
+
+
+## Where stairs or a ramp `it` (STEPS) of `doc` goes with its params changed
+## to `params`: when its top end (the middle of its local +Z end) meets the
+## edge of a standing top of `doc`'s surface (_meets), it moves along its
+## facing by the change in its run, so that end stays at the edge and the
+## piece grows or shrinks away from the top; else where it is. A copy.
+static func steps_regrown(doc: Dictionary, it: Dictionary, params: Dictionary) -> Dictionary:
+	var p: Dictionary = it["placement"]
+	var was := steps_run(it["type"], it["params"])
+	var run := steps_run(it["type"], params)
+	if p["kind"] != "floor" or is_equal_approx(run, was):
+		return p.duplicate()
+	var a := deg_to_rad(float(p["rot_y"]))
+	var facing := Vector2(sin(a), cos(a))
+	var end := Vector2(float(p["x"]), float(p["z"])) + facing * was * 0.5
+	if not _meets(doc["environment"], end, facing):
+		return p.duplicate()
+	var at := Vector2(float(p["x"]), float(p["z"])) + facing * (was - run) * 0.5
+	return KitDoc.floor_placement(at.x, at.y, p["rot_y"])
+
+
+## Whether a top end at `end` (x, z) facing `facing` meets the edge of a
+## standing top of `env`'s surface: a top is under the point just past it
+## (twice OVERLAP_SLACK) and the same top isn't under the point just short
+## of it.
+static func _meets(env: Dictionary, end: Vector2, facing: Vector2) -> bool:
+	var past := end + facing * OVERLAP_SLACK * 2.0
+	var short := end - facing * OVERLAP_SLACK * 2.0
+	var top := StageSurface.top_at(env, past.x, past.y)
+	return not top.is_empty() and not StageSurface.contains(top, short.x, short.y)
+
+
 ## Whether `a` and `b`, each a deck, a PA wing or the loading dock
 ## (STANDING), are through each other at one level: at one level (at_level),
 ## their tops (StageSurface.SOURCES) overlapping by more than OVERLAP_SLACK
 ## each way.
 static func through(a: Dictionary, b: Dictionary) -> bool:
-	if not at_level(a, b):
-		return false
-	var ra: Rect2 = (StageSurface.SOURCES[a["type"]]["rect"] as Callable).call(a)
-	var rb: Rect2 = (StageSurface.SOURCES[b["type"]]["rect"] as Callable).call(b)
-	return minf(ra.end.x, rb.end.x) - maxf(ra.position.x, rb.position.x) > OVERLAP_SLACK \
-		and minf(ra.end.y, rb.end.y) - maxf(ra.position.y, rb.position.y) > OVERLAP_SLACK
+	return at_level(a, b) and _over(_rect_of(a), _rect_of(b))
 
 
 ## Whether `a` and `b` (STANDING) are at one level: their tops less than a
@@ -481,8 +569,11 @@ static func at_level(a: Dictionary, b: Dictionary) -> bool:
 ## the same setting, the same riser and the same hall height, its surface is
 ## the surface: a drum drag does no stage work. When it has other stage
 ## pieces, a canopy from the catalog is the kit's and a canopy taken away
-## turns its switch off (_canopy_switch), and with the same built ones the
-## built ones are laid out again first (_follow).
+## turns its switch off (_canopy_switch); then, Deck by deck with the same
+## setting and the same pieces to stand on (_same_standing: only stairs, a
+## ramp, truss or the canopy changed), the riser and every deck's legs stand
+## as they did, and only the surface and the rig follow; else, with the same
+## built pieces, the built ones are laid out again first (_follow).
 static func sync(doc: Dictionary, before: Dictionary = {}) -> void:
 	var env: Dictionary = doc["environment"]
 	if not before.is_empty():
@@ -490,6 +581,10 @@ static func sync(doc: Dictionary, before: Dictionary = {}) -> void:
 			env["surface"] = before["environment"]["surface"]
 			return
 		_canopy_switch(doc, before)
+		if _same_standing(doc, before):
+			env["surface"] = StageSurface.tops(doc)
+			StageRig.sync(doc)
+			return
 		_follow(doc, before)
 	var decks := {}
 	for it: Dictionary in doc["items"]:
@@ -561,6 +656,23 @@ static func _follow(doc: Dictionary, before: Dictionary) -> void:
 		if _built(doc, kind) != _built(before, kind):
 			return
 	relay(doc)
+
+
+## Whether `a`, made from `b`, is Deck by deck (relay lays out the riser
+## alone, from the setting and what it stands on) with `b`'s setting (all
+## but the surface, which `b` has) and the same decks, PA wings and dock
+## (STANDING) in the same order, each the same item: so the riser and the
+## decks' legs (sync) stand as they did.
+static func _same_standing(a: Dictionary, b: Dictionary) -> bool:
+	var ea: Dictionary = a["environment"]
+	var eb: Dictionary = b["environment"]
+	if not eb.has("surface") or _relaid(ea).has("stage") or ea.size() != eb.size():
+		return false
+	for k: String in ea:
+		if k != "surface" and ea[k] != eb.get(k):
+			return false
+	var stands := func(it: Dictionary) -> bool: return STANDING.has(it["type"])
+	return (a["items"] as Array).filter(stands) == (b["items"] as Array).filter(stands)
 
 
 ## Whether `a` and `b` have the same stage pieces in the same order (each

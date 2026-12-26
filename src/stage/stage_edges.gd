@@ -15,15 +15,34 @@ const _SIDES := [[0, -1.0], [0, 1.0], [1, -1.0], [1, 1.0]]
 ## where the cells start (off the deck grids, as StageSurface's).
 const _CELL := 2.0
 const _CELL_AT := 0.37
+## The tops exposed_edges and links last worked from, and what they found:
+## a drag of stairs, a ramp or truss leaves the standing tops as they were,
+## and the snake (MicCables) and the skirt (StageView) ask for the same again.
+## A surface's tops are never changed in place (StageRules.sync makes new
+## ones), so the tops kept can be compared with those asked for.
+static var _exposed_from: Array = []
+static var _exposed: Array = []
+static var _links_from: Array = []
+static var _links: Array = []
+static var _joined_from: Array = []
+static var _joined: Array[int] = []
 
 
 ## The exposed edges of `surface`'s standing tops: a run for each stretch of
 ## a top's edge that no other standing top at its level (FLUSH) is flush
 ## against or runs under. A run is {"a", "b": its ends (x, z), lower first,
 ## "y0": the top's base, "y1": its height, "out": the way it faces (x, z),
-## "name": the top's}.
+## "name": the top's}. A new array each time, of runs shared with the last
+## call for the same tops: read them, don't change them.
 static func exposed_edges(surface: Array) -> Array:
 	var tops: Array = surface.filter(func(t: Dictionary) -> bool: return t["stand"])
+	if tops.size() != _exposed_from.size() or tops != _exposed_from:
+		_exposed = _exposed_edges(tops)
+		_exposed_from = tops
+	return _exposed.duplicate()
+
+
+static func _exposed_edges(tops: Array) -> Array:
 	var rects := _rects(tops)
 	var cells := _index(rects)
 	var out := []
@@ -105,7 +124,15 @@ static func merged(runs: Array) -> Array:
 ## that are joined: flush along a stretch of their edges longer than FLUSH,
 ## or lying over each other. Each is [i, j (i < j, indices into `tops`),
 ## lo, hi: the corners (x, z) of what they share, a stretch of their edge].
+## A new array each time, as exposed_edges.
 static func links(tops: Array) -> Array:
+	if tops.size() != _links_from.size() or tops != _links_from:
+		_links = _links_of(tops)
+		_links_from = tops.duplicate()
+	return _links.duplicate()
+
+
+static func _links_of(tops: Array) -> Array:
 	var rects := _rects(tops)
 	var cells := _index(rects)
 	var out := []
@@ -140,16 +167,31 @@ static func links(tops: Array) -> Array:
 ## after another, `top` with them: the level a piece on `top` can go round
 ## without a step. In `surface`'s order; empty when `top` isn't a standing
 ## top of it.
+## A new array each time, of `surface`'s own tops.
 static func joined(surface: Array, top: Dictionary) -> Array:
 	var level: Array = surface.filter(func(t: Dictionary) -> bool:
 		return t["stand"] and absf(float(t["y"]) - float(top.get("y", INF))) <= FLUSH)
+	var from := [top, level]
+	if from != _joined_from:
+		_joined = _joined_in(level, top)
+		_joined_from = from
+	var out := []
+	for i: int in _joined:
+		out.append(level[i])
+	return out
+
+
+## The indices into `level` (standing tops at one height) of those joined
+## to `top` (joined), in order.
+static func _joined_in(level: Array, top: Dictionary) -> Array[int]:
+	var out: Array[int] = []
 	var start := -1
 	for i in level.size():
 		if is_same(level[i], top) or level[i] == top:
 			start = i
 			break
 	if start < 0:
-		return []
+		return out
 	var next := {}
 	for l: Array in links(level):
 		(next.get_or_add(l[0], []) as Array).append(l[1])
@@ -161,10 +203,9 @@ static func joined(surface: Array, top: Dictionary) -> Array:
 			if not found.has(n):
 				found[n] = true
 				queue.append(n)
-	var out := []
 	for i in level.size():
 		if found.has(i):
-			out.append(level[i])
+			out.append(i)
 	return out
 
 

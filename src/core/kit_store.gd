@@ -385,10 +385,15 @@ func update_params(id: String, patch: Dictionary) -> void:
 
 
 ## The kit with item `idx` (`id`) given `params`, minus whatever was on
-## sockets it no longer has.
+## sockets it no longer has. Stairs or a ramp (StageRules.STEPS) whose top
+## end meets a top's edge keep it there, growing or shrinking away from it
+## (StageRules.steps_regrown).
 func _with_params(idx: int, id: String, params: Dictionary) -> Dictionary:
 	var work: Dictionary = doc.duplicate(true)
-	work["items"][idx]["params"] = params
+	var it: Dictionary = work["items"][idx]
+	if StageRules.STEPS.has(it["type"]):
+		it["placement"] = StageRules.steps_regrown(doc, doc["items"][idx], params)
+	it["params"] = params
 	_drop_children_without_socket(work, id)
 	_settle(work, doc, false)
 	return work
@@ -994,22 +999,33 @@ func _blocked(after: Dictionary, moved: Dictionary, check: Dictionary) -> String
 ## mounted on them, that the current kit does not already have; otherwise a
 ## message naming the first new one, moved piece first. `check` ({}) carries
 ## what one edit's repeated checks can share; a "base" in it is the kit to
-## compare with in place of the current one.
+## compare with in place of the current one. Pieces in the background (the
+## stage's structure, the rug) go through nothing (Overlap skips them), so
+## an edit of those alone, with no walls, needs no look.
 func _new_overlap(after: Dictionary, moved: Dictionary, check: Dictionary) -> String:
 	if not check.has("only"):
 		var only := {}
+		var shaped := false
 		for id in moved:
-			if KitDoc.index_of(after, id) >= 0:
+			var idx := KitDoc.index_of(after, id)
+			if idx >= 0:
 				only[id] = true
 				for c in KitDoc.descendants_of(after, id):
 					only[c] = true
+		for id in only:
+			var t := PartRegistry.get_type(KitDoc.find_item(after, id).get("type", ""))
+			shaped = shaped or (t != null and not t.background)
 		check["only"] = only
+		check["shaped"] = shaped
 	var only: Dictionary = check["only"]
 	if only.is_empty():
 		return ""
+	var walls := RoomGeometry.enabled(after["environment"])
+	if not check["shaped"] and not walls:
+		return ""
 	var world := KitWorld.compute(after)
-	var walled := _new_through_wall(after, world, only, check)
-	if walled != "":
+	var walled := _new_through_wall(after, world, only, check) if walls else ""
+	if walled != "" or not check["shaped"]:
 		return walled
 	var pairs := Overlap.pairs(after, world, only)
 	if pairs.is_empty():

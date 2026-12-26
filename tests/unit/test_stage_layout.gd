@@ -353,3 +353,37 @@ func test_a_file_lays_its_stage_again() -> void:
 	var bare := KitStore.new(KitFile.parse(JSON.stringify(raw))["doc"])
 	assert_eq(_decks(bare).size(), 33, "a stage file without its decks gets them")
 	assert_eq(_decks(bare, "riser").size(), 3)
+
+
+## Built for you never lays its stairs through its ramp. On a 2 m wide
+## metric stage at most 3 m deep with PA wings and the ramp, the left wing
+## sends the stairs to the back edge, where the ramp leaves no room for
+## their width; the right wing is as much in their way on the other side;
+## so they go on the front edge, W / 4 left of centre, facing in. On a 3 m
+## wide stage the back edge holds them clear of the ramp, where they were.
+func test_the_stairs_keep_clear_of_the_ramp() -> void:
+	var run := StageStairs.run(0.6)
+	for size: Array in [[2.0, 2.0], [2.0, 3.0], [3.0, 3.0]]:
+		var s := _metric_stage()
+		s.set_setting("environment.stage.width", size[0])
+		s.set_setting("environment.stage.depth", size[1])
+		s.set_setting("environment.stage.wings", true)
+		s.set_setting("environment.stage.ramp", true)
+		var what := "%s × %s m" % size
+		var stairs: Array = s.doc["items"].filter(func(it: Dictionary) -> bool: return it["type"] == "stage_stairs")
+		var ramp: Array = s.doc["items"].filter(func(it: Dictionary) -> bool: return it["type"] == "loading_ramp")
+		assert_eq([stairs.size(), ramp.size()], [1, 1], what + ": setup: stairs and a ramp")
+		if stairs.size() != 1 or ramp.size() != 1:
+			continue
+		assert_false(StageRules.steps_through(stairs[0], ramp[0]), what + ": the stairs' and the ramp's shapes don't overlap")
+		var r: Rect2 = (StageSurface.SOURCES["stage_stairs"]["rect"] as Callable).call(stairs[0])
+		for it: Dictionary in s.doc["items"]:
+			if it["id"] != stairs[0]["id"] and StageRules.STRUCTURE.has(it["type"]):
+				var o: Rect2 = (StageSurface.SOURCES[it["type"]]["rect"] as Callable).call(it)
+				var across := minf(r.end.x, o.end.x) - maxf(r.position.x, o.position.x)
+				var deep := minf(r.end.y, o.end.y) - maxf(r.position.y, o.position.y)
+				assert_false(across > 1e-6 and deep > 1e-6, "%s: the stairs clear of the %s at %s" % [what, it["type"], it["placement"]])
+		var p: Dictionary = stairs[0]["placement"]
+		var want := [-0.75, 1.5 + run * 0.5, 180.0] if size[0] == 3.0 else [-0.5, -float(size[1]) * 0.5 - run * 0.5, 0.0]
+		for i in 3:
+			assert_near(float([p["x"], p["z"], p["rot_y"]][i]), float(want[i]), 1e-6, "%s: the stairs at %s, want %s" % [what, [p["x"], p["z"], p["rot_y"]], want])

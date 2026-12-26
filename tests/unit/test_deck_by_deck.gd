@@ -1073,8 +1073,9 @@ func test_copied_stairs_and_ramp_go_beside_them() -> void:
 
 
 ## Stairs dragged onto the stage, or into another flight, are refused; a
-## move by keys into the stage stops at its edge; a deck dragged onto the
-## stairs is refused the same.
+## move by keys into the stage stops at its edge (their footprint over a
+## deck's top by no more than OVERLAP_SLACK); a deck dragged onto the stairs
+## is refused the same.
 func test_stairs_cant_be_dragged_into_a_stage_piece() -> void:
 	var s := _by_hand()
 	var stairs: Dictionary = _of(s, "stage_stairs")[0]
@@ -1083,10 +1084,8 @@ func test_stairs_cant_be_dragged_into_a_stage_piece() -> void:
 	var was := s.doc.duplicate(true)
 	assert_eq(Interaction.snap_step(s, id, start, Vector2(-float(start["x"]), -1.5), 0.0), STEPS, "onto the middle of the stage, out of reach of its edges")
 	assert_eq(s.doc, was, "it stays")
-	# By their real shapes its treads slide under the deck's frame till they
-	# meet its legs, 4 cm in.
 	var went := s.move_floor(PackedStringArray([id]), 1.0, 0.0)
-	assert_true(went.x > 0.04 and went.x <= 0.04 + StageRules.OVERLAP_SLACK + 1e-3, "into the stage, it stops at the deck's legs: %s" % went)
+	assert_true(went.x >= 0.0 and went.x <= StageRules.OVERLAP_SLACK + 1e-3, "into the stage, it stops at its edge: %s" % went)
 	assert_eq(s.blocked_by, STEPS)
 	var other := s.add_item("stage_stairs", KitDoc.floor_placement(start["x"], 0.0, 90.0))
 	assert_true(other != "", "setup: another flight along the left edge")
@@ -1095,3 +1094,123 @@ func test_stairs_cant_be_dragged_into_a_stage_piece() -> void:
 	var deck := s.add_item("stage_deck", KitDoc.floor_placement(-6.0, 1.5), {"size": "2x1", "height": 0.6})
 	assert_true(deck != "", "setup: a deck clear of the stairs")
 	assert_eq(s.set_placement(deck, KitDoc.floor_placement(-5.0, 1.5)), STEPS, "a deck onto the stairs")
+
+
+## Stairs keyed toward the stage stop at its edge, not under the deck's
+## frame, so the deck they meet still goes to every height from 0.2 to
+## 2.0 m, lowered or raised, with no notice.
+func test_keyed_stairs_leave_the_decks_height_free() -> void:
+	var s := _by_hand()
+	var id: String = _of(s, "stage_stairs")[0]["id"]
+	var went := s.move_floor(PackedStringArray([id]), 0.3, 0.0)
+	assert_true(went.x >= 0.0 and went.x <= StageRules.OVERLAP_SLACK + 1e-3, "setup: keyed to the stage's edge: %s" % went)
+	var deck := _deck_at(s, -3.99, 1.5)
+	assert_false(deck.is_empty(), "setup: the deck the stairs meet")
+	var notices: Array[String] = []
+	s.notice.connect(func(m: String) -> void: notices.append(m))
+	for h: float in [0.4, 0.2, 0.5, 1.2, 2.0, 0.6]:
+		s.update_params(deck["id"], {"height": h})
+		assert_near(float(KitDoc.find_item(s.doc, deck["id"])["params"]["height"]), h, 1e-9, "the deck goes to %s m" % h)
+	assert_eq(notices, [], "nothing stops it")
+
+
+## The Height of stairs or a ramp against a deck: it lands at the value
+## asked, its top end stays at the deck's edge and the rest grows or shrinks
+## away from it, with no notice. Off every edge it keeps its centre.
+func test_stairs_and_ramp_grow_away_from_the_deck() -> void:
+	var s := _metric()
+	s.set_setting("environment.stage.ramp", true)
+	s.set_setting("environment.stage.build", "decks")
+	var notices: Array[String] = []
+	s.notice.connect(func(m: String) -> void: notices.append(m))
+	var rect_of := func(id: String) -> Rect2:
+		var it := KitDoc.find_item(s.doc, id)
+		return (StageSurface.SOURCES[it["type"]]["rect"] as Callable).call(it)
+	# The stairs meet the stage's left edge (x -4) with their +X end.
+	var stairs: String = _of(s, "stage_stairs")[0]["id"]
+	for h: float in [1.2, 2.0, 0.2, 0.6]:
+		s.update_params(stairs, {"height": h})
+		var it := KitDoc.find_item(s.doc, stairs)
+		assert_near(float(it["params"]["height"]), h, 1e-9, "the stairs go to %s m" % h)
+		assert_near((rect_of.call(stairs) as Rect2).end.x, -4.0, 1e-6, "%s m: the stairs' top end at the edge" % h)
+		_assert_place(it["placement"], [-4.0 - StageStairs.run(h) * 0.5, 1.5, 90.0], "%s m: the stairs grown away from it" % h)
+	# The ramp meets the back edge (z 3) with its -Z end.
+	var ramp: String = _of(s, "loading_ramp")[0]["id"]
+	for h: float in [1.0, 0.3, 0.6]:
+		s.update_params(ramp, {"height": h})
+		var it := KitDoc.find_item(s.doc, ramp)
+		assert_near(float(it["params"]["height"]), h, 1e-9, "the ramp goes to %s m" % h)
+		assert_near((rect_of.call(ramp) as Rect2).position.y, 3.0, 1e-6, "%s m: the ramp's top end at the edge" % h)
+		_assert_place(it["placement"], [2.0, 3.0 + LoadingRamp.run(h) * 0.5, 180.0], "%s m: the ramp grown away from it" % h)
+	assert_eq(notices, [], "no notice")
+	# Stairs on their own on the ground keep their centre.
+	var lone := s.add_item("stage_stairs", KitDoc.floor_placement(-8.0, 6.0, 30.0))
+	assert_true(lone != "", "setup: stairs off every edge")
+	var at: Dictionary = KitDoc.find_item(s.doc, lone)["placement"].duplicate()
+	s.update_params(lone, {"height": 1.4})
+	assert_near(float(KitDoc.find_item(s.doc, lone)["params"]["height"]), 1.4, 1e-9, "setup: raised")
+	assert_eq(KitDoc.find_item(s.doc, lone)["placement"], at, "off every edge: where they were")
+
+
+## How long `step` takes, in ms at the reference speed: the best of up to 7
+## (at least 3), as test_mic_cables' drag-step budget measures it.
+func _best(step: Callable) -> Array:
+	step.call()
+	var best := INF
+	var runs := 0
+	while runs < 3 or (best > 18.0 and runs < 7):
+		best = minf(best, KitStats.timed(step))
+		runs += 1
+	return [best, runs]
+
+
+## One step of a drag of the stairs on the largest stage laid Deck by deck
+## (metric 20 × 15 m, with its riser, PA wings and ramp, and the miked Metal
+## kit): the store's edit and the 3D view's redraw, in one gesture, as
+## Interaction does them. Snapped along the stage's edge (one stage piece's
+## drag, snap_step) and not (a group's drag, drag_step), each at most 18 ms
+## at the reference speed. They took 46 and 45 ms while a flight's every
+## move routed every mic cable again and checked the flight against every
+## deck by its shapes.
+func test_a_stairs_drag_step_on_the_largest_stage_is_fast() -> void:
+	var s := KitStore.new(StarterKits.build("Metal double-kick"))
+	s.set_setting("environment.deck_set", "metric")
+	s.set_setting("environment.mode", "stage")
+	s.set_setting("environment.stage.width", 20.0)
+	s.set_setting("environment.stage.depth", 15.0)
+	s.set_setting("environment.stage.wings", true)
+	s.set_setting("environment.stage.ramp", true)
+	s.set_setting("environment.riser.enabled", true)
+	var placed := int(MicUp.run(s, KitWorld.compute(s.doc), MicUp.EVERY, false)["placed"])
+	assert_true(placed >= 18, "setup: %d mics" % placed)
+	s.set_setting("environment.stage.build", "decks")
+	assert_true(_decks(s).size() >= 150, "setup: %d decks laid by hand" % _decks(s).size())
+	var v := KitView.new()
+	v.bind(s)
+	var stairs: Dictionary = _of(s, "stage_stairs")[0]
+	var id: String = stairs["id"]
+	var start: Dictionary = stairs["placement"].duplicate()
+	var moves := [0]
+	s.changed.connect(func(_reason: String) -> void: moves[0] += 1)
+	s.begin_gesture()
+	# Back and forth by 5 mm along the stage's left edge.
+	var snap := {"want": Vector2.ZERO, "way": 1.0, "refused": ""}
+	var snapped := func() -> void:
+		snap["want"] += Vector2(0.0, 0.005 * snap["way"])
+		snap["way"] = -snap["way"]
+		var why := Interaction.snap_step(s, id, start, snap["want"], 0.0)
+		if why != "":
+			snap["refused"] = why
+	var drag := {"want": Vector2.ZERO, "got": Vector2.ZERO, "way": 1.0}
+	var unsnapped := func() -> void:
+		drag["want"] += Vector2(0.0, 0.005 * drag["way"])
+		drag["way"] = -drag["way"]
+		drag["got"] = Interaction.drag_step(s, PackedStringArray([id]), drag["want"], drag["got"])
+	for c: Array in [["snapped", snapped], ["unsnapped", unsnapped]]:
+		var before: int = moves[0]
+		var got := _best(c[1])
+		assert_eq(moves[0] - before, int(got[1]) + 1, "setup: every %s step moved the stairs" % c[0])
+		assert_true(float(got[0]) <= 18.0, "%s: %.1f ms at the reference speed (budget 18, best of %d)" % [c[0], got[0], got[1]])
+	assert_eq(snap["refused"], "", "setup: no step refused")
+	s.end_gesture()
+	v.free()

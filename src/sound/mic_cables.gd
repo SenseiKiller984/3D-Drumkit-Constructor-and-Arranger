@@ -61,9 +61,10 @@ static func runs(doc: Dictionary, world: Dictionary, known: Dictionary = {}) -> 
 			wanted.append(["snake", it["id"], desk["id"]])
 	var out: Array[Dictionary] = []
 	var drums := {}  # id -> _drum, worked out once for all the runs
-	var common := [doc.get("units", "in"), _floor_key(doc["environment"])]
+	var units: String = doc.get("units", "in")
+	var common := {"xlr": [units, _floor_key(doc["environment"], false)], "snake": [units, _floor_key(doc["environment"], true)]}
 	for w in wanted:
-		var key := _key(w, by_id, world, common)
+		var key := _key(w, by_id, world, common[w[0]])
 		if known.has(key):
 			out.append(known[key])
 			continue
@@ -173,12 +174,38 @@ static func _key(run: Array, by_id: Dictionary, world: Dictionary, common: Array
 	return key
 
 
-## What the floor's height and the snake's way off the stage come from: the
-## setting and environment.surface, the tops pieces stand on
-## (KitWorld.surface_height). A surface is never changed in place
-## (StageRules.sync writes a new one): it is kept as it is, uncopied.
-static func _floor_key(env: Dictionary) -> Array:
-	return [env["mode"], env["surface"]]
+## What the floor's height and, for the snake (`snake`), its way off the
+## stage come from: the setting and environment.surface. A mic's cable goes
+## by the tops pieces stand on alone (KitWorld.surface_height), so stairs,
+## a ramp or truss moved re-route only the snake, which keeps clear of the
+## stairs and ramps (_ways_up). A surface is never changed in place
+## (StageRules.sync writes a new one): it is kept as it is, uncopied, and
+## its tops are shared with the standing ones taken from it.
+static func _floor_key(env: Dictionary, snake: bool) -> Array:
+	var surface: Array = env["surface"]
+	var floor := [env["mode"], surface if snake else surface.filter(func(t: Dictionary) -> bool: return t["stand"])]
+	return [_floor_number(floor)]
+
+
+## The floors runs were last worked out on, the newest last, each [floor,
+## its number]: a run's key holds the number, quick to look up, not the
+## floor's every top. Numbers are never given again, so a key holding one
+## is only ever for its own floor.
+static var _floors: Array = []
+static var _floors_made := 0
+
+
+## `floor`'s number (_floors): the number it was given, when it is one of
+## the last few; else a new one.
+static func _floor_number(floor: Array) -> int:
+	for i in range(_floors.size() - 1, -1, -1):
+		if _floors[i][0] == floor:
+			return _floors[i][1]
+	_floors_made += 1
+	_floors.append([floor, _floors_made])
+	if _floors.size() > 4:
+		_floors.pop_front()
+	return _floors_made
 
 
 ## Run `kind` from piece `from` to `to`, or {} when either isn't placed or
