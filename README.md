@@ -440,10 +440,11 @@ brings back the ones you left there.
 - **Deck by deck:** the stage is yours to change. The first time, the stage
   that was built for you becomes your own, as it is. Add decks, stairs, a
   ramp, a loading dock and wings from the catalog's **Stage** section (its
-  **Decks** entries are only on Deck by deck), drag them, turn them or
-  delete them. **Start again from the sliders** lays the sliders' stage out
-  again in place of yours; one Undo brings yours back. Switching back to
-  Built for you puts your layout aside, and Deck by deck brings it back.
+  **Decks** and **Steps & ramps** entries are only on Deck by deck), drag
+  them, turn them or delete them. **Start again from the sliders** lays
+  the sliders' stage out again in place of yours; one Undo brings yours
+  back. Switching back to Built for you puts your layout aside, and Deck by
+  deck brings it back.
 
 **Deck top** (black paint, carpet or phenolic hexa) and **Skirt** (a black
 cloth skirt hung round the stage's open edges, on to start with indoors)
@@ -454,12 +455,12 @@ work either way. A marker runs along the stage's front edge.
 **Deck set** chooses the decks: **Metric** (2 × 1 m, 1 × 1 m, 2 × 0.5 m
 and 1 × 0.5 m) or **Imperial** (8 × 4 ft, 4 × 4 ft, 8 × 2 ft and 4 × 2 ft).
 The stage's width and depth snap to the set's grid, a metre or 4 ft at a
-time: 2–20 m across and 2–15 m deep (8–64 ft across in imperial), and
-0.2–2 m high. Choosing the other deck set rounds the stage's and the
-riser's sizes up to its grid, never down, so the kit stays on them (an
-8 ft riser becomes 3 m). Until the kit first has a stage, its deck set
-follows its units: imperial for inches, metric for cm. After that, inches
-and cm only change how sizes are shown.
+time: 2–20 m across and 2–15 m deep (8–64 ft across and 8–48 ft deep in
+imperial), and 0.2–2 m high. Choosing the other deck set rounds the
+stage's and the riser's sizes up to its grid, never down, so the kit stays
+on them (an 8 ft riser becomes 3 m). Until the kit first has a stage, its
+deck set follows its units: imperial for inches, metric for cm. After
+that, inches and cm only change how sizes are shown.
 
 A deck dragged or turned goes edge to edge with the decks near it: its edges
 go to the nearest edges of other decks within 15 cm, and it turns to the
@@ -474,13 +475,14 @@ to the next 5 cm) and their cross braces.
 
 **Drum riser** on the kit's settings puts the kit up on a riser. On a stage
 it is built of decks (carpet topped) on top of the stage: set its width and
-depth (1–4 m, on the grid), its height (0.1–0.8 m) and where it stands
-(**Riser left/right** and **Riser front/back**). It always stands on what is
-under its middle, so raising, moving or taking away a deck there carries it
-up or down. Built for you keeps the whole riser on the stage: left/right and
-front/back stop where its decks reach the stage's edge, and the rows show
-where they stopped. Its decks follow its settings, Deck by deck too: change
-the riser on the kit's settings, not deck by deck.
+depth (1–4 m, or 4–12 ft in imperial, on the grid), its height (0.1–0.8 m)
+and where it stands (**Riser left/right** and **Riser front/back**). It
+always stands on what is under its middle, so raising, moving or taking
+away a deck there carries it up or down. Built for you keeps the whole
+riser on the stage: left/right and front/back stop where its decks reach
+the stage's edge, and the rows show where they stopped. Its decks follow
+its settings, Deck by deck too: change the riser on the kit's settings,
+not deck by deck.
 
 ### Stairs, ramp, dock and wings
 
@@ -531,8 +533,9 @@ what the stage bounces back at your ears: the canopy's roof and its back
 wall, each with how many dB it adds, or "Open air: nothing bounces back."
 A solid back wall that adds 1 dB or more, about when your back is half a
 metre from it, gets a tip: a drape or a mesh scrim there would soak most of
-it up, and its **Fix** hangs a drape there instead. The note under the results says what these are:
-estimates from standard formulas, not a measurement.
+it up, and its **Fix** hangs a drape there instead. The note under the
+results says what these are: estimates from standard formulas, not a
+measurement.
 
 ### Stage warnings
 
