@@ -3,12 +3,16 @@ extends TestCase
 
 ## A walls-on practice room, or a stage hall round a stage 6 m deep.
 func _env(mode: String = "floor") -> Dictionary:
-	var env: Dictionary = KitDoc.new_doc()["environment"]
+	var doc := KitDoc.new_doc()
+	var env: Dictionary = doc["environment"]
 	env["mode"] = mode
 	if mode == "stage":
-		# The 8 x 6 m stage a metric kit's first visit gives.
+		# The 8 x 6 m stage a metric kit's first visit gives, laid out: the
+		# hall stands round its decks (environment.surface).
 		env["deck_set"] = "metric"
 		env["stage"] = StageRules.defaults("stage", "metric")
+		StageRules.relay(doc)
+		StageRules.sync(doc)
 	env["room"].merge(RoomRules.defaults(mode), true)
 	env["room"]["enabled"] = true
 	return env

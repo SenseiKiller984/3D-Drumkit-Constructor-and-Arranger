@@ -5,9 +5,10 @@ class_name RoomModel
 ## surfaces, the listeners and the kit's sound sources.
 ##
 ## Absorption starts as each surface's material over its whole area. Floor
-## patches (the stage top, the riser top, rugs), panels and traps then
-## replace the area they cover, and the audience adds to the floor's pair
-## (and is kept on its own, as "audience", for the floor's hardness).
+## patches (the tops pieces stand on: the decks, the riser, the PA wings, the
+## dock; and rugs), panels and traps then replace the area they cover, and
+## the audience adds to the floor's pair (and is kept on its own, as
+## "audience", for the floor's hardness).
 
 ## The facing surfaces of the x, y and z pairs.
 const PAIRS := [["left", "right"], ["floor", "ceiling"], ["front", "back"]]
@@ -16,15 +17,16 @@ const CORNER_WALLS := {
 	"back_left": ["back", "left"], "back_right": ["back", "right"],
 	"front_left": ["front", "left"], "front_right": ["front", "right"],
 }
-## What the stage top and the riser top are made of.
+## What a top is made of: a carpet top (a deck's or a PA wing's "top", and
+## the Floor's riser box) is carpet, and any other top STAGE_TOP.
 const STAGE_TOP := "wood_floor"
 const RISER_TOP := "carpet"
 const RUG := "carpet"
 ## Standing people per m² of the floor in front of the stage.
 const AUDIENCE := {"empty": 0.0, "half": 1.0, "full": 2.0}
 ## Where the audience listens: x 0, at a standing listener's ear height. The
-## front row stands this far in front of the stage, the back row this far
-## from the front wall, metres.
+## front row stands this far in front of the stage's front edge ("the stage"
+## decks' front-most edge), the back row this far from the front wall, metres.
 const STANDING_EARS := 1.6
 const FRONT_ROW := 1.0
 const BACK_ROW := 0.5
@@ -87,12 +89,13 @@ static func build(doc: Dictionary, world: Dictionary) -> Dictionary:
 
 
 ## The audience's absorption in each band (m²): in a hall, AUDIENCE people
-## per m² of the floor in front of the stage; none in a practice room.
+## per m² of the floor in front of the stage's front edge; none in a
+## practice room.
 static func _audience(env: Dictionary, w: float, l: float) -> PackedFloat64Array:
 	var out := PackedFloat64Array()
 	out.resize(AcousticMaterials.BANDS.size())
 	if env["mode"] == "stage":
-		var floor_area := w * (l - float(env["stage"]["depth"]))
+		var floor_area := w * (_front(env) - RoomGeometry.bounds(env).position.z)
 		var people := float(AUDIENCE.get(env["room"].get("audience", "empty"), 0.0)) * maxf(floor_area, 0.0)
 		for band in out.size():
 			out[band] = people * AcousticMaterials.PERSON[band]
@@ -126,49 +129,74 @@ static func _take(surface: Dictionary, under: Dictionary, area: float, alpha: Pa
 	return taken
 
 
-## The stage top, the riser top and each rug, each over the patch under its
-## centre.
+## The tops pieces stand on (environment.surface), then each rug, each over
+## the patch under its centre. The tops of one height and one material that
+## stand on one patch are one patch, made at once, as the stage's decks
+## make one stage top.
 static func _floor_patches(doc: Dictionary, world: Dictionary, floor_surface: Dictionary, bare: Dictionary) -> void:
 	var env: Dictionary = doc["environment"]
-	# What a patch can stand on: the floor, then the stage and the riser
-	# tops, each with its height and its rectangle across the floor.
-	var tops := [bare]
-	if env["mode"] == "stage":
-		var stage: Dictionary = env["stage"]
-		var w := float(stage["width"])
-		var d := float(stage["depth"])
-		tops.append(_patch(floor_surface, tops[0], w * d, STAGE_TOP, float(stage["height"]), Rect2(-w * 0.5, -d * 0.5, w, d)))
-	var riser: Dictionary = env["riser"]
-	if riser["enabled"]:
-		var w := float(riser["width"])
-		var d := float(riser["depth"])
-		var x := float(riser["x"])
-		var z := float(riser["z"])
-		var base := KitWorld.riser_base(env)
-		tops.append(_patch(floor_surface, _under(tops, base, x, z), w * d, RISER_TOP, base + float(riser["height"]), Rect2(x - w * 0.5, z - d * 0.5, w, d)))
+	# What a patch can stand on: the floor, then the patches of the tops,
+	# each with its height and its rectangles across the floor.
+	var patches := [bare]
+	var tops: Array = env["surface"].filter(func(t: Dictionary) -> bool: return t["stand"])
+	# Lowest base first: a top's patch is made before those standing on it.
+	var bases := {}
+	for t: Dictionary in tops:
+		(bases.get_or_add(roundi(float(t["base"]) * 1e4), []) as Array).append(t)
+	var levels := bases.keys()
+	levels.sort()
+	var items := {}
+	for it: Dictionary in doc["items"]:
+		items[it["id"]] = it
+	for level: int in levels:
+		var made := {}  # [under's index, height, material] -> {"under", "area", "patch"}
+		var order := []
+		for t: Dictionary in bases[level]:
+			var cx := (float(t["x0"]) + float(t["x1"])) * 0.5
+			var cz := (float(t["z0"]) + float(t["z1"])) * 0.5
+			var under := _under(patches, float(t["base"]), cx, cz)
+			var material := _material(t, items)
+			var key := [under, roundi(float(t["y"]) * 1e4), material]
+			if not made.has(key):
+				made[key] = {"under": under, "area": 0.0, "patch": {"alpha": AcousticMaterials.alpha(material), "left": 0.0, "top": float(t["y"]), "rects": []}}
+				order.append(key)
+			var m: Dictionary = made[key]
+			m["area"] = float(m["area"]) + (float(t["x1"]) - float(t["x0"])) * (float(t["z1"]) - float(t["z0"]))
+			(m["patch"]["rects"] as Array).append(Rect2(float(t["x0"]), float(t["z0"]), float(t["x1"]) - float(t["x0"]), float(t["z1"]) - float(t["z0"])))
+		for key: Array in order:
+			var m: Dictionary = made[key]
+			var patch: Dictionary = m["patch"]
+			patch["left"] = _take(floor_surface, patches[m["under"]], m["area"], patch["alpha"])
+			patches.append(patch)
 	var xforms: Dictionary = world["xforms"]
 	for it in doc["items"]:
 		if it["type"] != "drum_rug" or not xforms.has(it["id"]):
 			continue
 		var at: Vector3 = (xforms[it["id"]] as Transform3D).origin
 		var area := float(it["params"]["width"]) / 100.0 * float(it["params"]["depth"]) / 100.0
-		_patch(floor_surface, _under(tops, KitWorld.surface_height(env, at.x, at.z), at.x, at.z), area, RUG, 0.0, Rect2())
+		_take(floor_surface, patches[_under(patches, KitWorld.surface_height(env, at.x, at.z), at.x, at.z)], area, AcousticMaterials.alpha(RUG))
 
 
-static func _patch(floor_surface: Dictionary, under: Dictionary, area: float, material: String, top: float, rect: Rect2) -> Dictionary:
-	var alpha := AcousticMaterials.alpha(material)
-	var taken := _take(floor_surface, under, area, alpha)
-	return {"alpha": alpha, "left": taken, "top": top, "rect": rect}
+## What top `t` is made of: carpet for a carpet top (its piece's "top"; the
+## Floor's riser box, which has no piece, is RISER_TOP), else STAGE_TOP.
+static func _material(t: Dictionary, items: Dictionary) -> String:
+	var it: Dictionary = items.get(t["id"], {})
+	if it.is_empty():
+		return RISER_TOP
+	return "carpet" if it["params"].get("top", "") == "carpet" else STAGE_TOP
 
 
-## The highest-listed top at height `h` whose rectangle holds (x, z), else
-## the floor.
-static func _under(tops: Array, h: float, x: float, z: float) -> Dictionary:
-	for i in range(tops.size() - 1, 0, -1):
-		var top: Dictionary = tops[i]
-		if absf(float(top["top"]) - h) < 1e-6 and (top["rect"] as Rect2).grow(1e-6).has_point(Vector2(x, z)):
-			return top
-	return tops[0]
+## The index of the latest patch at height `h` with a rectangle that holds
+## (x, z), else 0, the floor.
+static func _under(patches: Array, h: float, x: float, z: float) -> int:
+	for i in range(patches.size() - 1, 0, -1):
+		var patch: Dictionary = patches[i]
+		if absf(float(patch["top"]) - h) >= 1e-6:
+			continue
+		for r: Rect2 in patch["rects"]:
+			if r.grow(1e-6).has_point(Vector2(x, z)):
+				return i
+	return 0
 
 
 ## Panels cover their area of their surface; a trap covers LEG × its height
@@ -203,13 +231,19 @@ static func _listeners(doc: Dictionary, world: Dictionary) -> Array:
 	if env["mode"] != "stage":
 		var at := ears(doc, world)
 		return [{"name": "Left ear", "pos": at[0]}, {"name": "Right ear", "pos": at[1]}]
-	var front := -float(env["stage"]["depth"]) * 0.5 - FRONT_ROW
+	var front := _front(env) - FRONT_ROW
 	var back := RoomGeometry.bounds(env).position.z + BACK_ROW
 	return [
 		{"name": "Front row", "pos": Vector3(0.0, STANDING_EARS, front)},
 		{"name": "Middle", "pos": Vector3(0.0, STANDING_EARS, (front + back) * 0.5)},
 		{"name": "Back row", "pos": Vector3(0.0, STANDING_EARS, back)},
 	]
+
+
+## The stage's front edge: the front-most edge of "the stage" decks (0
+## with none).
+static func _front(env: Dictionary) -> float:
+	return StageSurface.outline(env, ["the stage"]).position.z
 
 
 ## Every strike point of the kit in world space: where its sound comes from,

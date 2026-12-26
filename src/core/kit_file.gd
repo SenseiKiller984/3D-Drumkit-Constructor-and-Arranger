@@ -175,15 +175,16 @@ static func parse(text: String) -> Dictionary:
 		notes.append("Removed 1 piece whose mount was missing." if removed == 1 else "Removed %d pieces whose mount was missing." % removed)
 	if homeless > 0:
 		notes.append("Removed 1 room piece that had no valid place." if homeless == 1 else "Removed %d room pieces that had no valid place." % homeless)
-	# A size off the deck grid snaps to it first, so the hall fits round it.
+	# A size off the deck grid snaps to it first. The Built for you pieces
+	# come from the settings, whatever the file had, and the surface from the
+	# decks; the hall fits round that surface, its panels stay inside it and
+	# a trap stands on it.
 	StageRules.snap_sizes(doc)
+	StageRules.relay(doc)
+	StageRules.sync(doc)
 	RoomRules.enforce(doc)
 	RoomRules.place_pieces(doc)
 	RoomRules.keep_pieces_inside(doc)
-	# The Built for you pieces come from the settings, whatever the file had,
-	# and the surface from the decks; a trap stands on that surface.
-	StageRules.relay(doc)
-	StageRules.sync(doc)
 	RoomRules.sync_trap_heights(doc)
 	return {"doc": doc, "notes": notes}
 

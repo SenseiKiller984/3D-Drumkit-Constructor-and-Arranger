@@ -207,6 +207,7 @@ func test_sizes_snap_to_the_grid() -> void:
 	assert_near(ft.doc["environment"]["riser"]["depth"], 1.2192, 1e-9, "4 ft")
 	var walled := _metric_stage()
 	walled.set_setting("environment.room.enabled", true)
+	walled.set_setting("environment.stage.stairs", false)  # the hall round the decks alone
 	walled.set_setting("environment.room.width", 9.5)
 	walled.set_setting("environment.stage.width", 20.0)
 	assert_eq(walled.doc["environment"]["stage"]["width"], 9.0, "the whole steps inside the hall")

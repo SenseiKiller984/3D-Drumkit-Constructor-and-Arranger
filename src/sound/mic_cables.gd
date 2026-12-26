@@ -1,8 +1,10 @@
 class_name MicCables
 ## The mic cables and digital snakes: where each one runs, the standard length
 ## to buy for it and how it is drawn. A run goes from its source down whatever
-## holds it to the floor, along the floor and up to the input. A snake on a
-## stage leaves it by the front edge for the console on the audience floor.
+## holds it to the floor, along the floor (the tops pieces stand on, stepping
+## straight down or up at each one's edge) and up to the input. A snake on a
+## stage runs over the decks to the point of their edge nearest the console,
+## comes straight down there and runs on to the console on the audience floor.
 
 const XLR_M: Array[float] = [1.0, 3.0, 5.0, 10.0, 15.0, 20.0, 30.0]
 const XLR_FT: Array[float] = [3.0, 10.0, 15.0, 25.0, 50.0, 75.0, 100.0]
@@ -163,10 +165,12 @@ static func _key(run: Array, by_id: Dictionary, world: Dictionary, common: Array
 	return key
 
 
-## What the floor's height comes from (KitWorld.surface_height): the stage, if
-## it is on, and the riser.
+## What the floor's height and the snake's way off the stage come from: the
+## setting and environment.surface, the tops pieces stand on
+## (KitWorld.surface_height). A surface is never changed in place
+## (StageRules.sync writes a new one): it is kept as it is, uncopied.
 static func _floor_key(env: Dictionary) -> Array:
-	return [env["mode"], (env["stage"] as Dictionary).duplicate(true), (env["riser"] as Dictionary).duplicate(true)]
+	return [env["mode"], env["surface"]]
 
 
 ## Run `kind` from piece `from` to `to`, or {} when either isn't placed or
@@ -184,14 +188,21 @@ static func _run(kind: String, doc: Dictionary, world: Dictionary, from: String,
 	var at := points[points.size() - 1]
 	var here := Vector2(at.x, at.z)
 	var there := Vector2(end.x, end.z)
-	if kind == "snake" and env["mode"] == "stage" and _on_stage(env, here) and not _on_stage(env, there):
-		# Over the deck to the edge nearest the console and down it.
-		var half := Vector2(env["stage"]["width"], env["stage"]["depth"]) * 0.5
-		var edge := there.clamp(-half, half)
-		points.append_array(_floor_leg(env, here, edge))
-		var out_there := edge + (there - edge).normalized() * 0.001
-		points.append(Vector3(edge.x, _floor_y(env, out_there.x, out_there.y), edge.y))
-		here = edge
+	if kind == "snake" and Setting.has_stage(env):
+		# Over the decks the stage box stands on, and those joined to them at
+		# their level, to the point of their exposed edge nearest the console,
+		# and straight down there: it never jumps a gap or steps off a riser
+		# on the way.
+		var deck := StageSurface.top_at(env, here.x, here.y)
+		var level := StageEdges.joined(env["surface"], deck) if not deck.is_empty() else []
+		if not level.is_empty() and not _holds(level, StageSurface.top_at(env, there.x, there.y)):
+			var edge := _nearest_edge(level, there)
+			var way := _deck_way(env, level, here, edge)
+			for i in way.size() - 1:
+				points.append_array(_floor_leg(env, way[i], way[i + 1]))
+			var out_there := edge + (there - edge).normalized() * 0.001
+			points.append(Vector3(edge.x, _floor_y(env, out_there.x, out_there.y), edge.y))
+			here = edge
 	points.append_array(_floor_leg(env, here, there))
 	points.append(end)
 	points = _without_repeats(points)
@@ -387,35 +398,47 @@ static func placed_ids(doc: Dictionary, world: Dictionary) -> Dictionary:
 	return out
 
 
-## Along the floor in a straight line from a to b (x, z), stepping up or down
-## at each riser or stage edge on the way.
+## Along the floor in a straight line from a to b (x, z), stepping straight
+## up or down where it crosses the edge of a top pieces stand on
+## (environment.surface: the stage's decks, the riser, the PA wings, the
+## dock). Stretches at one height between edges run on as one.
 static func _floor_leg(env: Dictionary, a: Vector2, b: Vector2) -> PackedVector3Array:
-	var boxes: Array[Rect2] = []
-	var riser: Dictionary = env["riser"]
-	if riser["enabled"]:
-		boxes.append(Rect2(riser["x"] - riser["width"] * 0.5, riser["z"] - riser["depth"] * 0.5, riser["width"], riser["depth"]))
-	if env["mode"] == "stage":
-		var stage: Dictionary = env["stage"]
-		boxes.append(Rect2(-stage["width"] * 0.5, -stage["depth"] * 0.5, stage["width"], stage["depth"]))
 	var cuts: Array[float] = [0.0, 1.0]
 	var d := b - a
-	for box in boxes:
+	var e := StageSurface.EDGE
+	for top: Dictionary in env["surface"]:
+		if not top["stand"]:
+			continue
+		var lo := Vector2(top["x0"], top["z0"])
+		var hi := Vector2(top["x1"], top["z1"])
+		if maxf(a.x, b.x) < lo.x - e or minf(a.x, b.x) > hi.x + e or maxf(a.y, b.y) < lo.y - e or minf(a.y, b.y) > hi.y + e:
+			continue
 		for axis in 2:
 			if is_zero_approx(d[axis]):
 				continue
-			for edge in [box.position[axis], box.end[axis]]:
-				var t: float = (float(edge) - a[axis]) / d[axis]
-				if t > 0.0 and t < 1.0:
+			var other := 1 - axis
+			for edge: float in [lo[axis], hi[axis]]:
+				var t := (edge - a[axis]) / d[axis]
+				var across := a[other] + d[other] * t
+				if t > 0.0 and t < 1.0 and across >= lo[other] - e and across <= hi[other] + e:
 					cuts.append(t)
 	cuts.sort()
 	var out := PackedVector3Array()
+	var last := NAN
 	for i in cuts.size() - 1:
+		if cuts[i + 1] - cuts[i] < 1e-12:
+			continue
 		# The height of a stretch is that under its middle: its ends are on edges.
 		var mid := a.lerp(b, (cuts[i] + cuts[i + 1]) * 0.5)
 		var y := _floor_y(env, mid.x, mid.y)
-		for t in [cuts[i], cuts[i + 1]]:
-			var q := a.lerp(b, t)
+		var p := a.lerp(b, cuts[i])
+		var q := a.lerp(b, cuts[i + 1])
+		if not out.is_empty() and absf(y - last) < 1e-9:
+			out[out.size() - 1] = Vector3(q.x, y, q.y)
+		else:
+			out.append(Vector3(p.x, y, p.y))
 			out.append(Vector3(q.x, y, q.y))
+		last = y
 	return out
 
 
@@ -423,9 +446,138 @@ static func _floor_y(env: Dictionary, x: float, z: float) -> float:
 	return KitWorld.surface_height(env, x, z) + _LIFT
 
 
-static func _on_stage(env: Dictionary, p: Vector2) -> bool:
-	var stage: Dictionary = env["stage"]
-	return absf(p.x) <= stage["width"] * 0.5 and absf(p.y) <= stage["depth"] * 0.5
+## Whether `top` is one of `tops`.
+static func _holds(tops: Array, top: Dictionary) -> bool:
+	return not top.is_empty() and tops.any(func(t: Dictionary) -> bool: return is_same(t, top) or t == top)
+
+
+## The point of the exposed edges of `tops` (StageEdges) nearest `p`, (x, z).
+static func _nearest_edge(tops: Array, p: Vector2) -> Vector2:
+	var best := p
+	var best_d := INF
+	for r: Dictionary in StageEdges.exposed_edges(tops):
+		var q := Geometry2D.get_closest_point_to_segment(p, r["a"], r["b"])
+		var dd := q.distance_squared_to(p)
+		if dd < best_d:
+			best = q
+			best_d = dd
+	return best
+
+
+## A way over `level` (StageEdges.joined: tops at one height) from `a` to
+## `b`, both on it: its corners, from a to b. Straight where that stays on
+## them; else from top to top through the stretches they share (the shortest
+## chain of tops, by their middles), each crossed at its point nearest b,
+## then pulled straight wherever it stays on them.
+static func _deck_way(env: Dictionary, level: Array, a: Vector2, b: Vector2) -> PackedVector2Array:
+	if _stays_on(env, level, a, b):
+		return PackedVector2Array([a, b])
+	var start := _top_of(level, a)
+	var goal := _top_of(level, b)
+	if start < 0 or goal < 0:
+		return PackedVector2Array([a, b])
+	var next := {}  # top -> [[top, lo, hi]]
+	for l: Array in StageEdges.links(level):
+		(next.get_or_add(l[0], []) as Array).append([l[1], l[2], l[3]])
+		(next.get_or_add(l[1], []) as Array).append([l[0], l[2], l[3]])
+	var mids := PackedVector2Array()
+	for t: Dictionary in level:
+		mids.append(Vector2((float(t["x0"]) + float(t["x1"])) * 0.5, (float(t["z0"]) + float(t["z1"])) * 0.5))
+	var dist := {start: 0.0}
+	var came := {}  # top -> [the top before, lo, hi]
+	var done := {}
+	while true:
+		var at := -1
+		for i: int in dist:
+			if not done.has(i) and (at < 0 or dist[i] < dist[at]):
+				at = i
+		if at < 0 or at == goal:
+			break
+		done[at] = true
+		for n: Array in next.get(at, []):
+			var cost: float = dist[at] + mids[at].distance_to(mids[n[0]])
+			if not done.has(n[0]) and cost < dist.get(n[0], INF):
+				dist[n[0]] = cost
+				came[n[0]] = [at, n[1], n[2]]
+	if not dist.has(goal):
+		return PackedVector2Array([a, b])
+	var through := []
+	var i := goal
+	while i != start:
+		var c: Array = came[i]
+		through.push_front(b.clamp(c[1], c[2]))
+		i = c[0]
+	var pts := PackedVector2Array([a])
+	for q: Vector2 in through:
+		pts.append(q)
+	pts.append(b)
+	var out := PackedVector2Array([a])
+	var from := 0
+	while from < pts.size() - 1:
+		var to := pts.size() - 1
+		while to > from + 1 and not _stays_on(env, level, pts[from], pts[to]):
+			to -= 1
+		out.append(pts[to])
+		from = to
+	return out
+
+
+## The index of the first of `tops` with `p` on it, or -1.
+static func _top_of(tops: Array, p: Vector2) -> int:
+	for i in tops.size():
+		if StageSurface.contains(tops[i], p.x, p.y):
+			return i
+	return -1
+
+
+## Whether the straight way from `a` to `b` lies on `level` all along (gaps
+## of StageEdges.FLUSH between its tops are no gap) and never under a higher
+## top pieces stand on (a riser's decks on the stage).
+static func _stays_on(env: Dictionary, level: Array, a: Vector2, b: Vector2) -> bool:
+	var d := b - a
+	var length := d.length()
+	if length < 1e-9:
+		return _top_of(level, a) >= 0
+	var gap := StageEdges.FLUSH / length
+	var spans := []
+	for t: Dictionary in level:
+		var span := _clip(a, d, t, StageSurface.EDGE)
+		if span.x <= span.y:
+			spans.append(span)
+	spans.sort_custom(func(p: Vector2, q: Vector2) -> bool: return p.x < q.x)
+	var reached := 0.0
+	for span: Vector2 in spans:
+		if span.x > reached + gap:
+			return false
+		reached = maxf(reached, span.y)
+	if reached < 1.0 - gap:
+		return false
+	var y := float(level[0]["y"])
+	for t: Dictionary in env["surface"]:
+		if t["stand"] and float(t["y"]) > y + StageEdges.FLUSH:
+			var span := _clip(a, d, t, -StageSurface.EDGE)
+			if (span.y - span.x) * length > StageEdges.FLUSH:
+				return false
+	return true
+
+
+## The part of the way from `a` along `d` (t from 0 to 1) over top `t`'s
+## rectangle, `grow` larger on every side: (t0, t1), t0 > t1 when none.
+static func _clip(a: Vector2, d: Vector2, t: Dictionary, grow: float) -> Vector2:
+	var lo := Vector2(float(t["x0"]) - grow, float(t["z0"]) - grow)
+	var hi := Vector2(float(t["x1"]) + grow, float(t["z1"]) + grow)
+	var t0 := 0.0
+	var t1 := 1.0
+	for axis in 2:
+		if absf(d[axis]) < 1e-12:
+			if a[axis] < lo[axis] or a[axis] > hi[axis]:
+				return Vector2(1.0, 0.0)
+			continue
+		var u := (lo[axis] - a[axis]) / d[axis]
+		var v := (hi[axis] - a[axis]) / d[axis]
+		t0 = maxf(t0, minf(u, v))
+		t1 = minf(t1, maxf(u, v))
+	return Vector2(t0, t1)
 
 
 static func _without_repeats(pts: PackedVector3Array) -> PackedVector3Array:

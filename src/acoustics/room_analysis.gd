@@ -215,8 +215,8 @@ static func compute(doc: Dictionary, world: Dictionary) -> Dictionary:
 ## What the spot helpers share: the room model, each band's pairs as the
 ## formula takes them ({"area", "absorption": m²}), the ringing in each band
 ## ("rt") and the middle bands' ("mid_raw"), the room box and the highest
-## stage or riser top for the RoomFit shortcut, the pieces near each surface,
-## and the cuts.
+## top pieces stand on for the RoomFit shortcut, the pieces near each
+## surface, and the cuts.
 static func _context(doc: Dictionary, world: Dictionary) -> Dictionary:
 	var env: Dictionary = doc["environment"]
 	var model := RoomModel.build(doc, world)
@@ -228,9 +228,12 @@ static func _context(doc: Dictionary, world: Dictionary) -> Dictionary:
 			pairs.append({"area": p["area"], "absorption": p["absorption"][band]})
 		bands.append(pairs)
 		rt.append(RoomAcoustics.arau_puchades(model["volume"], pairs, AcousticMaterials.air_m(band)))
-	var top := float(env["stage"]["height"]) if env["mode"] == "stage" else 0.0
-	if env["riser"]["enabled"]:
-		top = maxf(top, KitWorld.riser_base(env) + float(env["riser"]["height"]))
+	# The highest top anything stands on: the stage's decks, the riser, a PA
+	# wing, the dock.
+	var top := 0.0
+	for t: Dictionary in env["surface"]:
+		if t["stand"]:
+			top = maxf(top, float(t["y"]))
 	return {"doc": doc, "env": env, "world": world, "model": model, "bands": bands, "rt": rt, "mid_raw": (rt[2] + rt[3]) * 0.5,
 		"room_box": RoomGeometry.bounds(env).grow(RoomFit.SLACK), "top": top, "near": {}, "cuts": {}}
 
@@ -369,8 +372,8 @@ static func _blocked(ctx: Dictionary, piece: Dictionary) -> bool:
 			world["xforms"][near["item"]["id"]] = near["xform"]
 	if items.size() > 1 and not Overlap.pairs({"environment": env, "items": items}, world, {SPOT_ID: true}).is_empty():
 		return true
-	# RoomFit stops a room piece going out of the room or into the stage or
-	# the riser; a piece inside the room and above both can do neither.
+	# RoomFit stops a room piece going out of the room or into a top pieces
+	# stand on; a piece inside the room and above them all can do neither.
 	# This shortcut must change if RoomFit gains obstacles.
 	if (ctx["room_box"] as AABB).encloses(box) and box.position.y >= float(ctx["top"]):
 		return false

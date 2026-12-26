@@ -73,14 +73,20 @@ static func after_setting(doc: Dictionary, path: String, before: Variant = null)
 ## the deck set's grid, within their limits (8-64 ft and 8-48 ft are inside
 ## the 2-20 m and 2-15 m limits). With `in_hall`, on the indoor stage with the
 ## walls on, the stage also stays inside the hall: no wider than the room, and
-## short of the audience floor in front of it. Without it the hall grows round
-## the stage instead (RoomRules.enforce).
+## short of the audience floor in front of it, leaving room for what stands
+## round its decks (the stairs, the ramp, the PA wings, the dock, the truss),
+## as far out as it does now. Without it the hall grows round the stage
+## instead (RoomRules.enforce).
 static func snap_sizes(doc: Dictionary, in_hall: bool = false) -> void:
 	var env: Dictionary = doc["environment"]
 	var deck_set: String = env["deck_set"]
 	var room: Dictionary = env["room"]
 	var hall: bool = in_hall and env["mode"] == "stage" and RoomGeometry.enabled(env)
 	var room_sides := {"width": float(room["width"]), "depth": float(room["length"]) - RoomRules.AUDIENCE_FLOOR}
+	if hall:
+		var beyond := _beyond_the_decks(env)
+		room_sides["width"] -= beyond[0]
+		room_sides["depth"] -= beyond[1]
 	for what in ["stage", "riser"]:
 		var d: Dictionary = env[what]
 		for side: String in ["width", "depth"]:
@@ -93,6 +99,26 @@ static func snap_sizes(doc: Dictionary, in_hall: bool = false) -> void:
 			# Only what moved: a size on the grid keeps its exact value.
 			if absf(v - float(d[side])) > 1e-9:
 				d[side] = v
+
+
+## How much wider (as the hall centred on x 0 has it: twice its furthest
+## side) and deeper the whole outline of `env`'s surface is than its "the
+## stage" decks, [across, deep], in the doc's own numbers; zero with no decks.
+static func _beyond_the_decks(env: Dictionary) -> Array[float]:
+	var side := [0.0, 0.0]  # [the decks', everything's]
+	var lo := [INF, INF]
+	var hi := [-INF, -INF]
+	var any := false
+	for top: Dictionary in env["surface"]:
+		var k := 0 if top["name"] == "the stage" else 1
+		any = any or k == 0
+		for i in range(k, 2):
+			side[i] = maxf(side[i], maxf(-float(top["x0"]), float(top["x1"])))
+			lo[i] = minf(lo[i], float(top["z0"]))
+			hi[i] = maxf(hi[i], float(top["z1"]))
+	if not any:
+		return [0.0, 0.0]
+	return [maxf(2.0 * (side[1] - side[0]), 0.0), maxf((hi[1] - lo[1]) - (hi[0] - lo[0]), 0.0)]
 
 
 ## Switches the stage's structure (STRUCTURE) to the way of building it now

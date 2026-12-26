@@ -126,7 +126,7 @@ func test_skirt_runs_round_the_exposed_edges() -> void:
 ## covers goes. A top meeting another only at a corner covers none of it.
 func test_exposed_edges_by_the_rule() -> void:
 	var a := _top(0, 0, 2, 1, 0.6)
-	var length := func(tops: Array) -> float: return _length(StageView.merged(StageView.exposed_edges(tops)))
+	var length := func(tops: Array) -> float: return _length(StageEdges.merged(StageEdges.exposed_edges(tops)))
 	assert_near(length.call([a]), 6.0, 1e-9, "a lone 2 x 1 m top")
 	assert_near(length.call([a, _top(2, 0, 3, 1, 0.6)]), 8.0, 1e-9, "flush beside it at its height: their shared metre goes")
 	assert_near(length.call([a, _top(2, 0, 3, 1, 0.6005)]), 8.0, 1e-9, "half a millimetre higher is the same level")
@@ -134,7 +134,7 @@ func test_exposed_edges_by_the_rule() -> void:
 	assert_near(length.call([a, _top(2, 0, 3, 1, 0.6, false)]), 6.0, 1e-9, "what nothing stands on has no skirt and hides none")
 	assert_near(length.call([a, _top(1, 1, 3, 2, 0.6)]), 6.0 + 6.0 - 2.0, 1e-9, "half of its back edge covered: only that half goes")
 	assert_near(length.call([a, _top(2, 1, 3, 2, 0.6)]), 6.0 + 4.0, 1e-9, "meeting at a corner covers nothing")
-	var runs := StageView.merged(StageView.exposed_edges([a, _top(2, 0, 3, 1, 0.6)]))
+	var runs := StageEdges.merged(StageEdges.exposed_edges([a, _top(2, 0, 3, 1, 0.6)]))
 	var front: Array = runs.filter(func(r: Dictionary) -> bool: return r["out"] == Vector2(0, -1))
 	assert_eq(front.size(), 1, "the front runs on as one")
 	assert_near(_length(front), 3.0, 1e-9)

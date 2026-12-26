@@ -270,28 +270,32 @@ func _in_step(s: KitStore, what: String) -> void:
 	assert_eq(s.doc["environment"]["surface"], StageSurface.tops(s.doc), "%s: the surface matches the decks" % what)
 
 
-## A deck dropped partly through a wall is nudged inside, and the kit lands
-## with the top of where it went, not of where it was asked for.
-func test_a_deck_nudged_off_a_wall_lands_in_step() -> void:
+## A deck dropped partly through another at its level is nudged clear, and
+## the kit lands with the top of where it went, not of where it was asked for.
+## (A wall gives way to a deck: the hall grows round it.)
+func test_a_deck_nudged_off_another_lands_in_step() -> void:
 	var s := _walled_decks()
-	var wall := RoomGeometry.bounds(s.doc["environment"]).end.x
-	var ids := s.add_items([{"type": "stage_deck", "params": {"size": "2x1", "height": 0.4}, "placement": KitDoc.floor_placement(wall - 0.3, -7.0)}], {}, true)
+	var other := s.add_item("stage_deck", KitDoc.floor_placement(0.0, -7.0), {"size": "2x1", "height": 0.4})
+	assert_true(other != "", "setup: a deck")
+	# 0.9 m into it: clear only 0.9 m to its right, the furthest the store looks.
+	var ids := s.add_items([{"type": "stage_deck", "params": {"size": "2x1", "height": 0.4}, "placement": KitDoc.floor_placement(1.1, -7.0)}], {}, true)
 	assert_eq(ids.size(), 1, "setup: the deck went on")
 	var x := float(KitDoc.find_item(s.doc, ids[0])["placement"]["x"])
-	assert_true(x <= wall - 1.0 + 1e-6, "setup: nudged inside the wall (x %s, wall %s)" % [x, wall])
+	assert_near(x, 2.0, 1e-6, "setup: nudged clear of the other deck")
 	_in_step(s, "the deck landed")
-	# Its left end, where the deck was not asked for.
-	var tom := s.add_item("floor_tom", KitDoc.floor_placement(x - 0.7, -7.0))
+	# Its right end, where the deck was not asked for.
+	var tom := s.add_item("floor_tom", KitDoc.floor_placement(x + 0.7, -7.0))
 	assert_true(tom != "", "setup: a floor tom on it")
 	_in_step(s, "a drum added")
 	assert_near(_y(s.doc, tom), 0.4, 1e-6, "the floor tom stands on the deck")
-	s.move_floor(PackedStringArray([tom]), 0.1, 0.0)
+	s.move_floor(PackedStringArray([tom]), -0.1, 0.0)
 	_in_step(s, "the drum dragged")
 	assert_near(_y(s.doc, tom), 0.4, 1e-6, "and still does")
 
 
-## A copy of a deck against a wall is nudged inside, and one with no room
-## anywhere is left out: either way the surface is the decks that landed.
+## A copy of a deck against a wall goes past it, the hall growing round it,
+## and one with no room anywhere is left out: either way the surface is the
+## decks that landed.
 func test_a_copied_deck_against_a_wall_lands_in_step() -> void:
 	var s := _walled_decks()
 	var wall := RoomGeometry.bounds(s.doc["environment"]).end.x
@@ -300,7 +304,8 @@ func test_a_copied_deck_against_a_wall_lands_in_step() -> void:
 	var copies := s.duplicate_items(PackedStringArray([a]))
 	assert_eq(copies.size(), 1, "setup: copied")
 	var x := float(KitDoc.find_item(s.doc, copies[0])["placement"]["x"])
-	assert_true(x <= wall - 1.0 + 1e-6, "setup: the copy nudged inside the wall (x %s, wall %s)" % [x, wall])
+	assert_near(x, wall + 0.95, 1e-6, "setup: the copy beside it, past the wall")
+	assert_true(RoomGeometry.bounds(s.doc["environment"]).end.x >= x + 1.0 - 1e-6, "setup: the hall grew round it")
 	_in_step(s, "the copy landed")
 	# A deck through the ceiling has no room for a copy: its copy is left out,
 	# after the first deck's copy has gone on.
@@ -317,19 +322,21 @@ func test_a_copied_deck_against_a_wall_lands_in_step() -> void:
 
 ## A trap stands on what is in its corner, so its height follows a deck
 ## moved, changed or taken away there.
+## (A back corner: a deck in a front one would push the front wall out, to
+## keep the audience's floor in front of it.)
 func test_a_trap_follows_the_deck_in_its_corner() -> void:
 	var s := _walled_decks()
-	var trap := s.add_item("bass_trap", KitDoc.corner_placement("front_right"))
+	var trap := s.add_item("bass_trap", KitDoc.corner_placement("back_right"))
 	assert_true(trap != "", "setup: a trap")
 	var b := RoomGeometry.bounds(s.doc["environment"])
 	var fits := func(what: String) -> void:
-		var want := RoomRules.trap_fit_height(s.doc["environment"], "front_right")
+		var want := RoomRules.trap_fit_height(s.doc["environment"], "back_right")
 		assert_near(KitDoc.find_item(s.doc, trap)["params"]["fit_height"], want, 1e-9, "%s: the trap reaches the ceiling" % what)
 	var full: float = KitDoc.find_item(s.doc, trap)["params"]["fit_height"]
-	var deck := s.add_item("stage_deck", KitDoc.floor_placement(b.end.x - 0.52, b.position.z + 0.52), {"size": "1x1", "height": 0.4})
+	var deck := s.add_item("stage_deck", KitDoc.floor_placement(b.end.x - 0.52, b.end.z - 0.52), {"size": "1x1", "height": 0.4})
 	assert_true(deck != "", "setup: a deck in the corner")
 	assert_near(KitDoc.find_item(s.doc, trap)["params"]["fit_height"], full - 0.4, 1e-6, "setup: the trap stands on it")
-	s.move_floor(PackedStringArray([deck]), -2.0, 0.0)
+	s.move_floor(PackedStringArray([deck]), 0.0, -2.0)
 	fits.call("the deck dragged away")
 	assert_true(s.undo(), "setup: back in the corner")
 	s.update_params(deck, {"height": 0.8})
@@ -364,7 +371,9 @@ func test_sync_is_fast_on_the_largest_stage() -> void:
 func test_a_starter_kit_keeps_the_stage() -> void:
 	var s := _with_riser()
 	s.set_setting("environment.room.enabled", true)
-	# The hall as wide as the stage: its back corners are on the stage.
+	# The hall as wide as the stage, with no stairs at its side: its back
+	# corners are on the stage.
+	s.set_setting("environment.stage.stairs", false)
 	s.set_setting("environment.room.width", 8.0)
 	var trap := s.add_item("bass_trap", KitDoc.corner_placement("back_left"))
 	assert_true(trap != "", "setup: a trap")

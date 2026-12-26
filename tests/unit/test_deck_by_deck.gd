@@ -898,15 +898,21 @@ func _click(s: KitStore, type_id: String, at: Vector2) -> PackedStringArray:
 
 
 ## With the walls on, a clicked deck goes to the first spot beside the stage
-## the store takes: here the front, as the hall's walls stand at the stage's
-## sides and back.
+## the store takes: here the front, as PA wings stand at the stage's sides
+## and back (the hall's walls give way: they grow round the decks).
 func test_a_clicked_deck_goes_where_the_store_takes_it() -> void:
 	var s := _metric()
-	s.set_setting("environment.stage.width", 12.0)
+	s.set_setting("environment.stage.stairs", false)
+	s.set_setting("environment.stage.wings", true)
 	s.set_setting("environment.stage.build", "decks")
 	s.set_setting("environment.room.enabled", true)
-	var b := RoomGeometry.bounds(s.doc["environment"])
-	assert_near(b.size.x, 12.0, 1e-6, "setup: a 12 m hall")
+	for wing: Dictionary in _of(s, "pa_wing"):
+		var side := signf(float(wing["placement"]["x"]))
+		assert_eq(s.set_placement(wing["id"], KitDoc.floor_placement(side * 5.0, 0.0)), "", "setup: a wing at the stage's side")
+	var back := _click(s, "pa_wing", Vector2(0.0, 2.5))
+	assert_eq(back.size(), 1, "setup: a wing at the stage's back")
+	if back.size() == 1:
+		_assert_place(KitDoc.find_item(s.doc, back[0])["placement"], [0.0, 4.0, 0.0], "setup: the back wing")
 	var notices := []
 	s.notice.connect(func(t: String) -> void: notices.append(t))
 	var ids := _click(s, "stage_deck", Vector2.ZERO)

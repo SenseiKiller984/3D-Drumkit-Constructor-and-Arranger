@@ -22,14 +22,16 @@ static func size(env: Dictionary) -> Vector3:
 
 
 ## A practice room is placed from the drummer's spot. A hall stands round the
-## stage: its back wall at the stage's back edge, centred side to side.
+## stage: its back wall at the back of the stage's whole outline (every top:
+## the decks, the riser, the PA wings, the dock, the stairs, the ramp and
+## the truss; StageSurface.outline), centred side to side on x 0.
 static func bounds(env: Dictionary) -> AABB:
 	var room: Dictionary = env["room"]
 	var s := size(env)
 	var x0 := -s.x / 2.0
 	var z1: float
 	if env["mode"] == "stage":
-		z1 = float(env["stage"]["depth"]) / 2.0
+		z1 = StageSurface.outline(env).end.z
 	else:
 		x0 = DRUMMER_SPOT.x - float(room["from_left"])
 		z1 = DRUMMER_SPOT.y + float(room["from_back"])

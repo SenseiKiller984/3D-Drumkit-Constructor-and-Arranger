@@ -9,6 +9,13 @@ func _stage(s: KitStore) -> Dictionary:
 	return s.doc["environment"]["stage"]
 
 
+## The stairs' run beside a stage `height` high: the hall, centred on the
+## stage, is twice that wider than its decks to fit round them (the stage
+## stairs stand at its left edge).
+func _stairs(height := 0.6) -> float:
+	return 2.0 * StageStairs.run(height)
+
+
 ## A fresh kit on a stage with the walls on: hall 20 x 12 x 6, stage 8 x 6
 ## (metric decks).
 func _walled_stage() -> KitStore:
@@ -118,7 +125,7 @@ func test_a_grown_stage_gets_a_hall_that_fits() -> void:
 		"stage": {"width": 16.0, "depth": 14.0, "height": 0.6}, "room": {"enabled": true, "saved": {"stage": hall}}}}))
 	var s := KitStore.new(r["doc"])
 	s.set_setting("environment.mode", "stage")
-	assert_eq(_room(s)["width"], 16.0, "the hall widens round the stage")
+	assert_near(_room(s)["width"], 16.0 + _stairs(), 1e-6, "the hall widens round the stage and its stairs")
 	assert_eq(_room(s)["length"], 14.0 + RoomRules.AUDIENCE_FLOOR, "and lengthens")
 	assert_eq(_stage(s)["width"], 16.0, "the stage keeps its size")
 	s = _walled_stage()
@@ -127,7 +134,7 @@ func test_a_grown_stage_gets_a_hall_that_fits() -> void:
 	s.set_setting("environment.mode", "floor")
 	s.set_setting("environment.mode", "stage")
 	assert_eq(_stage(s)["width"], 18.0)
-	assert_eq(_room(s)["width"], 18.0)
+	assert_near(_room(s)["width"], 18.0 + _stairs(), 1e-6)
 	s.set_setting("environment.room.enabled", true)
 	assert_eq(_stage(s)["width"], 18.0, "the hall fits round it")
 
@@ -135,18 +142,18 @@ func test_a_grown_stage_gets_a_hall_that_fits() -> void:
 func test_stage_and_room_limit_each_other() -> void:
 	var s := _walled_stage()
 	s.set_setting("environment.room.width", 5.0)
-	assert_eq(_room(s)["width"], 8.0)
+	assert_near(_room(s)["width"], 8.0 + _stairs(), 1e-6, "round the stage and its stairs")
 	s = _walled_stage()
 	s.set_setting("environment.room.length", 7.0)
 	assert_eq(_room(s)["length"], 8.0)
 	s = _walled_stage()
 	s.set_setting("environment.stage.width", 15.0)
-	assert_eq(_stage(s)["width"], 12.0)
+	assert_eq(_stage(s)["width"], 10.0, "the whole metres that leave the stairs room in 12 m")
 	s.set_setting("environment.room.enabled", false)
 	s.set_setting("environment.stage.width", 15.0)
 	assert_eq(_stage(s)["width"], 15.0)
 	s.set_setting("environment.room.enabled", true)
-	assert_eq(_room(s)["width"], 15.0)
+	assert_near(_room(s)["width"], 15.0 + _stairs(), 1e-6)
 	assert_eq(_stage(s)["width"], 15.0)
 
 

@@ -161,15 +161,43 @@ func replace_doc(d: Dictionary) -> void:
 
 
 ## Brings what follows from the pieces into step with `work`, an edit of
-## `from` (when not empty): the surface (StageRules.sync), then each trap's
-## height over it. The last step before an edit lands: anything that moves a
-## piece after it settles again. An edit that leaves the room and the traps
-## where they were (`moves_traps` false: a drag, a slider) and the surface
-## as it was leaves the traps' heights as they were too.
+## `from` (when not empty): the surface (StageRules.sync); where that changed,
+## the hall growing round it (RoomRules.enforce) and the panels kept inside
+## their walls and above its decks; then each trap's height over it. The last
+## step before an edit lands: anything that moves a piece after it settles
+## again. An edit that leaves the room and the traps where they were
+## (`moves_traps` false: a drag, a slider) and the surface as it was leaves
+## the traps' heights as they were too.
 static func _settle(work: Dictionary, from: Dictionary = {}, moves_traps := true) -> void:
 	StageRules.sync(work, from)
-	if moves_traps or from.is_empty() or not is_same(work["environment"]["surface"], from["environment"]["surface"]):
+	var moved := from.is_empty() or not is_same(work["environment"]["surface"], from["environment"]["surface"])
+	if moved:
+		RoomRules.enforce(work)
+		RoomRules.keep_pieces_inside(work)
+	if moves_traps or moved:
 		RoomRules.sync_trap_heights(work)
+
+
+## What settling `work` may change round its decks (_settle: the hall
+## growing round them, the panels kept inside it and above them), to put back
+## with _put_hall before it settles again with a piece somewhere else.
+static func _hall_of(work: Dictionary) -> Array:
+	var room: Dictionary = work["environment"]["room"]
+	var panels := {}
+	for it: Dictionary in work["items"]:
+		if it["placement"]["kind"] == "surface":
+			panels[it["id"]] = (it["placement"] as Dictionary).duplicate()
+	return [room["width"], room["length"], panels]
+
+
+static func _put_hall(work: Dictionary, hall: Array) -> void:
+	var room: Dictionary = work["environment"]["room"]
+	room["width"] = hall[0]
+	room["length"] = hall[1]
+	var panels: Dictionary = hall[2]
+	for it: Dictionary in work["items"]:
+		if panels.has(it["id"]):
+			it["placement"] = (panels[it["id"]] as Dictionary).duplicate()
 
 
 ## Call before mutating `doc`. Inside a gesture only the first call snapshots.
@@ -256,6 +284,7 @@ func try_add(specs: Array, updates: Dictionary = {}, find_room: bool = false, ba
 			unplugged.append(id)
 		refs[spec.get("ref", id)] = id
 		ids.append(id)
+	var hall := _hall_of(work)
 	_settle(work, from)
 	var moved := {}
 	for id in ids:
@@ -269,7 +298,9 @@ func try_add(specs: Array, updates: Dictionary = {}, find_room: bool = false, ba
 			if not moved.has(work["items"][KitDoc.index_of(work, id)]["placement"].get("parent", "")):
 				if _find_room(work, id, moved, check):
 					# The root has moved, and a deck's top with it (and the
-					# riser on it, which is checked again).
+					# riser on it, which is checked again): the hall grows
+					# round where it went, not where it was asked for.
+					_put_hall(work, hall)
 					_settle(work, from)
 					reason = _blocked(work, moved, check)
 				break
@@ -590,10 +621,12 @@ func duplicate_items(ids: PackedStringArray) -> PackedStringArray:
 		if holder != "" and KitDoc.index_of(doc, holder) < 0:
 			copied[holder] = true
 			new_root = holder
+		var hall := _hall_of(work)
 		_settle(work, doc)
-		var refused := _copy_refused(work, new_root, copied, root_item)
+		var refused := _copy_refused(work, new_root, copied, root_item, hall)
 		if refused != "":
 			work["items"] = work["items"].filter(func(it: Dictionary) -> bool: return not copied.has(it["id"]))
+			_put_hall(work, hall)
 			notice.emit(refused)
 			continue
 		# One at a time, so each copy sees the inputs taken by those before it.
@@ -617,7 +650,9 @@ func duplicate_items(ids: PackedStringArray) -> PackedStringArray:
 ## goes edge to edge beside it, on the first side the store takes
 ## (_beside), as they can't overlap; when none, it is refused with the
 ## first side's reason. Any other moves to the nearest room (_find_room).
-func _copy_refused(work: Dictionary, root_id: String, copied: Dictionary, item: Dictionary) -> String:
+## `hall` is the hall before the copies went on (_hall_of): it grows round
+## the side a copy lands at alone.
+func _copy_refused(work: Dictionary, root_id: String, copied: Dictionary, item: Dictionary, hall: Array) -> String:
 	var refused := StageRules.refusal(doc, work)
 	if refused != "" and refused != StageRules.OVERLAP:
 		return refused  # A piece built for you, wherever its copy goes.
@@ -626,6 +661,8 @@ func _copy_refused(work: Dictionary, root_id: String, copied: Dictionary, item: 
 		var idx := KitDoc.index_of(work, root_id)
 		var first := ""
 		for spot in _beside(item):
+			# The hall grows round this spot alone, not those tried before it.
+			_put_hall(work, hall)
 			work["items"][idx]["placement"] = spot
 			_settle(work, doc)
 			var why := _blocked(work, copied, check)

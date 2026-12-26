@@ -342,7 +342,7 @@ func test_a_bad_room_is_repaired() -> void:
 			"stage": {"width": 15.0}, "room": {"enabled": true, "width": 5.0, "materials": {"floor": "lava", "left": "acoustic_tiles"}}}}))
 	var room: Dictionary = r["doc"]["environment"]["room"]
 	assert_true(room["enabled"])
-	assert_eq(room["width"], 15.0, "the room fits round the stage")
+	assert_near(room["width"], 15.0 + 2.0 * StageStairs.run(0.6), 1e-6, "the room fits round the stage and its stairs")
 	assert_eq(room["materials"], RoomRules.HALL["materials"], "bad materials take the hall's")
 	assert_eq(room["height"], 6.0)
 

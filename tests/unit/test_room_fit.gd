@@ -143,9 +143,10 @@ func test_clamp_panel() -> void:
 	assert_eq(RoomRules.clamp_panel(env, "front", size, Vector2(1.0, 1.0)), Vector2(1.0, 1.0))
 	assert_eq(RoomRules.clamp_panel(env, "front", size, Vector2(0.0, 0.0)), Vector2(0.6, 0.3))
 	assert_eq(RoomRules.clamp_panel(env, "ceiling", size, Vector2(100, 100)), Vector2(2.9, 4.2))
-	# A stage as wide as the hall (8 x 6, 0.6 high): the side walls' panels
-	# stay above it where they are beside it.
+	# A stage as wide as the hall (8 x 6, 0.6 high, its stairs off so the
+	# hall can be): the side walls' panels stay above it where they are beside it.
 	var s := _walled("stage")
+	s.set_setting("environment.stage.stairs", false)
 	s.set_setting("environment.stage.height", 0.6)
 	s.set_setting("environment.room.width", 8.0)
 	env = s.doc["environment"]

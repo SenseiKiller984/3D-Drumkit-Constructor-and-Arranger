@@ -25,6 +25,9 @@ const MODES := Setting.MODES
 ## the walls are on, how hard you play and the audience stay with the room
 ## whichever setting it is.
 const OWN := ["length", "width", "height", "from_back", "from_left", "materials"]
+## The names of the tops pieces stand on (StageSurface.SOURCES, and the
+## riser's decks), once worked out (_highest_deck).
+static var _standing: Array = []
 
 
 ## The room a setting starts with: size, kit spot and materials. The Floor
@@ -139,13 +142,29 @@ static func clean_saved(raw: Variant, deck_set: String) -> Dictionary:
 	return out
 
 
-## A hall fits round the stage, and the kit's spot stays inside the room.
+## A hall fits round the stage's whole outline (every top: the decks, the
+## riser, the PA wings, the dock, the stairs, the ramp and the truss), with
+## AUDIENCE_FLOOR in front of it: centred on x 0 it is as wide as twice the
+## outline's furthest side, and its back wall is at the outline's back
+## (RoomGeometry.bounds). It only grows, as far as the room's limits (past
+## them RoomFit finds the decks outside the walls): a hall made bigger stays
+## so. The kit's spot stays inside the room.
 static func enforce(doc: Dictionary) -> void:
 	var env: Dictionary = doc["environment"]
 	var room: Dictionary = env["room"]
 	if env["mode"] == "stage":
-		room["width"] = maxf(room["width"], env["stage"]["width"])
-		room["length"] = maxf(room["length"], float(env["stage"]["depth"]) + AUDIENCE_FLOOR)
+		# In the doc's own numbers: an AABB holds them less exactly.
+		var side := 0.0
+		var z0 := INF
+		var z1 := -INF
+		for top: Dictionary in env["surface"]:
+			side = maxf(side, maxf(-float(top["x0"]), float(top["x1"])))
+			z0 = minf(z0, float(top["z0"]))
+			z1 = maxf(z1, float(top["z1"]))
+		var most_wide: float = KitStore._SETTINGS["environment.room.width"]["max"]
+		var most_long: float = KitStore._SETTINGS["environment.room.length"]["max"]
+		room["width"] = maxf(room["width"], minf(2.0 * side, most_wide))
+		room["length"] = maxf(room["length"], minf(maxf(z1 - z0, 0.0) + AUDIENCE_FLOOR, most_long))
 	room["from_back"] = minf(room["from_back"], room["length"])
 	room["from_left"] = minf(room["from_left"], room["width"])
 
@@ -175,26 +194,52 @@ static func place_pieces(doc: Dictionary) -> void:
 
 
 ## The centre nearest `uv` that keeps a panel of `size` (across, up) inside
-## `surface`. In stage mode a back wall's panel stays above the stage, and so
-## does a side wall's beside a stage as wide as the room. A panel too tall to
-## clear the stage under the ceiling stays under the ceiling.
+## `surface`. In stage mode a back wall's panel stays above the highest deck
+## (the highest top anything stands on: a deck, the riser, a PA wing, the
+## dock), and so does a side wall's beside a top that reaches that wall. A
+## panel too tall to clear it under the ceiling stays under the ceiling.
 static func clamp_panel(env: Dictionary, surface: String, size: Vector2, uv: Vector2) -> Vector2:
 	var extent := RoomGeometry.surface_size(env, surface)
 	var half := size * 0.5
 	var u := clampf(uv.x, half.x, maxf(half.x, extent.x - half.x))
 	var bottom := 0.0
 	if env["mode"] == "stage" and RoomGeometry.WALLS.has(surface) and surface != "front":
-		var stage: Dictionary = env["stage"]
-		var beside := surface == "back"
-		if not beside and float(stage["width"]) >= float(env["room"]["width"]) - RoomFit.SLACK:
-			# The stage is at the back: u 0 on the left wall, the far end on the right.
-			var depth := float(stage["depth"])
-			beside = u - half.x < depth if surface == "left" else u + half.x > extent.x - depth
-		if beside:
-			bottom = float(stage["height"])
+		if surface == "back" or _beside_a_top(env, surface, u - half.x, u + half.x):
+			bottom = _highest_deck(env)
 	var v := clampf(uv.y, half.y, maxf(half.y, extent.y - half.y))
 	v = maxf(v, minf(bottom + half.y, extent.y - half.y))
 	return Vector2(u, v)
+
+
+## The height of the highest top anything stands on, 0 with none.
+static func _highest_deck(env: Dictionary) -> float:
+	if _standing.is_empty():
+		_standing = ["the riser"]
+		for src: Dictionary in StageSurface.SOURCES.values():
+			if src["stand"] and not _standing.has(src["name"]):
+				_standing.append(src["name"])
+	return StageSurface.outline(env, _standing).size.y
+
+
+## Whether a top pieces stand on reaches side wall `surface` (within
+## RoomFit.SLACK) beside the stretch `from`..`to` of it (u: from the back on
+## the left wall, from the front on the right).
+static func _beside_a_top(env: Dictionary, surface: String, from: float, to: float) -> bool:
+	var room := RoomGeometry.bounds(env)
+	var left := surface == "left"
+	for top: Dictionary in env["surface"]:
+		if not top["stand"]:
+			continue
+		if left and float(top["x0"]) > room.position.x + RoomFit.SLACK:
+			continue
+		if not left and float(top["x1"]) < room.end.x - RoomFit.SLACK:
+			continue
+		# The top's stretch of the wall, in u.
+		var a := room.end.z - float(top["z1"]) if left else float(top["z0"]) - room.position.z
+		var b := room.end.z - float(top["z0"]) if left else float(top["z1"]) - room.position.z
+		if from < b and to > a:
+			return true
+	return false
 
 
 ## Slides the panel `it` (a surface placement) inside its surface.

@@ -1,10 +1,11 @@
 class_name MicUpGear
-## Mic up's stage boxes, console and plugs. On a stage the mics plug into a
-## stage box at the stage's side, and a snake runs from it to a console at
-## front of house; anywhere else they plug straight into a console beside the
-## kit. Boxes and consoles already in the kit are used where they stand, grown
-## to take every input unless they are locked. New ones go through the same
-## checks as Mic up's mics.
+## Mic up's stage boxes, console and plugs. On a stage, indoors or out, the
+## mics plug into a stage box at the stage's side, and a snake runs from it to
+## a console at front of house; on the Floor they plug straight into a console
+## beside the kit. Boxes and consoles already in the kit are used where they
+## stand, grown to take every input unless they are locked. New ones go
+## through the same checks as Mic up's mics. The stage is its decks: "the
+## stage" tops of environment.surface, whatever their layout.
 
 const _BOX := "stage_box"
 const _DESK := "mixing_console"
@@ -14,6 +15,8 @@ const _CONSOLE_OUT: Array[float] = [1.0, 0.5]
 const _FOH_SHARE := 2.0 / 3.0  # of the way from the stage's front edge to the front wall
 const _FOH_OUT := 15.0  # from the stage's front edge, with the walls off
 const _BOX_IN := 0.4  # a stage box's middle in from the stage's side edge
+## The tops the stage's edges are those of (StageSurface).
+const _STAGE := ["the stage"]
 
 
 ## The stage boxes (only on a `stage`) and the console that take `inputs`:
@@ -32,20 +35,24 @@ static func gear_sizes(inputs: int, stage: bool) -> Dictionary:
 
 
 ## Floor placements for a new console, in the order to try them. On a stage:
-## front of house, centred on the stage, on the audience floor and facing the
-## stage, two-thirds of the way from the stage's front edge to the front wall
-## (15 m out with the walls off). Anywhere else, facing the kit: 1 m out from
-## the side of the kit's footprint, beside the throne, on the drummer's left,
-## then the right, then 1 m behind the kit; the same three 0.5 m out; then in
-## front of the kit, centred on it, 1 m out and then 0.5 m out, where a
-## practice room has its open floor. Sides are the drummer's.
+## front of house, at x 0, on the audience floor and facing the stage, out
+## from the stage's front edge (the front-most edge of its decks): indoors
+## two-thirds of the way to the front wall (15 m out with the walls off),
+## outdoors in the middle of the crowd, half Crowd reaches out. On the Floor,
+## facing the kit: 1 m out from the side of the kit's footprint, beside the
+## throne, on the drummer's left, then the right, then 1 m behind the kit; the
+## same three 0.5 m out; then in front of the kit, centred on it, 1 m out and
+## then 0.5 m out, where a practice room has its open floor. Sides are the
+## drummer's.
 static func console_spot(doc: Dictionary, world: Dictionary) -> Array[Dictionary]:
 	var env: Dictionary = doc["environment"]
 	var out: Array[Dictionary] = []
-	if env["mode"] == "stage":
-		var edge := -float(env["stage"]["depth"]) * 0.5
+	if Setting.has_stage(env):
+		var edge := StageSurface.outline(env, _STAGE).position.z
 		var z := edge - _FOH_OUT
-		if RoomGeometry.enabled(env):
+		if Setting.is_outdoor(env):
+			z = edge - float(env["outdoor"]["crowd"]) * 0.5
+		elif RoomGeometry.enabled(env):
 			z = edge + (RoomGeometry.bounds(env).position.z - edge) * _FOH_SHARE
 		# The engineer, at its +Z edge, faces -Z: turned round, toward the stage.
 		out.append(KitDoc.floor_placement(0.0, z, 180.0))
@@ -72,20 +79,25 @@ static func console_spot(doc: Dictionary, world: Dictionary) -> Array[Dictionary
 
 
 ## Floor placements for a new stage box on the stage top, in the order to try
-## them: 0.4 m in from the side edge nearest the kit, halfway along the third
-## of the stage furthest from the audience, its inputs toward the kit; then
-## the same by the other side. None off a stage.
+## them: 0.4 m in from the side edge of the stage's outline (its decks')
+## nearest the kit, halfway along the third of it furthest from the audience,
+## its inputs toward the kit; then the same by the other side. None off a
+## stage, or on one with no decks.
 static func box_spot(doc: Dictionary, world: Dictionary) -> Array[Dictionary]:
 	var env: Dictionary = doc["environment"]
 	var out: Array[Dictionary] = []
-	if env["mode"] != "stage":
+	if not Setting.has_stage(env):
 		return out
-	var half := float(env["stage"]["width"]) * 0.5
-	var depth := float(env["stage"]["depth"])
-	var first := -1.0 if Footprint.compute(doc, world).get_center().x <= 0.0 else 1.0
+	var stage := StageSurface.outline(env, _STAGE)
+	if stage == AABB():
+		return out
+	var mid := stage.get_center().x
+	var half := stage.size.x * 0.5
+	var z := stage.end.z - stage.size.z / 6.0
+	var first := -1.0 if Footprint.compute(doc, world).get_center().x <= mid else 1.0
 	for side in [first, -first]:
 		# Its inputs, on its +Z face, turned in toward the middle.
-		out.append(KitDoc.floor_placement(side * (half - _BOX_IN), depth / 3.0, -side * 90.0))
+		out.append(KitDoc.floor_placement(mid + side * (half - _BOX_IN), z, -side * 90.0))
 	return out
 
 
@@ -104,7 +116,7 @@ static func fit(ctx: Dictionary, sources: Array, take: Callable) -> PackedString
 	var inputs := _inputs(work, world)
 	if inputs == 0:
 		return skipped
-	var stage: bool = work["environment"]["mode"] == "stage"
+	var stage := Setting.has_stage(work["environment"])
 	var sizes := gear_sizes(inputs, stage)
 	var boxes := _ids_of(work, _BOX)
 	var desks := _ids_of(work, _DESK)

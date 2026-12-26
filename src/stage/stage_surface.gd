@@ -38,6 +38,12 @@ const _CELL_AT := 0.37
 ## highest first}, "size"}.
 static var _indexed: Array = []
 static var _index := {}
+## The surface the outlines were worked out for, its size then, and its
+## outlines by the names asked for: the hall, its panels and the sound ask
+## for them again and again.
+static var _outlined: Array = []
+static var _outlined_size := -1
+static var _outlines := {}
 
 
 ## The tops of `doc`'s setting. In Floor the riser, when it is on, is one top
@@ -87,20 +93,28 @@ static func under(surface: Array, x: float, z: float, top: float = INF) -> float
 ## empty) across X and Z, from the ground up to the highest of them;
 ## AABB() when there are none.
 static func outline(env: Dictionary, names: Array = []) -> AABB:
+	var surface: Array = env["surface"]
+	if not is_same(surface, _outlined) or _outlined_size != surface.size():
+		_outlined = surface
+		_outlined_size = surface.size()
+		_outlines = {}
+	var key := str(names)
+	if _outlines.has(key):
+		return _outlines[key]
 	var lo := Vector2(INF, INF)
 	var hi := Vector2(-INF, -INF)
 	var y := 0.0
 	var any := false
-	for top: Dictionary in env["surface"]:
+	for top: Dictionary in surface:
 		if not names.is_empty() and not names.has(top["name"]):
 			continue
 		any = true
 		lo = lo.min(Vector2(top["x0"], top["z0"]))
 		hi = hi.max(Vector2(top["x1"], top["z1"]))
 		y = maxf(y, float(top["y"]))
-	if not any:
-		return AABB()
-	return AABB(Vector3(lo.x, 0.0, lo.y), Vector3(hi.x - lo.x, y, hi.y - lo.y))
+	var box := AABB(Vector3(lo.x, 0.0, lo.y), Vector3(hi.x - lo.x, y, hi.y - lo.y)) if any else AABB()
+	_outlines[key] = box
+	return box
 
 
 ## Whether (x, z) is on `top`, edges included.
