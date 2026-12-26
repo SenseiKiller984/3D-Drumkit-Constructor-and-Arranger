@@ -5,6 +5,7 @@ extends TestCase
 ## stage pieces go where StageSnap puts them.
 
 const MOVE_ONE := "Choose Deck by deck on the Kit tab to move a single deck."
+const BUILT_OWN := "This piece is built for you from the stage settings on the Kit tab. To change it by hand, choose Deck by deck."
 const RISER := "The riser is built from its settings on the Kit tab."
 const OVERLAP := "Decks can't overlap."
 const STEPS := "Stairs and ramps can't overlap other stage pieces."
@@ -363,6 +364,33 @@ func test_deck_set_change_keeps_a_custom_layout() -> void:
 	assert_eq(_ids(riser), was, "with its decks' ids")
 	assert_true(s.undo(), "one step")
 	assert_eq(_decks(s, "riser").map(func(it: Dictionary) -> String: return it["params"]["size"]), ["2x1", "1x1", "1x1"])
+
+
+## Built for you's stairs, ramp and PA wings say what they are when an edit
+## of them is refused: built from the stage settings, freed by Deck by deck.
+## The deck copy is for decks alone.
+func test_built_stairs_ramp_and_wings_say_they_are_built_for_you() -> void:
+	var s := _metric()
+	s.set_setting("environment.stage.ramp", true)
+	s.set_setting("environment.stage.wings", true)
+	var was := s.doc.duplicate(true)
+	var notices := []
+	s.notice.connect(func(t: String) -> void: notices.append(t))
+	var stairs: String = _of(s, "stage_stairs", "stage")[0]["id"]
+	var ramp: String = _of(s, "loading_ramp", "stage")[0]["id"]
+	var wing: String = _of(s, "pa_wing", "stage")[0]["id"]
+	s.update_params(stairs, {"handrails": false})
+	s.remove(PackedStringArray([stairs]))
+	assert_eq(s.duplicate_items(PackedStringArray([stairs])), PackedStringArray(), "the stairs aren't copied")
+	s.remove(PackedStringArray([ramp]))
+	s.update_params(wing, {"width": 3.0})
+	assert_eq(notices, [BUILT_OWN, BUILT_OWN, BUILT_OWN, BUILT_OWN, BUILT_OWN], "each says it is built for you")
+	assert_eq(s.move_floor(PackedStringArray([stairs]), 0.0, 1.0), Vector2.ZERO, "the stairs don't move")
+	assert_eq(s.blocked_by, BUILT_OWN)
+	assert_eq(s.set_placement(wing, KitDoc.floor_placement(9.0, 9.0)), BUILT_OWN, "nor a wing")
+	assert_eq(s.doc, was, "nothing changed")
+	var deck: String = _decks(s, "stage")[0]["id"]
+	assert_eq(s.set_placement(deck, KitDoc.floor_placement(9.0, 9.0)), MOVE_ONE, "a deck keeps the deck copy")
 
 
 ## Relay hands each built piece's id on to a piece of its own kind and type:

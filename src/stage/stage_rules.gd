@@ -9,8 +9,11 @@ const BUILT := ["stage", "riser", "canopy"]
 ## The stage's structure: what the two ways of building it swap. A deck
 ## built for the riser isn't: the riser follows its own settings either way.
 const STRUCTURE := ["stage_deck", "stage_stairs", "loading_ramp", "loading_dock", "pa_wing"]
-## The refusals (refusal).
+## The refusals (refusal). MOVE_ONE is for a deck built for you, BUILT_OWN
+## for the other pieces of the structure Built for you lays out: the
+## stairs, the ramp, the PA wings and the dock.
 const MOVE_ONE := "Choose Deck by deck on the Kit tab to move a single deck."
+const BUILT_OWN := "This piece is built for you from the stage settings on the Kit tab. To change it by hand, choose Deck by deck."
 const RISER_OWN := "The riser is built from its settings on the Kit tab."
 const CANOPY_OWN := "The roof canopy sizes itself round the stage in Built for you. Choose Deck by deck on the Kit tab to size it by hand."
 const OVERLAP := "Decks can't overlap."
@@ -386,7 +389,8 @@ static func _add_built(doc: Dictionary, fresh: Array, specs: Array[Dictionary], 
 ##   with none there has become the kit's (sync);
 ## - a piece Built for you lays out (the stage's and the canopy's in Built
 ##   for you, the riser's either way) moved, removed, edited or copied, so
-##   that it is no longer as its settings lay it out (relay): MOVE_ONE,
+##   that it is no longer as its settings lay it out (relay): MOVE_ONE for
+##   the stage's decks, BUILT_OWN for its other pieces alone (_stage_own),
 ##   CANOPY_OWN or RISER_OWN. The canopy taken away has turned its switch
 ##   off (sync), so its settings lay none out;
 ## - two of the decks, PA wings and loading dock (STANDING) newly through
@@ -420,12 +424,28 @@ static func refusal(before: Dictionary, after: Dictionary) -> String:
 			sync(laid)
 			for kind in kinds:
 				if _built(after, kind) != _built(laid, kind):
-					return {"stage": MOVE_ONE, "canopy": CANOPY_OWN}.get(kind, RISER_OWN)
+					return {"stage": _stage_own(before, after), "canopy": CANOPY_OWN}.get(kind, RISER_OWN)
 	var pieces := _structure(before, after)
 	var overlap := _top_overlap(pieces)
 	if overlap == "":
 		overlap = _steps_overlap(pieces)
 	return overlap if overlap != "" else StageRig.refusal(before, after)
+
+
+## Why an edit (`after`, of `before`) of the stage's pieces built for you is
+## refused: MOVE_ONE when a deck is among those it added, changed or took
+## away, else BUILT_OWN (the stairs, the ramp, a PA wing or the dock).
+static func _stage_own(before: Dictionary, after: Dictionary) -> String:
+	var was := {}
+	for it: Dictionary in _built(before, "stage"):
+		was[it["id"]] = it
+	var touched: Array = []
+	for it: Dictionary in _built(after, "stage"):
+		if was.get(it["id"], {}) != it:
+			touched.append(it)
+		was.erase(it["id"])
+	touched.append_array(was.values())
+	return MOVE_ONE if touched.is_empty() or touched.any(func(it: Dictionary) -> bool: return it["type"] == "stage_deck") else BUILT_OWN
 
 
 ## The pieces of `doc` built for you as `kind`, in item order.

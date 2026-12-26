@@ -4,6 +4,7 @@ extends TestCase
 ## entries.
 
 const NOTE := "This deck is built for you from these settings. To move one deck, choose Deck by deck."
+const PIECE_NOTE := "This piece is built for you from the stage settings on the Kit tab. To change it by hand, choose Deck by deck."
 const RESTART := "Start again from the sliders"
 const BY_HAND_TIP := "Choose Deck by deck on the Kit tab to place these by hand."
 ## What every Kit tab ends with, after the Environment section's rows.
@@ -431,6 +432,34 @@ func test_selecting_a_built_deck_opens_the_stage_settings() -> void:
 	p.show_selection(PackedStringArray([_first(s, "stage_deck", "riser")]))
 	assert_true(p.settings_panel() != null, "a riser deck Deck by deck shows the Kit settings")
 	assert_false(_labels(p).has(NOTE), "without the note")
+	_free()
+
+
+## Built for you's stairs, ramp and PA wings keep their own Edit page, with
+## a note of their own above it: built from the stage settings, freed by
+## Deck by deck. Not the deck's note; and Deck by deck, no note.
+func test_built_stairs_ramp_and_wings_show_their_note() -> void:
+	var s := _store("stage")
+	s.set_setting("environment.stage.ramp", true)
+	s.set_setting("environment.stage.wings", true)
+	var p := PropertiesPanel.new()
+	_keep(p)
+	p.bind(s)
+	for type_id in ["stage_stairs", "loading_ramp", "pa_wing"]:
+		var id := _first(s, type_id, "stage")
+		assert_true(id != "", "setup: a built %s" % type_id)
+		p.show_selection(PackedStringArray([id]))
+		assert_has(_labels(p), PIECE_NOTE, "%s: the note" % type_id)
+		assert_false(_labels(p).has(NOTE), "%s: not the deck's" % type_id)
+		assert_true(p.settings_panel() == null and p.field("height") != null, "%s: its own page" % type_id)
+	p.show_selection(PackedStringArray([_first(s, "stage_deck", "stage")]))
+	assert_false(_labels(p).has(PIECE_NOTE), "a built deck has the deck's note")
+	var stairs := _first(s, "stage_stairs", "stage")
+	p.show_selection(PackedStringArray([stairs]))
+	s.set_setting("environment.stage.build", "decks")
+	p.refresh()
+	assert_eq(_first(s, "stage_stairs", ""), stairs, "setup: the same stairs, now your own")
+	assert_false(_labels(p).has(PIECE_NOTE), "Deck by deck the note goes")
 	_free()
 
 

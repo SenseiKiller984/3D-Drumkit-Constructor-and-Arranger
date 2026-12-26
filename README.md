@@ -539,6 +539,9 @@ stays where it was:
   pieces."
 - "Choose Deck by deck on the Kit tab to move a single deck." (Built for
   you lays the decks out.)
+- "This piece is built for you from the stage settings on the Kit tab. To
+  change it by hand, choose Deck by deck." (the stairs, ramp and PA wings
+  Built for you lays out; their Edit page says so above their settings.)
 - "The riser is built from its settings on the Kit tab."
 - "The roof canopy sizes itself round the stage in Built for you. …",
   "The kit already has a roof canopy." and "The roof canopy is for the

@@ -4,7 +4,9 @@ extends PanelContainer
 ## (not hidden ones), position or mount (for a room piece: the surface and
 ## where on it, or the corner), and Duplicate/Delete/Lock; but a deck built
 ## for you (built_deck) shows the kit settings it is built from, a stage deck
-## with BUILT_NOTE. Several: count, Duplicate, Delete and Rotate ±15°.
+## with BUILT_NOTE, and the stage's other pieces built for you (stairs, a
+## ramp, a PA wing, the dock) have PIECE_NOTE over their own page.
+## Several: count, Duplicate, Delete and Rotate ±15°.
 ## The layout is rebuilt only when its shape changes
 ## (selection, type, units, free mode, mount, a panel's surface and that
 ## surface's size); otherwise values refresh in place, so a slider keeps
@@ -23,6 +25,10 @@ const CORNER_CHOICES := [["back_left", "Back left"], ["back_right", "Back right"
 ## you): Deck by deck frees it. Not for a riser deck, which no way of
 ## building frees.
 const BUILT_NOTE := "This deck is built for you from these settings. To move one deck, choose Deck by deck."
+## Over the page of a piece of the stage's structure Built for you lays out
+## that isn't a deck (stairs, a ramp, a PA wing, the dock): its edits are
+## refused with the same words (StageRules.BUILT_OWN).
+const PIECE_NOTE := StageRules.BUILT_OWN
 
 var store: KitStore
 var selection := PackedStringArray()
@@ -162,7 +168,8 @@ func _shape_now() -> String:
 	if built_deck(it):
 		return "built|%s|%s" % [it["built"], KitSettingsPanel.shape_of(doc)]
 	var p: Dictionary = it["placement"]
-	var s := "one|%s|%s|%s|%s|%s" % [it["id"], it["type"], doc["units"], doc["free_mode"], p["kind"]]
+	# A built piece's note comes and goes with its mark (Deck by deck frees it).
+	var s := "one|%s|%s|%s|%s|%s|%s" % [it["id"], it["type"], doc["units"], doc["free_mode"], p["kind"], it.get("built", "")]
 	if p["kind"] == "mount":
 		s += "|%s|%s" % [p["parent"], p["socket"]]
 	elif p["kind"] == "surface":
@@ -200,6 +207,8 @@ func _rebuild(shape: String) -> void:
 				_label(BUILT_NOTE).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			_build_settings()
 		elif not it.is_empty():
+			if it.get("built", "") == "stage" and StageRules.STRUCTURE.has(it["type"]):
+				_label(PIECE_NOTE).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			_build_single(it)
 	_update()
 
