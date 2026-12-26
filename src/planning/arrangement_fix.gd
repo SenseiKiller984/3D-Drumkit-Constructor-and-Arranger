@@ -8,7 +8,8 @@ class_name ArrangementFix
 ## worse off (no more effort, no new problem big enough for a tip) and passes
 ## the store's checks, so it never collides or leaves the room. Nor does it put
 ## a mic or its holder where the sticks come down or a cymbal swings
-## (MicChecks). Locked pieces, and pieces on or carrying locked ones, get no
+## (MicChecks), nor, on a stage, a piece half off its deck or on two levels
+## (StageChecks.levels). Locked pieces, and pieces on or carrying locked ones, get no
 ## fix. The search is the plan's (Task 4), within the spec's rules under
 ## Fixes. Each setting or slide is a lever: when its nearest step is refused,
 ## it goes on to the nearest step further out that is past whatever that step
@@ -47,11 +48,11 @@ const EPS := 1e-6
 ## The changes that fix `tip` (from Arrangement.tips or ArrangementRoom.tip
 ## on the store's kit, `world` and `measured`), or [] when no clean fix
 ## exists. The room tip's changes are its fix when the store passes them and
-## they put no mic in the way.
+## they add no mic or level warning (_adds_warning).
 static func find(store: KitStore, world: Dictionary, measured: Dictionary, tip: Dictionary) -> Array:
 	if tip.get("kind", "") == "room":
 		var changes: Array = tip.get("changes", [])
-		if changes.is_empty() or store.check_changes(changes) != "" or _adds_mic_warning(store.doc, world, changes, {}):
+		if changes.is_empty() or store.check_changes(changes) != "" or _adds_warning(store.doc, world, changes, {}):
 			return []
 		return changes
 	var ids: PackedStringArray = tip.get("ids", PackedStringArray())
@@ -90,7 +91,7 @@ static func find(store: KitStore, world: Dictionary, measured: Dictionary, tip: 
 				# The holders' heights are only tried when the plain swap fails.
 				var plain: Dictionary = swap["plain"]
 				if not plain.is_empty():
-					if store.check_changes(plain["changes"]) == "" and not _adds_mic_warning(store.doc, world, plain["changes"], ctx):
+					if store.check_changes(plain["changes"]) == "" and not _adds_warning(store.doc, world, plain["changes"], ctx):
 						return plain["changes"]
 					checks += 1
 				cands = _refits(ctx, swap)
@@ -111,7 +112,7 @@ static func find(store: KitStore, world: Dictionary, measured: Dictionary, tip: 
 		# A lever's step that goes through something new is refused here,
 		# without the store's slower check, which would refuse it too.
 		var learned: bool = c.has("lever") and _learn_from(ctx, c)
-		if not learned and store.check_changes(c["changes"]) == "" and not _adds_mic_warning(store.doc, world, c["changes"], ctx):
+		if not learned and store.check_changes(c["changes"]) == "" and not _adds_warning(store.doc, world, c["changes"], ctx):
 			return c["changes"]
 		checks += 1
 		if c.has("lever"):
@@ -123,21 +124,30 @@ static func find(store: KitStore, world: Dictionary, measured: Dictionary, tip: 
 	return []
 
 
-## Whether `changes` to `doc` would give a MicChecks warning, by kind and ids,
-## that it hasn't got as it is. `memo` keeps the ones it has, under
-## "mic_warnings", between calls on the same kit. A kit with no mics costs
-## only the look for one.
-static func _adds_mic_warning(doc: Dictionary, world: Dictionary, changes: Array, memo: Dictionary) -> bool:
-	if not MicChecks.has_mic_piece(doc):
+## Whether `changes` to `doc` would give a warning, by kind and ids
+## (StageChecks.key_of), that it hasn't got as it is: a MicChecks one (a mic
+## where the sticks come down or a cymbal swings), or on a stage a "level"
+## one (StageChecks.levels: a piece half off its deck or on two levels).
+## `memo` keeps the ones it has, under "warnings", between calls on the same
+## kit. A kit with no mics and no stage costs only the look for them.
+static func _adds_warning(doc: Dictionary, world: Dictionary, changes: Array, memo: Dictionary) -> bool:
+	var mics := MicChecks.has_mic_piece(doc)
+	if not mics and not Setting.has_stage(doc["environment"]):
 		return false
-	var key := func(w: Dictionary) -> String: return "%s|%s" % [w["kind"], "|".join(w["ids"])]
-	if not memo.has("mic_warnings"):
-		memo["mic_warnings"] = MicChecks.check(doc, world).map(key)
+	if not memo.has("warnings"):
+		memo["warnings"] = _warning_keys(doc, world, mics)
 	var after := KitStore.with_changes(doc, changes)
-	for w in MicChecks.check(after, KitWorld.compute(after)):
-		if not (memo["mic_warnings"] as Array).has(key.call(w)):
+	for k in _warning_keys(after, KitWorld.compute(after), mics):
+		if not (memo["warnings"] as Array).has(k):
 			return true
 	return false
+
+
+## The keys (StageChecks.key_of) of `doc`'s mic warnings, when `mics`, and of
+## its stage level warnings.
+static func _warning_keys(doc: Dictionary, world: Dictionary, mics: bool) -> Array:
+	var found: Array = MicChecks.check(doc, world) if mics else []
+	return (found + StageChecks.levels(doc, world)).map(StageChecks.key_of)
 
 
 ## The effort left once every tip's fix is made in order on a copy of the

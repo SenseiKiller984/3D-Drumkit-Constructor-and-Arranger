@@ -25,6 +25,19 @@ const CORNER_IN := 0.1
 ## - else one lower by more: "{Subject} is half off {the top it stands on}."
 ##   A piece on the ground has nothing to be half off.
 static func check(doc: Dictionary, world: Dictionary) -> Array[Dictionary]:
+	var out := levels(doc, world)
+	var env: Dictionary = doc["environment"]
+	if env["mode"] == "stage":
+		for it: Dictionary in doc["items"]:
+			if StageRig.RIG.has(it["type"]) and StageRig.through_ceiling(doc, it):
+				var t := PartRegistry.get_type(it["type"])
+				out.append({"kind": "rig", "ids": PackedStringArray([it["id"]]), "message": "%s goes through the ceiling." % subject(t)})
+	return out
+
+
+## The "level" warnings of check alone: what the app's own placing (Mic up,
+## a tip's Fix) may never add, though a hand edit may.
+static func levels(doc: Dictionary, world: Dictionary) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var env: Dictionary = doc["environment"]
 	if not Setting.has_stage(env):
@@ -56,12 +69,13 @@ static func check(doc: Dictionary, world: Dictionary) -> Array[Dictionary]:
 				message = "%s is half off %s." % [subject(t), top["name"]]
 		if message != "":
 			out.append({"kind": "level", "ids": PackedStringArray([it["id"]]), "message": message})
-	if env["mode"] == "stage":
-		for it: Dictionary in doc["items"]:
-			if StageRig.RIG.has(it["type"]) and StageRig.through_ceiling(doc, it):
-				var t := PartRegistry.get_type(it["type"])
-				out.append({"kind": "rig", "ids": PackedStringArray([it["id"]]), "message": "%s goes through the ceiling." % subject(t)})
 	return out
+
+
+## A warning's key, its kind and the ids it names ("level:a,b"): how Mic up
+## and a tip's Fix tell a warning they would add from one the kit has.
+static func key_of(w: Dictionary) -> String:
+	return "%s:%s" % [w["kind"], ",".join(w["ids"])]
 
 
 ## The four corners (x, z) of the rectangle round piece `it`'s shapes in the

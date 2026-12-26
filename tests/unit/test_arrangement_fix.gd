@@ -1031,3 +1031,48 @@ func test_a_fix_on_a_big_rack_is_fast() -> void:
 		best = minf(best, KitStats.timed(work))
 		runs += 1
 	assert_true(best < 20.0, "%.2f ms at the reference speed (budget 20, best of %d)" % [best, runs])
+
+
+## The kit's stage "level" warnings (StageChecks.levels) as {key: message}.
+func _levels(doc: Dictionary) -> Dictionary:
+	var out := {}
+	for w in StageChecks.levels(doc, KitWorld.compute(doc)):
+		out[StageChecks.key_of(w)] = w["message"]
+	return out
+
+
+## A tip's Fix never moves a piece half off the riser or onto two levels
+## (the design: a Fix keeps a piece on a deck at the same level). On a 2 m
+## metric riser, a stand pushed 0.6 m out gets a "past easy reach" tip: its
+## Fix is refused anything that adds a level warning. The Rock crash's boom
+## cymbal stand, the Metal gong stand and the Hybrid multi-pad's snare stand
+## each got one before.
+func test_a_fix_keeps_a_stand_on_the_riser() -> void:
+	for c in [["Rock 5-piece", "boom_cymbal_stand"], ["Metal double-kick", "gong_stand"], ["Hybrid", "snare_stand"]]:
+		var s := KitStore.new(StarterKits.build(c[0]))
+		s.set_setting("environment.deck_set", "metric")
+		s.set_setting("environment.mode", "stage")
+		s.set_setting("environment.riser.enabled", true)
+		s.set_setting("environment.riser.width", 2.0)
+		s.set_setting("environment.riser.depth", 2.0)
+		var tips := 0
+		for stand in s.doc["items"].filter(func(it: Dictionary) -> bool: return it["type"] == c[1]):
+			var base := KitStore.new(s.doc)
+			var p: Dictionary = KitDoc.find_item(base.doc, stand["id"])["placement"]
+			var out := Vector2(float(p["x"]), float(p["z"])).normalized() * 0.6
+			base.move_floor(PackedStringArray([stand["id"]]), out.x, out.y)
+			var world := KitWorld.compute(base.doc)
+			var m := Arrangement.measure(base.doc, world)
+			var before := _levels(base.doc)
+			for tip in Arrangement.tips(base.doc, world, m):
+				tips += 1
+				var changes := ArrangementFix.find(base, world, m, tip)
+				if changes.is_empty():
+					continue
+				var after := _levels(KitStore.with_changes(base.doc, changes))
+				var new := []
+				for k in after:
+					if not before.has(k):
+						new.append(after[k])
+				assert_eq(new, [], "%s, %s pushed out: the Fix for '%s'" % [c[0], c[1], tip.get("text", tip["kind"])])
+		assert_true(tips > 0, "setup: %s has a tip to fix" % c[0])

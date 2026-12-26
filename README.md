@@ -266,9 +266,10 @@ phone or tablet. It works the same with the walls on or off. From the top:
     set, a floor tom's legs are set, the piece is tilted toward you, or the
     two pieces of a swap trade places. A fix changes only the piece's own
     stand, holder or legs (or the two in a swap), never puts pieces through
-    each other or through a wall, and one Undo takes it back. A tip without
-    a clean fix shows no Fix: it is advice only. A locked piece's tip says
-    "It's locked." instead.
+    each other or through a wall, never leaves a stand half off a stage deck
+    or on two levels, and one Undo takes it back. A tip without a clean
+    fix shows no Fix: it is advice only. A locked piece's tip says "It's
+    locked." instead.
 - **How often you play each piece:** every piece with its setting, left to
   right and nearest first.
 
@@ -353,7 +354,8 @@ fills gaps. It also plugs in every mic, DI box and sub-kick that isn't plugged
 in, old or new, so a mic you unplugged on purpose is plugged in again. It
 never changes a locked piece: lock a mic to keep it unplugged. A spot is used
 only if it passes the same checks as a change made by hand, with nothing where
-the sticks come down or a cymbal swings. A piece with no such spot is left out
+the sticks come down or a cymbal swings, and on a stage no stand half off the
+riser or with its legs on two levels. A piece with no such spot is left out
 and named: "No clean spot for: …".
 
 In a practice room or on the floor, the mics plug straight into a console 1 m

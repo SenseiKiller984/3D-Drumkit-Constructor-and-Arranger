@@ -8,7 +8,8 @@ class_name MicUp
 ## A rim clip starts on the hoop's far side from the drummer, a stand at the
 ## rule's spot, and each goes round in 15° steps both ways until a spot passes
 ## every check a change by hand must pass: the store's overlaps, walls and
-## mounts, then no new stick-zone, cymbal-swing or room warning. The mic must
+## mounts, then no new stick-zone, cymbal-swing or room warning, and on a
+## stage no stand newly half off its top or on two levels. The mic must
 ## also pick up what it is for, so that pressing the button again adds none.
 ##
 ## After the mics come a stereo DI box for each drum module and multi-pad,
@@ -278,7 +279,8 @@ static func _name_of(doc: Dictionary, target: Dictionary) -> String:
 # --- the rules -----------------------------------------------------------
 
 ## What every rule works from: {"store", "doc", "world" (the kit as it was),
-## "work" (the copy so far), "warnings" (its stick, swing and room warnings),
+## "work" (the copy so far), "warnings" (its stick, swing, room and stage
+## level warnings),
 ## "body" (BodyDims.for_kit's, empty with no throne), "frame" (the drummer's,
 ## world), "away" (from the drummer, level), "footprint" (before Mic up),
 ## "labels" (InputList's), "for" (the piece, or the tube's, overhead's or
@@ -636,9 +638,9 @@ static func _turns() -> Array[float]:
 
 ## "" and the new pieces kept in `ctx` when `specs` (the mic or DI box last)
 ## pass: the store adds them to the copy, the copy has no stick-zone,
-## cymbal-swing or room warning it didn't have, and the last picks up ctx's
-## "for", if that isn't "". Else what refused them: "store", the new warning's
-## kind, or "pickup".
+## cymbal-swing, room or stage level warning it didn't have, and the last
+## picks up ctx's "for", if that isn't "". Else what refused them: "store",
+## the new warning's kind, or "pickup".
 static func _try(ctx: Dictionary, specs: Array) -> String:
 	var r: Dictionary = (ctx["store"] as KitStore).try_add(specs, {}, false, ctx["work"])
 	if r["reason"] != "":
@@ -660,11 +662,13 @@ static func _try(ctx: Dictionary, specs: Array) -> String:
 	return ""
 
 
-## The kit's mic and room warnings as {"kind:ids": kind}.
+## The kit's mic, room and stage level warnings (StageChecks.levels: a
+## stand half off the riser or on two levels) as {"kind:ids": kind}
+## (StageChecks.key_of).
 static func _warnings(doc: Dictionary, world: Dictionary) -> Dictionary:
 	var out := {}
-	for w in MicChecks.check(doc, world) + RoomFit.warnings(doc, world):
-		out["%s:%s" % [w["kind"], ",".join(w["ids"])]] = w["kind"]
+	for w in MicChecks.check(doc, world) + RoomFit.warnings(doc, world) + StageChecks.levels(doc, world):
+		out[StageChecks.key_of(w)] = w["kind"]
 	return out
 
 

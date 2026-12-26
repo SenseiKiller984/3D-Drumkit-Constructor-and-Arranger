@@ -867,3 +867,37 @@ func test_acoustics_ignore_sound_pieces() -> void:
 	var after := RoomAnalysis.compute(run["after"], KitWorld.compute(run["after"]))
 	for key in ["verdict", "levels", "spots"]:
 		assert_eq(after[key], before[key], key)
+
+
+## The kit's stage "level" warnings (StageChecks) as "ids: message".
+func _levels(doc: Dictionary) -> Dictionary:
+	var out := {}
+	for w in StageChecks.check(doc, KitWorld.compute(doc)):
+		if w["kind"] == "level":
+			out[",".join(w["ids"])] = w["message"]
+	return out
+
+
+## Mic up on a drum riser leaves none of its own stands half off the riser
+## or with legs on two levels: a spot that adds a stage "level" warning is
+## ruled out, as one that adds a mic or room warning is. Every starter kit,
+## on a 2 × 2 m and a 3 × 3 m metric riser and the imperial one (8 × 8 ft).
+func test_mic_up_on_a_riser_leaves_no_stand_half_off() -> void:
+	for kit in StarterKits.names():
+		for c in [["metric", 2.0], ["imperial", 0.0], ["metric", 3.0]]:
+			var store := KitStore.new(StarterKits.build(kit))
+			store.set_setting("environment.deck_set", c[0])
+			store.set_setting("environment.mode", "stage")
+			store.set_setting("environment.riser.enabled", true)
+			if c[1] > 0.0:
+				store.set_setting("environment.riser.width", c[1])
+				store.set_setting("environment.riser.depth", c[1])
+			var before := _levels(store.doc)
+			var r := MicUp.run(store, KitWorld.compute(store.doc), MicUp.EVERY, false)
+			assert_true(int(r["placed"]) > 0, "%s %s: mics placed" % [kit, c])
+			var new := []
+			var after := _levels(store.doc)
+			for ids in after:
+				if not before.has(ids):
+					new.append(after[ids])
+			assert_eq(new, [], "%s, %s riser %s: no new level warning" % [kit, c[0], store.doc["environment"]["riser"]["width"]])
