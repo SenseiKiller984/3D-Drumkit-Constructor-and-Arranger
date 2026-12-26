@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Render the app to a PNG: [RES=1600x900] tools/shot.sh out.png [--kit="Rock 5-piece"] [--view=front|drummer|side|top] [--stage|--outdoor] [--day] [--build=decks] [--canopy] [--wings] [--walls|--walls=tips] [--tips] [--room] [--mics] [--micup|--micup=basics] [--select=<type>] [--drummer] [--reach] [--parts] [--measure=x1,y1,z1,x2,y2,z2] [--detail=high] [--effects=all|none|a,b]
+# Render the app to a PNG: [RES=1600x900] tools/shot.sh out.png [--kit="Rock 5-piece"] [--view=front|drummer|side|top] [--stage|--outdoor] [--day] [--build=decks] [--canopy] [--wings] [--hoist] [--walls|--walls=tips] [--tips] [--room] [--mics] [--micup|--micup=basics] [--select=<type>] [--drummer] [--reach] [--parts] [--measure=x1,y1,z1,x2,y2,z2] [--detail=high] [--effects=all|none|a,b]
 # --tips, --room and --mics open the Tips, Room and Mics pages; --micup
 # presses Mic up the kit at the start (--micup=basics: its basics choice).
 # Or the four touch layouts, the whole window each, with the Parts tab open

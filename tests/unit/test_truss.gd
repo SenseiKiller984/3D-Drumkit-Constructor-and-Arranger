@@ -8,7 +8,7 @@ extends TestCase
 const CEILING := "The truss would go through the ceiling."
 const THROUGH_STAGE := "The truss would go through the stage."
 const ON_GROUND := "A truss tower stands on the ground, not on the stage."
-const CANOPY := "Outdoors a chain hoist hangs from the roof canopy's grid."
+const CANOPY := "Outdoors a chain hoist hangs from the roof canopy's grid or a tower's sleeve block."
 
 
 ## A metric kit on `mode` (a first visit's 8 × 6 m stage, 0.6 m high, in the
@@ -371,6 +371,59 @@ func test_outdoors_a_hoist_needs_the_canopy() -> void:
 	truss = _add(indoors, "box_truss", 0.0, -8.0, {"trim": 5.0})
 	r = indoors.try_add([{"type": "chain_hoist", "placement": KitDoc.mount_placement(truss, "top_pick", 0.5)}])
 	assert_eq(r["reason"], "", "indoors the hall's ceiling")
+
+
+## Outdoors a chain hoist on a truss whose end sits in a tower's sleeve
+## block hangs from that block, with no roof canopy over it: its chain runs
+## from the body's top to the block's top, at its side to the hoist, and its
+## load is on that tower (StageRig.hoist_tower), the nearer when both ends
+## sit in sleeves. A truss over the sleeve's reach (above the tower's height
+## less the block's) isn't in it: nothing to hang from.
+func test_outdoors_a_hoist_hangs_from_a_towers_sleeve_block() -> void:
+	var s := _metric("outdoor")
+	var left := _add(s, "truss_tower", -5.5, -4.5, {"height": 6.0})
+	var r := StageSnap.snap(s.doc, _item("box_truss", {"length": "3", "trim": 5.0}), -3.8, -4.5, 0.0)
+	_assert_place(r, [-3.775, -4.5, 0.0], "setup: its end flush with the sleeve")
+	var truss := _add(s, "box_truss", r["x"], r["z"], r["params"], r["rot_y"])
+	assert_near(float(_params(s, left)["sleeve"]), 5.0, 1e-9, "setup: the sleeve at the truss")
+	var hoist := s.add_item("chain_hoist", KitDoc.mount_placement(truss, "top_pick", 0.5))
+	assert_true(hoist != "", "a hoist on it hangs from the sleeve block")
+	assert_eq(StageRig.hoist_tower(s.doc, KitDoc.find_item(s.doc, hoist)).get("id"), left, "its load is on that tower")
+	var p := _params(s, hoist)
+	var xf: Transform3D = KitWorld.compute(s.doc)["xforms"][hoist]
+	var to := Vector3(p["chain_x"], p["chain_y"], p["chain_z"])
+	var block_top := Vector3(-5.5 + TrussTower.SLEEVE.x * 0.5, 5.0 + TrussTower.SLEEVE.y, -4.5)
+	assert_vec_near(xf * (Vector3(0.0, ChainHoist.BODY.y, 0.0) + to), block_top, 1e-5, "the chain's end on the block's top, at its side to the hoist")
+	assert_near(float(p["chain"]), Vector3(-3.775, 5.0 + 0.29 + ChainHoist.BODY.y, -4.5).distance_to(block_top), 1e-5, "the chain is as long as that")
+	var model := _model("chain_hoist", p)
+	var chain := MeshKit.aabb_of_node(model.get_node("Chain"))
+	model.free()
+	assert_vec_near(chain.get_center(), Vector3(0.0, ChainHoist.BODY.y, 0.0) + to * 0.5, 1e-3, "and drawn there")
+	# A tower at the truss's other end too: the nearer one carries it.
+	var right := _add(s, "truss_tower", -2.05, -4.5, {"height": 6.0})
+	assert_near(float(_params(s, right)["sleeve"]), 5.0, 1e-9, "setup: the truss in its sleeve too")
+	var near_right := s.add_item("chain_hoist", KitDoc.mount_placement(truss, "top_pick", 0.8))
+	assert_true(near_right != "", "setup: a hoist near the other end")
+	assert_eq(StageRig.hoist_tower(s.doc, KitDoc.find_item(s.doc, near_right)).get("id"), right, "the nearer tower carries it")
+	assert_eq(StageRig.hoist_tower(s.doc, KitDoc.find_item(s.doc, hoist)).get("id"), left, "and the first still the first")
+	# Over the sleeve's reach: the block stops 0.6 m under the tower's top.
+	var high := _add(s, "truss_tower", 5.5, -4.5, {"height": 6.0})
+	r = StageSnap.snap(s.doc, _item("box_truss", {"length": "2", "trim": 5.5}), 4.3, -4.5, 0.0)
+	_assert_place(r, [4.275, -4.5, 0.0], "setup: flush with its sleeve")
+	var over := _add(s, "box_truss", r["x"], r["z"], r["params"], r["rot_y"])
+	assert_near(TrussTower.block_bottom(_params(s, high)), 5.4, 1e-6, "setup: the block as high as it goes")
+	var t := s.try_add([{"type": "chain_hoist", "placement": KitDoc.mount_placement(over, "top_pick", 0.5)}])
+	assert_eq(t["reason"], CANOPY, "a truss over its reach isn't in the sleeve")
+	# Indoors the hall's ceiling, as ever: a straight chain.
+	var indoors := _metric()
+	var in_tower := _add(indoors, "truss_tower", -5.5, -8.0, {"height": 6.0})
+	r = StageSnap.snap(indoors.doc, _item("box_truss", {"length": "3", "trim": 4.0}), -3.8, -8.0, 0.0)
+	var in_truss := _add(indoors, "box_truss", r["x"], r["z"], r["params"], r["rot_y"])
+	var in_hoist := indoors.add_item("chain_hoist", KitDoc.mount_placement(in_truss, "top_pick", 0.5))
+	assert_true(in_tower != "" and in_hoist != "", "setup: indoors")
+	var q := _params(indoors, in_hoist)
+	assert_eq([q["chain_x"], q["chain_y"], q["chain_z"]], [0.0, 0.0, 0.0], "indoors the chain goes straight up")
+	assert_true(StageRig.hoist_tower(indoors.doc, KitDoc.find_item(indoors.doc, in_hoist)).is_empty(), "to the ceiling, not the tower")
 
 
 func test_truss_and_kit_are_checked_for_overlaps() -> void:

@@ -10,7 +10,7 @@ extends TestCase
 const ROOF := "The truss would go through the roof."
 const OUTDOORS := "The roof canopy is for the Outdoor setting."
 const SIZES_ITSELF := "The roof canopy sizes itself round the stage in Built for you. Choose Deck by deck on the Kit tab to size it by hand."
-const NO_ANCHOR := "Outdoors a chain hoist hangs from the roof canopy's grid."
+const NO_ANCHOR := "Outdoors a chain hoist hangs from the roof canopy's grid or a tower's sleeve block."
 const ONE_CANOPY := "The kit already has a roof canopy."
 const WALLS := ["back_wall", "left_wall", "right_wall"]
 ## Metres: the roof's thickness as drawn, and its pitch.

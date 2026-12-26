@@ -5,7 +5,8 @@ extends Control
 ## all driven by one KitStore.
 ## Command line (after `--`): --screenshot=<png> --kit=<starter> --view=<preset>
 ## --stage --walls (the room's walls on; --walls=tips also adds the pieces of
-## the first two tips) --tips (opens the Tips page) --mics (opens the Mics
+## the first two tips) --hoist (a tower, truss and chain hoist in front of
+## the stage) --tips (opens the Tips page) --mics (opens the Mics
 ## page) --micup or --micup=basics (presses Mic up the kit at the start)
 ## --select=<part type>
 ## --drummer --reach --parts --measure=x1,y1,z1,x2,y2,z2 (metres) --smoke
@@ -360,9 +361,11 @@ func show_activity(text: String) -> void:
 ## them. --stage or --outdoor picks the setting; --wings and --canopy turn
 ## those on, before --build=decks makes the stage your own; --day is the
 ## time of day outdoors. --walls=tips then adds the pieces of the first two
-## tips that have one, so a picture can show panels.
+## tips that have one, so a picture can show panels. --hoist puts up a truss
+## tower in front of the stage's left corner, a 3 m truss in its sleeve and
+## a chain hoist on it (_put_up_a_hoist).
 static func apply_start_args(kit: KitStore, run_args: Dictionary) -> void:
-	if not ["stage", "outdoor", "walls", "wings", "canopy", "build", "day"].any(func(k: String) -> bool: return run_args.has(k)):
+	if not ["stage", "outdoor", "walls", "wings", "canopy", "build", "day", "hoist"].any(func(k: String) -> bool: return run_args.has(k)):
 		return
 	if run_args.has("stage"):
 		kit.set_setting("environment.mode", "stage")
@@ -385,7 +388,28 @@ static func apply_start_args(kit: KitStore, run_args: Dictionary) -> void:
 					specs.append(tip["add"])
 			if not specs.is_empty():
 				kit.add_items(specs, {}, false)
+	if run_args.has("hoist"):
+		_put_up_a_hoist(kit)
 	kit.load_doc(kit.doc)
+
+
+## For --hoist: a 4 m truss tower 1 m left of the stage and 0.5 m in front
+## of it, a 3 m truss 2.2 m up running back from it with its end in the
+## tower's sleeve (as StageSnap puts it), and a chain hoist in the middle of
+## the truss: in the side view, beside the kit.
+static func _put_up_a_hoist(kit: KitStore) -> void:
+	var stage: Dictionary = kit.doc["environment"]["stage"]
+	var x := -float(stage["width"]) * 0.5 - 1.0
+	var z := -float(stage["depth"]) * 0.5 - 0.5
+	if kit.add_item("truss_tower", KitDoc.floor_placement(x, z), {"height": 4.0}) == "":
+		return
+	var t := PartRegistry.get_type("box_truss")
+	var item := {"id": "", "type": "box_truss", "params": t.defaults().merged({"length": "3", "trim": 2.2}, true),
+		"placement": KitDoc.floor_placement(x, z + 1.8, 90.0), "locked": false}
+	var r := StageSnap.snap(kit.doc, item, x, z + 1.8, 90.0)
+	var truss := kit.add_item("box_truss", KitDoc.floor_placement(r["x"], r["z"], r["rot_y"]), r["params"])
+	if truss != "":
+		kit.add_item("chain_hoist", KitDoc.mount_placement(truss, "top_pick", 0.5))
 
 
 static func parse_args(user_args: PackedStringArray) -> Dictionary:

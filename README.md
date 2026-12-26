@@ -514,8 +514,11 @@ All in the catalog's **Stage** section:
   placed against it is carried on its sleeve, which follows the truss's
   height.
 - **Chain hoist** (500 kg or 1 t) on a truss: its chain reaches up to the
-  hall's ceiling indoors, or outdoors to the roof canopy's grid. The parts
-  list counts its chain in whole metres.
+  hall's ceiling indoors, or outdoors to the roof canopy's grid. Outdoors
+  with no canopy over it, a hoist on a truss whose end sits in a tower's
+  sleeve block (no higher than the tower's top less the block) hangs from
+  that block, its chain running to the block's top, and its load is on
+  that tower. The parts list counts its chain in whole metres.
 - **Roof canopy** (outdoors only, one per kit): Built for you sizes it round
   the stage and its wings, 0.6 m past them on every side and 6 m clear, and
   hangs a black mesh scrim on its back and sides, except where stairs or a
@@ -558,7 +561,8 @@ stays where it was:
   Outdoor setting."
 - "The truss would go through the ceiling." (or "the roof", or "the
   stage"), "A truss tower stands on the ground, not on the stage." and
-  "Outdoors a chain hoist hangs from the roof canopy's grid."
+  "Outdoors a chain hoist hangs from the roof canopy's grid or a tower's
+  sleeve block."
 
 These join the other warnings, which never block anything:
 

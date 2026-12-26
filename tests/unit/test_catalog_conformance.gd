@@ -47,12 +47,14 @@ func test_builds_are_finite_and_sane() -> void:
 			# A stage piece is as big as a stage needs: a 1:4 ramp up to a 2 m
 			# deck runs 8 m, and the tallest truss tower stands 10 m.
 			var most := 10.0 if t.category == "stage" else 5.0
-			# A chain hoist is as tall as its body and its chain, which rises
-			# as far as the hall's ceiling.
-			var tall := ChainHoist.BODY.y + float(set[1]["chain"]) if t.id == "chain_hoist" else most
-			var bound := Vector3(most, tall, most)
+			var bound := Vector3(most, most, most)
 			var p: Dictionary = set[1]
-			if t.id == "roof_canopy":
+			if t.id == "chain_hoist":
+				# As big as its body and its chain, which rises as far as the
+				# hall's ceiling, or leans to a tower's sleeve block, its end
+				# where chain_x, _y and _z say (ChainHoist.chain_to).
+				bound = ChainHoist.BODY + ChainHoist.chain_to(p).abs() + Vector3.ONE * ChainHoist.CHAIN_R * 2.0
+			elif t.id == "roof_canopy":
 				# As wide and deep as it is set (its 2 cm roof's eaves a hair
 				# past the depth, tilted 10°), and as tall as its ridge.
 				var pitch := deg_to_rad(10.0)

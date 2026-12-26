@@ -4,7 +4,9 @@ class_name StageRig
 ## (sync) and StageRules.refusal asks what is wrong with an edit (refusal).
 ## Over the rig is the lid: indoors the hall's ceiling, the setting's own
 ## room height whether the walls show or not; outdoors the grid of each
-## roof canopy over it, at its clear height, else open sky. No nodes: it
+## roof canopy over it, at its clear height, else open sky. A chain hoist
+## hangs from the lid, or outdoors with no canopy over it from the sleeve
+## block of a tower its truss's end sits in (hoist_tower). No nodes: it
 ## tests headless.
 
 ## The refusals (refusal).
@@ -12,7 +14,7 @@ const CEILING := "The truss would go through the ceiling."
 const ROOF := "The truss would go through the roof."
 const THROUGH_STAGE := "The truss would go through the stage."
 const TOWER_ON_GROUND := "A truss tower stands on the ground, not on the stage."
-const NO_ANCHOR := "Outdoors a chain hoist hangs from the roof canopy's grid."
+const NO_ANCHOR := "Outdoors a chain hoist hangs from the roof canopy's grid or a tower's sleeve block."
 const OUTDOORS := "The roof canopy is for the Outdoor setting."
 const ONE_CANOPY := "The kit already has a roof canopy."
 ## The rig: truss pieces, towers and hoists, which sync keeps in step with
@@ -94,14 +96,15 @@ static func canopies(doc: Dictionary) -> Array[Dictionary]:
 ## - a tower taller than the hall indoors: CEILING; outdoors than the
 ##   lowest canopy over its spot: ROOF;
 ## - a tower whose base plate reaches over a standing top: TOWER_ON_GROUND;
-## - outdoors, a hoist with nothing to hang from (hoist_anchor): NO_ANCHOR.
+## - outdoors, a hoist with nothing to hang from (no canopy's grid over it,
+##   hoist_anchor, nor a tower's sleeve block, hoist_tower): NO_ANCHOR.
 static func _faults(doc: Dictionary, it: Dictionary, lids: Array[Dictionary]) -> Array[String]:
 	var out: Array[String] = []
 	var env: Dictionary = doc["environment"]
 	var p: Dictionary = it["params"]
 	var outdoor := Setting.is_outdoor(env)
 	if it["type"] == "chain_hoist":
-		if outdoor and is_nan(_hoist_top(doc, it, lids)):
+		if outdoor and _hoist_end(doc, it, lids) == null:
 			out.append(NO_ANCHOR)
 		return out
 	if it["placement"]["kind"] != "floor":
@@ -188,13 +191,94 @@ static func hoist_anchor(doc: Dictionary, spot: Vector3, lids: Array[Dictionary]
 	return NAN if is_inf(top) else top
 
 
-## The height chain hoist `it` of `doc` hangs from (hoist_anchor), at its
-## spot on its box truss worked out from the truss's placement
-## (TrussCommon.pick_spot); NAN when it hangs from nothing, or stands on no
-## truss on the floor.
-static func _hoist_top(doc: Dictionary, it: Dictionary, lids: Array[Dictionary]) -> float:
+## The tower whose sleeve block chain hoist `it` of `doc` hangs from:
+## outdoors, with no roof canopy of `lids` (canopies) over its spot
+## (hoist_anchor), the nearest to it of the towers whose sleeve block holds
+## its truss's end (in_sleeve), the first in item order of those as near;
+## else {}. Part 2's load check counts the hoist's load on it.
+static func hoist_tower(doc: Dictionary, it: Dictionary) -> Dictionary:
+	return _hoist_tower(doc, it, canopies(doc))
+
+
+## hoist_tower, with the roof canopies of `doc` (canopies) given.
+static func _hoist_tower(doc: Dictionary, it: Dictionary, lids: Array[Dictionary]) -> Dictionary:
 	var spot: Variant = _hoist_spot(doc, it)
-	return NAN if spot == null else hoist_anchor(doc, spot, lids)
+	if spot == null or not is_nan(hoist_anchor(doc, spot, lids)) or not Setting.is_outdoor(doc["environment"]):
+		return {}
+	var truss := KitDoc.find_item(doc, it["placement"]["parent"])
+	var at := Vector2((spot as Vector3).x, (spot as Vector3).z)
+	var best := {}
+	var best_d := INF
+	for tower: Dictionary in doc["items"]:
+		if tower["type"] == "truss_tower" and tower["placement"]["kind"] == "floor" and in_sleeve(doc, truss, tower):
+			var d := at.distance_to(Vector2(float(tower["placement"]["x"]), float(tower["placement"]["z"])))
+			if d < best_d - StageSurface.EDGE:
+				best = tower
+				best_d = d
+	return best
+
+
+## Whether box truss `truss` of `doc` (on the floor) has an end in `tower`'s
+## sleeve block, held there: an end face against one of the block's
+## (TrussTower.sleeve_faces, TrussCommon.meets), within the sleeve's reach
+## (its trim no higher than the tower's height less the block's), and the
+## block at its trim (the first truss piece in the sleeve sets it: sync).
+static func in_sleeve(doc: Dictionary, truss: Dictionary, tower: Dictionary) -> bool:
+	var faces := TrussTower.sleeve_faces(tower)
+	if faces.is_empty() or not TrussCommon.meets(TrussCommon.faces(truss), faces):
+		return false
+	var trim := float(truss["params"]["trim"])
+	if trim > float(tower["params"]["height"]) - TrussTower.SLEEVE.y + StageSurface.EDGE:
+		return false
+	return absf(TrussTower.block_bottom(tower["params"]) - trim) <= StageSurface.EDGE \
+		or absf(_sleeve_trim(doc, tower) - trim) <= StageSurface.EDGE
+
+
+## The trim of the first truss piece of `doc` with an end in `tower`'s
+## sleeve, as sync sets its sleeve; 0 with none.
+static func _sleeve_trim(doc: Dictionary, tower: Dictionary) -> float:
+	var faces := TrussTower.sleeve_faces(tower)
+	for it: Dictionary in doc["items"]:
+		if TrussCommon.PIECES.has(it["type"]) and it["placement"]["kind"] == "floor" and TrussCommon.meets(TrussCommon.faces(it), faces):
+			return float(it["params"]["trim"])
+	return 0.0
+
+
+## Where chain hoist `it` of `doc` (with roof canopies `lids`) hangs from,
+## in world space, or null when it hangs from nothing, or stands on no truss
+## on the floor: straight over its spot (_hoist_spot) at what hoist_anchor
+## finds there; else on the top of its tower's sleeve block (hoist_tower),
+## at the point of it nearest the spot.
+static func _hoist_end(doc: Dictionary, it: Dictionary, lids: Array[Dictionary]) -> Variant:
+	var spot: Variant = _hoist_spot(doc, it)
+	if spot == null:
+		return null
+	var at: Vector3 = spot
+	var top := hoist_anchor(doc, at, lids)
+	if not is_nan(top):
+		return Vector3(at.x, top, at.z)
+	var tower := _hoist_tower(doc, it, lids)
+	if tower.is_empty():
+		return null
+	var p: Dictionary = tower["placement"]
+	var c := Vector2(float(p["x"]), float(p["z"]))
+	# The spot in the tower's own frame, brought onto its block's top.
+	var local := TrussCommon.turn(Vector2(at.x, at.z) - c, -float(p["rot_y"]))
+	var h := TrussTower.SLEEVE.x * 0.5
+	var on := c + TrussCommon.turn(Vector2(clampf(local.x, -h, h), clampf(local.y, -h, h)), float(p["rot_y"]))
+	return Vector3(on.x, TrussTower.block_bottom(tower["params"]) + TrussTower.SLEEVE.y, on.y)
+
+
+## Chain hoist `it`'s transform, mounted on box truss `truss` on the floor,
+## as KitWorld works it out.
+static func _hoist_xform(truss: Dictionary, it: Dictionary) -> Transform3D:
+	var p: Dictionary = it["placement"]
+	var s := PartRegistry.get_type(truss["type"]).socket(truss["params"], p["socket"])
+	var tp: Dictionary = truss["placement"]
+	var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(float(tp["rot_y"]))), Vector3(float(tp["x"]), 0.0, float(tp["z"])))
+	var ctype := PartRegistry.get_type(it["type"])
+	return xf * s.pose(float(p["along"])) * Transform3D(Basis(Vector3.UP, deg_to_rad(float(p.get("spin", 0.0)))), Vector3.ZERO) \
+		* ctype.mount_offset(it["params"])
 
 
 ## Where chain hoist `it` of `doc` stands on its truss, or null.
@@ -211,9 +295,11 @@ static func _hoist_spot(doc: Dictionary, it: Dictionary) -> Variant:
 ## Keeps the rig in step: each tower's sleeve at the trim of the first truss
 ## piece with an end face against its sleeve block (TrussTower.sleeve_faces),
 ## else 0 (the block parks); each hoist's chain from its body's top
-## (ChainHoist.BODY, on its truss: _hoist_spot) up to what it hangs from
-## (hoist_anchor), else 0, rounded to a micrometre, as a deck's base; each
-## scrim hanging as it does from what it is on (ScrimWall.hang).
+## (ChainHoist.BODY, on its truss: _hoist_spot) to what it hangs from
+## (_hoist_end), else 0, rounded to a micrometre, as a deck's base: straight
+## up to the lid, or to a tower's sleeve block, with where its end is
+## (ChainHoist's chain_x, _y, _z, 0 for straight up); each scrim hanging as
+## it does from what it is on (ScrimWall.hang).
 static func sync(doc: Dictionary) -> void:
 	var trusses: Array[Dictionary] = []
 	var towers: Array[Dictionary] = []
@@ -246,15 +332,25 @@ static func sync(doc: Dictionary) -> void:
 			tower["params"]["sleeve"] = sleeve_def.clamp_value(sleeve, free)
 	if not hoists.is_empty():
 		var lids := canopies(doc)
-		var chain_def := PartRegistry.get_type("chain_hoist").param("chain")
+		var hoist_type := PartRegistry.get_type("chain_hoist")
+		var chain_def := hoist_type.param("chain")
 		for hoist in hoists:
 			var chain := 0.0
+			var to := Vector3.ZERO
 			var spot: Variant = _hoist_spot(doc, hoist)
-			if spot != null:
-				var top := hoist_anchor(doc, spot, lids)
-				if not is_nan(top):
-					chain = roundf((top - (spot as Vector3).y - ChainHoist.BODY.y) * 1e6) / 1e6
+			var end: Variant = null if spot == null else _hoist_end(doc, hoist, lids)
+			if end != null:
+				var e: Vector3 = end
+				if is_equal_approx(e.x, (spot as Vector3).x) and is_equal_approx(e.z, (spot as Vector3).z):
+					chain = roundf((e.y - (spot as Vector3).y - ChainHoist.BODY.y) * 1e6) / 1e6
+				else:
+					var truss := KitDoc.find_item(doc, hoist["placement"]["parent"])
+					to = (_hoist_xform(truss, hoist).affine_inverse() * e - Vector3(0.0, ChainHoist.BODY.y, 0.0))
+					to = (to * 1e6).round() / 1e6
+					chain = roundf(to.length() * 1e6) / 1e6
 			hoist["params"]["chain"] = chain_def.clamp_value(chain, free)
+			for k in ["x", "y", "z"]:
+				hoist["params"]["chain_" + k] = hoist_type.param("chain_" + k).clamp_value(to[k], free)
 	for scrim in scrims:
 		var holder: Dictionary = holders.get(scrim["placement"]["parent"], {})
 		if not holder.is_empty():
