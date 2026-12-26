@@ -451,7 +451,9 @@ work either way. A marker runs along the stage's front edge.
 and 1 × 0.5 m) or **Imperial** (8 × 4 ft, 4 × 4 ft, 8 × 2 ft and 4 × 2 ft).
 The stage's width and depth snap to the set's grid, a metre or 4 ft at a
 time: 2–20 m across and 2–15 m deep (8–64 ft across in imperial), and
-0.2–2 m high.
+0.2–2 m high. Choosing the other deck set rounds the stage's and the
+riser's sizes up to its grid, never down, so the kit stays on them (an
+8 ft riser becomes 3 m).
 
 A deck dragged or turned goes edge to edge with the decks near it: its edges
 go to the nearest edges of other decks within 15 cm, and it turns to the

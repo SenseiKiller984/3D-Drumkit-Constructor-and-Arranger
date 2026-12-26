@@ -118,7 +118,7 @@ func test_camera_frame_skips_the_stage_decks() -> void:
 	var v := KitView.new()
 	v.bind(s)
 	var built: Array = s.doc["items"].filter(func(it: Dictionary) -> bool: return it.has("built"))
-	assert_eq(built.size(), 31, "the stage's decks and stairs, and the riser's decks")
+	assert_eq(built.size(), 34, "the stage's decks and stairs, and the riser's decks (3 x 3 m)")
 	assert_true(built.all(func(it: Dictionary) -> bool: return v.node_for(it["id"]) != null and v.node_for(it["id"]).visible), "all drawn")
 	assert_eq(v.items_box(), AABB(), "nothing of the kit yet")
 	s.add_item("throne", KitDoc.floor_placement(0, 0.35))

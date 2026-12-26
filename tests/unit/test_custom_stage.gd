@@ -421,6 +421,7 @@ func test_back_wall_panels_stay_above_the_highest_deck() -> void:
 	var s := _metric()
 	s.set_setting("environment.room.enabled", true)
 	s.set_setting("environment.riser.enabled", true)
+	s.set_setting("environment.riser.depth", 2.0)
 	s.set_setting("environment.riser.height", 0.8)
 	s.set_setting("environment.riser.z", 2.0)
 	var env: Dictionary = s.doc["environment"]

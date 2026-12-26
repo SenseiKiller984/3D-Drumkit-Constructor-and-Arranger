@@ -352,7 +352,7 @@ func test_sync_is_fast_on_the_largest_stage() -> void:
 	s.set_setting("environment.stage.depth", 15.0)
 	s.set_setting("environment.riser.enabled", true)
 	var doc: Dictionary = s.doc
-	assert_eq(doc["environment"]["surface"].size(), 157 + 1 + 3, "setup: 157 stage decks, the stairs and 3 riser decks")
+	assert_eq(doc["environment"]["surface"].size(), 157 + 1 + 6, "setup: 157 stage decks, the stairs and 6 riser decks (3 x 3 m)")
 	var work := func() -> void: StageRules.sync(doc)
 	work.call()
 	var best := INF

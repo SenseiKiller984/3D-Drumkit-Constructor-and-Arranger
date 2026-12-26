@@ -58,16 +58,18 @@ static func clean(raw: Variant, mode: String, deck_set: String) -> Dictionary:
 ## `before`: on a stage a new way of building swaps the structure
 ## (switch_build); the stage's and the riser's width and depth snap to the
 ## deck grid (a stage slider with the walls on stays inside the hall, as the
-## hall's limit has it); then, on a stage, a change to the setting, the deck
-## set, the stage or the riser lays the Built for you pieces out again
-## (relay; the canopy switch also puts the canopy up Deck by deck). Last the
-## surface follows (sync), so what reads it next (a trap's height) sees the
-## new stage.
+## hall's limit has it; a new deck set rounds them up to its grid, inside
+## the hall too, so the kit stays on them); then, on a stage, a change to
+## the setting, the deck set, the stage or the riser lays the Built for you
+## pieces out again (relay; the canopy switch also puts the canopy up Deck
+## by deck). Last the surface follows (sync), so what reads it next (a
+## trap's height) sees the new stage.
 static func after_setting(doc: Dictionary, path: String, before: Variant = null) -> void:
 	var env: Dictionary = doc["environment"]
 	if path == "environment.stage.build" and Setting.has_stage(env) and before != env["stage"]["build"]:
 		switch_build(doc)
-	snap_sizes(doc, path.begins_with("environment.stage."))
+	var new_set: bool = path == "environment.deck_set" and before != env["deck_set"]
+	snap_sizes(doc, path.begins_with("environment.stage.") or new_set, new_set)
 	if Setting.has_stage(doc["environment"]) and (path in ["environment.mode", "environment.deck_set"]
 			or path.begins_with("environment.stage.") or path.begins_with("environment.riser.")):
 		relay(doc, path == "environment.stage.canopy")
@@ -75,14 +77,16 @@ static func after_setting(doc: Dictionary, path: String, before: Variant = null)
 
 
 ## The stage's and the riser's width and depth to the nearest whole steps of
-## the deck set's grid, within their limits (8-64 ft and 8-48 ft are inside
-## the 2-20 m and 2-15 m limits). With `in_hall`, on the indoor stage with the
-## walls on, the stage also stays inside the hall: no wider than the room, and
-## short of the audience floor in front of it, leaving room for what stands
-## round its decks (the stairs, the ramp, the PA wings, the dock, the truss),
-## as far out as it does now. Without it the hall grows round the stage
-## instead (RoomRules.enforce).
-static func snap_sizes(doc: Dictionary, in_hall: bool = false) -> void:
+## the deck set's grid, or with `up` the next whole steps up (StageDecks.
+## snap_up: a new deck set, so the kit stays on them), within their limits
+## (8-64 ft and 8-48 ft are inside the 2-20 m and 2-15 m limits). With
+## `in_hall`, on the indoor stage with the walls on, the stage also stays
+## inside the hall: no wider than the room, and short of the audience floor
+## in front of it, leaving room for what stands round its decks (the
+## stairs, the ramp, the PA wings, the dock, the truss), as far out as it
+## does now. Without it the hall grows round the stage instead
+## (RoomRules.enforce).
+static func snap_sizes(doc: Dictionary, in_hall: bool = false, up: bool = false) -> void:
 	var env: Dictionary = doc["environment"]
 	var deck_set: String = env["deck_set"]
 	var room: Dictionary = env["room"]
@@ -100,7 +104,7 @@ static func snap_sizes(doc: Dictionary, in_hall: bool = false) -> void:
 			var hi: float = rule["max"]
 			if hall and what == "stage":
 				hi = maxf(lo, minf(hi, room_sides[side]))
-			var v := StageDecks.snap(float(d[side]), deck_set, lo, hi)
+			var v := StageDecks.snap_up(float(d[side]), deck_set, lo, hi) if up else StageDecks.snap(float(d[side]), deck_set, lo, hi)
 			# Only what moved: a size on the grid keeps its exact value.
 			if absf(v - float(d[side])) > 1e-9:
 				d[side] = v

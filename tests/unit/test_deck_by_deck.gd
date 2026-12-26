@@ -203,6 +203,8 @@ func test_built_decks_stay_put_in_built_for_you() -> void:
 func test_riser_decks_follow_their_settings_only() -> void:
 	var s := _by_hand()
 	s.set_setting("environment.riser.enabled", true)
+	s.set_setting("environment.riser.width", 2.0)
+	s.set_setting("environment.riser.depth", 2.0)
 	var riser := _decks(s, "riser")
 	assert_eq(riser.size(), 3, "setup: the riser's decks")
 	var was := s.doc.duplicate(true)
@@ -233,6 +235,8 @@ func test_riser_decks_follow_their_settings_only() -> void:
 func test_the_riser_stands_on_the_decks_laid_by_hand() -> void:
 	var s := _by_hand()
 	s.set_setting("environment.riser.enabled", true)
+	s.set_setting("environment.riser.width", 2.0)
+	s.set_setting("environment.riser.depth", 2.0)
 	s.set_setting("environment.riser.z", 0.5)
 	var env: Dictionary = s.doc["environment"]
 	assert_eq(_decks(s, "riser").size(), 3, "setup: 2 × 2 m at (0, 0.5)")
@@ -343,6 +347,8 @@ func test_decks_cant_overlap_at_one_level() -> void:
 func test_deck_set_change_keeps_a_custom_layout() -> void:
 	var s := _by_hand()
 	s.set_setting("environment.riser.enabled", true)
+	s.set_setting("environment.riser.width", 2.0)
+	s.set_setting("environment.riser.depth", 2.0)
 	var mine := _structure(s.doc)
 	var was: Array = _ids(_decks(s, "riser"))
 	s.set_setting("environment.deck_set", "imperial")

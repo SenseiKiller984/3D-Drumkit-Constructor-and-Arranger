@@ -251,7 +251,7 @@ func test_the_highest_riser_on_the_highest_stage() -> void:
 	for it in stage:
 		assert_eq([it["params"]["height"], it["params"]["base"]], [2.0, 0.0], "a stage deck")
 	var riser := _decks(s, "riser")
-	assert_eq(riser.size(), 3)
+	assert_eq(riser.size(), 6, "the 8 ft riser rounded up to 3 x 3 m for the metric set")
 	for it in riser:
 		assert_eq([it["params"]["height"], it["params"]["base"]], [2.8, 2.0], "a riser deck")
 		var p: Dictionary = it["placement"]
@@ -279,7 +279,7 @@ func test_riser_in_the_practice_room_stays_a_box() -> void:
 	s.set_setting("environment.riser.enabled", true)
 	assert_eq(s.doc["items"].filter(func(it): return it["type"] == "stage_deck").size(), 0)
 	s.set_setting("environment.mode", "stage")
-	assert_eq(_decks(s, "riser").size(), 3, "on the stage it is decks")
+	assert_eq(_decks(s, "riser").size(), 6, "on the stage it is decks (3 x 3 m: the 8 ft riser rounded up)")
 	s.set_setting("environment.mode", "floor")
 	assert_eq(s.doc["items"].filter(func(it): return it["type"] == "stage_deck").size(), 0, "and back on the floor a box again")
 	var sv := StageView.new()
@@ -327,6 +327,57 @@ func test_deck_set_change_lays_again_and_units_never_do() -> void:
 	assert_eq(_sizes(_decks(s)).count("2x1"), 21)
 
 
+## The kit's stage "level" warnings (StageChecks.check) by "kind:ids".
+func _level_keys(doc: Dictionary) -> Array:
+	return StageChecks.check(doc, KitWorld.compute(doc)).filter(func(w: Dictionary) -> bool:
+		return w["kind"] == "level").map(func(w: Dictionary) -> String: return "%s:%s" % [w["kind"], ",".join(w["ids"])])
+
+
+## A deck set change rounds the riser's and the stage's width and depth up
+## to the new grid, never down, so the kit stays on them: the 8 × 8 ft
+## riser becomes 3 × 3 m, not 2 × 2 m, and a 24 × 20 ft stage 8 × 7 m, which
+## back in imperial is 28 × 24 ft. Within their limits (a 4 m riser goes to
+## 12 ft, the most whole steps inside 4 m) and, with the walls on, the
+## hall's fit (in the 12 m hall with stairs a 10 m stage goes to 32 ft, not
+## 36 ft). No starter kit on the riser gets
+## a level warning it didn't have on the imperial one.
+func test_deck_set_change_rounds_the_sizes_up() -> void:
+	var s := KitStore.new()
+	s.set_setting("environment.mode", "stage")
+	s.set_setting("environment.riser.enabled", true)
+	var env: Dictionary = s.doc["environment"]
+	assert_near(env["riser"]["width"], 2.4384, 1e-9, "setup: the 8 ft riser")
+	assert_near(env["stage"]["width"], 7.3152, 1e-9, "setup: the 24 x 20 ft stage")
+	s.set_setting("environment.deck_set", "metric")
+	env = s.doc["environment"]
+	assert_eq([env["riser"]["width"], env["riser"]["depth"]], [3.0, 3.0], "the riser rounds up to 3 x 3 m")
+	assert_eq([env["stage"]["width"], env["stage"]["depth"]], [8.0, 7.0], "the stage rounds up to 8 x 7 m")
+	assert_eq(_decks(s, "riser").size(), 6, "the riser laid out 3 x 3 m: a full deck and a square in each of its 3 rows")
+	s.set_setting("environment.riser.width", 4.0)
+	s.set_setting("environment.deck_set", "imperial")
+	env = s.doc["environment"]
+	assert_near(env["riser"]["width"], 3.6576, 1e-9, "4 m goes to 12 ft, within the riser's limit")
+	assert_near(env["riser"]["depth"], 3.6576, 1e-9, "3 m goes up to 12 ft")
+	assert_near(env["stage"]["width"], 8.5344, 1e-9, "8 m goes up to 28 ft")
+	assert_near(env["stage"]["depth"], 7.3152, 1e-9, "7 m goes up to 24 ft")
+	var hall := _metric_stage()
+	hall.set_setting("environment.room.enabled", true)
+	hall.set_setting("environment.stage.width", 10.0)
+	assert_eq(hall.doc["environment"]["stage"]["width"], 10.0, "setup: the widest stage with stairs in the 12 m hall")
+	var room_width: float = hall.doc["environment"]["room"]["width"]
+	hall.set_setting("environment.deck_set", "imperial")
+	assert_near(hall.doc["environment"]["stage"]["width"], 9.7536, 1e-9, "32 ft: 36 ft would not fit the hall")
+	assert_eq(hall.doc["environment"]["room"]["width"], room_width, "the hall stays as it was")
+	for kit in StarterKits.names():
+		var k := KitStore.new(StarterKits.build(kit))
+		k.set_setting("environment.mode", "stage")
+		k.set_setting("environment.riser.enabled", true)
+		var imperial := _level_keys(k.doc)
+		k.set_setting("environment.deck_set", "metric")
+		var new := _level_keys(k.doc).filter(func(key: String) -> bool: return not imperial.has(key))
+		assert_eq(new, [], "%s: on the metric riser (%s m) as on the imperial one" % [kit, k.doc["environment"]["riser"]["width"]])
+
+
 func test_mirror_flips_the_riser_decks() -> void:
 	var s := _metric_stage()
 	s.set_setting("environment.riser.enabled", true)
@@ -352,7 +403,7 @@ func test_a_file_lays_its_stage_again() -> void:
 	raw["environment"]["stage"]["width"] = 10.0
 	var bare := KitStore.new(KitFile.parse(JSON.stringify(raw))["doc"])
 	assert_eq(_decks(bare).size(), 33, "a stage file without its decks gets them")
-	assert_eq(_decks(bare, "riser").size(), 3)
+	assert_eq(_decks(bare, "riser").size(), 6, "the 3 x 3 m riser's")
 
 
 ## Built for you never lays its stairs through its ramp. On a 2 m wide
