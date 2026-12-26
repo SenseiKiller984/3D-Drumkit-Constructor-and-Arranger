@@ -40,8 +40,15 @@ static func defaults(mode: String) -> Dictionary:
 ## Brings `doc` into line after the setting at `path` was written over
 ## `before`, the value it had: a new setting gets its own room, then the
 ## stage follows (StageRules.after_setting), then the hall fits round it.
+## New units on a kit that has never had a stage choose its deck set too
+## (StageRules.follow_units), and the rest follows that change.
 static func after_setting(doc: Dictionary, path: String, before: Variant = null) -> void:
 	var env: Dictionary = doc["environment"]
+	if path == "units":
+		var was: String = env["deck_set"]
+		if StageRules.follow_units(doc):
+			path = "environment.deck_set"
+			before = was
 	if path == "environment.mode" and MODES.has(before):
 		switch_room(doc, before, env["mode"])
 	StageRules.after_setting(doc, path, before)

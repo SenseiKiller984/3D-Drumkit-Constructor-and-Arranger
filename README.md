@@ -455,7 +455,9 @@ The stage's width and depth snap to the set's grid, a metre or 4 ft at a
 time: 2–20 m across and 2–15 m deep (8–64 ft across in imperial), and
 0.2–2 m high. Choosing the other deck set rounds the stage's and the
 riser's sizes up to its grid, never down, so the kit stays on them (an
-8 ft riser becomes 3 m).
+8 ft riser becomes 3 m). Until the kit first has a stage, its deck set
+follows its units: imperial for inches, metric for cm. After that, inches
+and cm only change how sizes are shown.
 
 A deck dragged or turned goes edge to edge with the decks near it: its edges
 go to the nearest edges of other decks within 15 cm, and it turns to the

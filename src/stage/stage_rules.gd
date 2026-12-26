@@ -76,6 +76,37 @@ static func after_setting(doc: Dictionary, path: String, before: Variant = null)
 	sync(doc)
 
 
+## Until the kit first has a stage (no stage piece in it, nor kept in its
+## stage settings or for a setting it isn't in: had_stage), its deck set
+## follows its units: imperial for inches, metric for cm. Returns whether
+## that changed it; the caller lays the stage out for the new set
+## (after_setting). After that, units only change how sizes are shown.
+static func follow_units(doc: Dictionary) -> bool:
+	var env: Dictionary = doc["environment"]
+	var deck_set := "metric" if doc["units"] == "cm" else "imperial"
+	if env["deck_set"] == deck_set or had_stage(doc):
+		return false
+	env["deck_set"] = deck_set
+	return true
+
+
+## Whether `doc` has, or has had, a stage: a stage piece (Setting.
+## is_stage_type) in its items, in the layout put aside (stage.kept), or
+## kept for a setting it isn't in (room.saved: its pieces and its stage's
+## layout put aside).
+static func had_stage(doc: Dictionary) -> bool:
+	var env: Dictionary = doc["environment"]
+	var lists: Array = [doc["items"], env["stage"].get("kept", [])]
+	for saved: Dictionary in (env["room"].get("saved", {}) as Dictionary).values():
+		lists.append(saved.get("pieces", []))
+		lists.append((saved.get("stage", {}) as Dictionary).get("kept", []))
+	for items: Array in lists:
+		for it: Dictionary in items:
+			if Setting.is_stage_type(it["type"]):
+				return true
+	return false
+
+
 ## The stage's and the riser's width and depth to the nearest whole steps of
 ## the deck set's grid, or with `up` the next whole steps up (StageDecks.
 ## snap_up: a new deck set, so the kit stays on them), within their limits

@@ -327,6 +327,43 @@ func test_deck_set_change_lays_again_and_units_never_do() -> void:
 	assert_eq(_sizes(_decks(s)).count("2x1"), 21)
 
 
+## Until the kit first has a stage, its deck set follows its units, in the
+## same undo step: a new kit in cm gets the metric set, so its first stage is
+## 8 × 6 m of 2 × 1 m decks, and inches bring the imperial set back. Once a
+## stage has been laid, in the kit or kept for a setting it isn't in, units
+## only change how sizes are shown. A riser on the Floor is no stage.
+func test_deck_set_follows_the_units_until_the_kit_has_a_stage() -> void:
+	var s := KitStore.new()
+	assert_eq(s.doc["environment"]["deck_set"], "imperial", "setup: a new kit in inches")
+	var steps := s._undo.size()
+	s.set_setting("units", "cm")
+	assert_eq(s.doc["environment"]["deck_set"], "metric", "cm: the metric set")
+	assert_eq(s._undo.size(), steps + 1, "one undo step")
+	assert_true(s.undo())
+	assert_eq([s.doc["units"], s.doc["environment"]["deck_set"]], ["in", "imperial"], "undone together")
+	assert_true(s.redo())
+	s.set_setting("units", "in")
+	assert_eq(s.doc["environment"]["deck_set"], "imperial", "inches: the imperial set again")
+	s.set_setting("units", "cm")
+	s.set_setting("environment.mode", "stage")
+	var stage: Dictionary = s.doc["environment"]["stage"]
+	assert_eq([stage["width"], stage["depth"]], [8.0, 6.0], "the metric first stage")
+	var sizes := _sizes(_decks(s))
+	assert_eq(sizes.size(), 27, "8 x 6 m of metric decks")
+	assert_eq(sizes.count("2x1") + sizes.count("1x1"), 27, "every deck 2 x 1 m or 1 x 1 m")
+	s.set_setting("units", "in")
+	assert_eq(s.doc["environment"]["deck_set"], "metric", "a stage laid: units only change how sizes show")
+	s.set_setting("environment.mode", "floor")
+	s.set_setting("units", "cm")
+	s.set_setting("units", "in")
+	assert_eq(s.doc["environment"]["deck_set"], "metric", "the Stage setting's stage, kept while on the Floor, counts")
+	var floor := KitStore.new()
+	floor.set_setting("environment.riser.enabled", true)
+	floor.set_setting("units", "cm")
+	assert_eq(floor.doc["environment"]["deck_set"], "metric", "a riser on the Floor is no stage")
+	assert_eq(floor.doc["environment"]["riser"]["width"], 3.0, "the 8 ft riser rounds up to the metric grid")
+
+
 ## The kit's stage "level" warnings (StageChecks.check) by "kind:ids".
 func _level_keys(doc: Dictionary) -> Array:
 	return StageChecks.check(doc, KitWorld.compute(doc)).filter(func(w: Dictionary) -> bool:
