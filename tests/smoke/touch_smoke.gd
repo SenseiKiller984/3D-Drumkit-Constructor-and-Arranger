@@ -40,6 +40,7 @@ static func run(main: Node) -> bool:
 		await _files(main)
 		await _screenshot(main)
 		await _room(main)
+		await _outdoor(main)
 		await _tips(main)
 		await _mics(main)
 		await _quality(main)
@@ -674,6 +675,32 @@ static func _room(main: Node) -> void:
 	check(KitFile.serialize(store.doc) == doc0, "three undos put the kit back")
 	await _close_panel(main)
 	main.set_view("front", true)
+
+
+## Outdoor with a finger on the Kit tab: it lights alone, Walls goes and
+## its cell stays empty, so in and cm still share a row; the Setting row
+## reads Outdoor. Undone at the end.
+static func _outdoor(main: Node) -> void:
+	var store: KitStore = main.store
+	var tb: Toolbar = main.toolbar
+	main.select(PackedStringArray())
+	await frames(main, 2)
+	var doc0 := KitFile.serialize(store.doc)
+	await _tap_toggle(main, tb.outdoor_btn)
+	check(store.doc["environment"]["mode"] == "outdoor", "Outdoor tapped")
+	var lit: Array = [tb.floor_btn, tb.stage_btn, tb.outdoor_btn].map(func(b: Button) -> bool: return b.button_pressed)
+	check(lit == [false, false, true], "Outdoor is lit alone (%s)" % str(lit))
+	check(not tb.walls_btn.visible, "no Walls outdoors")
+	check(is_equal_approx(tb.in_btn.global_position.y, tb.cm_btn.global_position.y) and is_equal_approx(tb.in_btn.global_position.x, tb.floor_btn.global_position.x),
+		"in | cm still share a row, under Floor")
+	var panel: KitSettingsPanel = (main.touch_shell as TouchShell).kit_tab.settings_panel()
+	var f: ParamField = panel.fields.get("environment.mode") if panel != null else null
+	check(f != null and f.option.selected >= 0 and f.option.get_item_text(f.option.selected) == "Outdoor", "the Setting row reads Outdoor")
+	store.undo()
+	await frames(main, 2)
+	check(KitFile.serialize(store.doc) == doc0, "undo takes the kit back indoors")
+	check(tb.walls_btn.visible, "with Walls back")
+	await _close_panel(main)
 
 
 ## Arrangement tips with fingers, through the Tips tab: the ride pushed out

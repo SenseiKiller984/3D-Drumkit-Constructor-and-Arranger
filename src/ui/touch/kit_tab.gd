@@ -1,9 +1,10 @@
 class_name KitTab
 extends VBoxContainer
-## The touch layouts' Kit tab: Floor or Stage, Walls, inches or centimetres, Drummer
-## and Reach (the desktop toolbar's own buttons, moved here), the kit's
-## footprint, piece count and file (the status bar, stacked), and the kit
-## settings that the desktop shows with nothing selected.
+## The touch layouts' Kit tab: Floor, Stage or Outdoor, Walls, inches or
+## centimetres, Drummer and Reach (the desktop toolbar's own buttons, moved
+## here), the kit's footprint, piece count and file (the status bar,
+## stacked), and the kit settings that the desktop shows with nothing
+## selected.
 
 signal add_rug_requested
 
@@ -32,7 +33,7 @@ func _init() -> void:
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_theme_constant_override("separation", 12)
 	margin.add_child(box)
-	# Pairs side by side: Floor | Stage, Walls, in | cm, Drummer | Reach.
+	# Pairs side by side: Floor | Stage, Outdoor | Walls, in | cm, Drummer | Reach.
 	_toggles.columns = 2
 	_toggles.add_theme_constant_override("h_separation", 8)
 	_toggles.add_theme_constant_override("v_separation", 8)
@@ -54,12 +55,16 @@ func adopt(toggles: Array[Button], status: StatusBar) -> void:
 		_move(status, _status_slot)
 
 
-## Leaves the cell after `b` empty, so the pairs after it stay side by side.
-func end_row_after(b: Button) -> void:
+## Keeps `b`'s cell while `b` is hidden (Walls, outdoors), so the pairs
+## after it stay side by side: a grid gives a hidden button no cell.
+func hold_place_of(b: Button) -> void:
 	var gap := Control.new()
+	gap.name = "Gap"
 	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gap.visible = not b.visible
 	_toggles.add_child(gap)
 	_toggles.move_child(gap, b.get_index() + 1)
+	b.visibility_changed.connect(func() -> void: gap.visible = not b.visible)
 
 
 ## Shows the kit settings for this store and keeps them up to date.

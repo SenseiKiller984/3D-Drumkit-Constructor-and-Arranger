@@ -1,9 +1,10 @@
 class_name Toolbar
 extends PanelContainer
-## Top bar: File menu, kit name, Floor/Stage and Walls, in/cm, Undo/Redo, View and
-## Settings menus,
-## Drummer and Reach, Measure, Mirror, Screenshot. Kit settings go straight to
-## the store; app-level actions are signals.
+## Top bar: File menu, kit name, Floor/Stage/Outdoor and Walls, in/cm,
+## Undo/Redo, View and Settings menus, Drummer and Reach, Measure, Mirror,
+## Screenshot. Kit settings go straight to the store; app-level actions are
+## signals. Only the chosen setting's button is lit, and Walls is hidden
+## outdoors, where there are none.
 
 signal file_action(action: String)  # "new" | "open" | "save" | "save_as" | "export_parts"
 signal view_requested(preset: String)
@@ -18,7 +19,9 @@ var file_menu: MenuButton
 var name_edit: LineEdit
 var floor_btn: Button
 var stage_btn: Button
-## Walls round the kit; with them on, Floor reads "Practice room".
+var outdoor_btn: Button
+## Walls round the kit; with them on, Floor reads "Practice room". Hidden
+## outdoors.
 var walls_btn: Button
 var in_btn: Button
 var cm_btn: Button
@@ -44,7 +47,7 @@ func _ready() -> void:
 	file_menu = _menu("File", _FILE_ITEMS, func(id: int) -> void: file_action.emit(_FILE_ITEMS[id][0]))
 	_sep()
 	name_edit = LineEdit.new()
-	name_edit.custom_minimum_size.x = 150
+	name_edit.custom_minimum_size.x = 110
 	name_edit.placeholder_text = "Kit name"
 	name_edit.tooltip_text = "Kit name"
 	name_edit.text_submitted.connect(func(t: String) -> void:
@@ -56,6 +59,7 @@ func _ready() -> void:
 	var env := ButtonGroup.new()
 	floor_btn = _toggle("Floor", "Kit on a plain floor", env, func() -> void: _setting("environment.mode", "floor"))
 	stage_btn = _toggle("Stage", "Kit on a stage", env, func() -> void: _setting("environment.mode", "stage"))
+	outdoor_btn = _toggle("Outdoor", "Kit on an outdoor stage", env, func() -> void: _setting("environment.mode", "outdoor"))
 	walls_btn = _toggle("Walls", "Walls round the kit, and the room's acoustics", null, func() -> void: _setting("environment.room.enabled", walls_btn.button_pressed))
 	_sep()
 	var units := ButtonGroup.new()
@@ -89,13 +93,16 @@ func refresh() -> void:
 	var doc := store.doc
 	if not name_edit.has_focus():
 		name_edit.text = doc["name"]
-	# Both of each pair: a group only lets go of the other on a click, not
-	# when undo or the Edit page made the choice.
-	var stage: bool = doc["environment"]["mode"] == "stage"
-	stage_btn.set_pressed_no_signal(stage)
-	floor_btn.set_pressed_no_signal(not stage)
-	var walls := RoomGeometry.enabled(doc["environment"])
+	# Every button of each group: a group only lets go of the others on a
+	# click, not when undo or the Kit tab made the choice.
+	var env: Dictionary = doc["environment"]
+	var mode: String = env["mode"]
+	stage_btn.set_pressed_no_signal(mode == "stage")
+	outdoor_btn.set_pressed_no_signal(mode == "outdoor")
+	floor_btn.set_pressed_no_signal(mode != "stage" and mode != "outdoor")
+	var walls := RoomGeometry.enabled(env)
 	walls_btn.set_pressed_no_signal(walls)
+	walls_btn.visible = not Setting.is_outdoor(env)
 	floor_btn.text = "Practice room" if walls else "Floor"
 	cm_btn.set_pressed_no_signal(doc["units"] == "cm")
 	in_btn.set_pressed_no_signal(doc["units"] != "cm")
@@ -132,8 +139,12 @@ func _setting(path: String, v: Variant) -> void:
 		store.set_setting(path, v)
 
 
+## A narrow line between groups: the toolbar fits the smallest window
+## (main.gd's MIN_WINDOW) with all three settings and Walls.
 func _sep() -> void:
-	_row.add_child(VSeparator.new())
+	var s := VSeparator.new()
+	s.add_theme_constant_override("separation", 4)
+	_row.add_child(s)
 
 
 func _button(text: String, tip: String, on_press: Callable) -> Button:

@@ -2,8 +2,9 @@ class_name PropertiesPanel
 extends PanelContainer
 ## Right panel. Nothing selected: kit settings. One piece: its parameters
 ## (not hidden ones), position or mount (for a room piece: the surface and
-## where on it, or the corner), and Duplicate/Delete/Lock. Several: count,
-## Duplicate, Delete and Rotate ±15°.
+## where on it, or the corner), and Duplicate/Delete/Lock; but a deck built
+## for you (built_deck) shows the kit settings it is built from, in Built for
+## you with BUILT_NOTE. Several: count, Duplicate, Delete and Rotate ±15°.
 ## The layout is rebuilt only when its shape changes
 ## (selection, type, units, free mode, mount, a panel's surface and that
 ## surface's size); otherwise values refresh in place, so a slider keeps
@@ -18,6 +19,8 @@ const POSITION_RANGE_CM := 1500.0
 ## The surfaces a panel can go on and the corners a trap can stand in.
 const SURFACE_CHOICES := [["front", "Front wall"], ["back", "Back wall"], ["left", "Left wall"], ["right", "Right wall"], ["ceiling", "Ceiling"]]
 const CORNER_CHOICES := [["back_left", "Back left"], ["back_right", "Back right"], ["front_left", "Front left"], ["front_right", "Front right"]]
+## Above the kit settings for a selected deck built for you, in Built for you.
+const BUILT_NOTE := "This deck is built for you from these settings. To move one deck, choose Deck by deck."
 
 var store: KitStore
 var selection := PackedStringArray()
@@ -139,6 +142,12 @@ func refresh() -> void:
 		refresh()
 
 
+## Whether `it` is a deck built for you: one of the stage's in Built for you,
+## or of the riser's in either way of building. Its settings are the kit's.
+static func built_deck(it: Dictionary) -> bool:
+	return it.get("type", "") == "stage_deck" and it.get("built", "") in ["stage", "riser"]
+
+
 func _shape_now() -> String:
 	var doc := store.doc
 	if selection.is_empty():
@@ -148,6 +157,8 @@ func _shape_now() -> String:
 	var it := KitDoc.find_item(doc, selection[0])
 	if it.is_empty():
 		return "missing"
+	if built_deck(it):
+		return "built|" + KitSettingsPanel.shape_of(doc)
 	var p: Dictionary = it["placement"]
 	var s := "one|%s|%s|%s|%s|%s" % [it["id"], it["type"], doc["units"], doc["free_mode"], p["kind"]]
 	if p["kind"] == "mount":
@@ -175,17 +186,27 @@ func _rebuild(shape: String) -> void:
 		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_body.add_child(hint)
 	elif selection.is_empty():
-		_settings = KitSettingsPanel.new()
-		_body.add_child(_settings)
-		_settings.build(store)
-		_settings.add_rug_requested.connect(func() -> void: add_rug_requested.emit())
+		_build_settings()
 	elif selection.size() > 1:
 		_build_multi()
 	else:
 		var it := KitDoc.find_item(store.doc, selection[0])
-		if not it.is_empty():
+		if built_deck(it):
+			# The riser's decks follow its settings Deck by deck too, where
+			# the note's way to move one doesn't apply.
+			if store.doc["environment"]["stage"]["build"] != "decks":
+				_label(BUILT_NOTE).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			_build_settings()
+		elif not it.is_empty():
 			_build_single(it)
 	_update()
+
+
+func _build_settings() -> void:
+	_settings = KitSettingsPanel.new()
+	_body.add_child(_settings)
+	_settings.build(store)
+	_settings.add_rug_requested.connect(func() -> void: add_rug_requested.emit())
 
 
 func _update() -> void:

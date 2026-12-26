@@ -16,6 +16,9 @@ const CATEGORY_NAMES := {
 	"percussion": "Percussion", "electronic": "Electronics", "sound": "Sound", "stage": "Stage", "room": "Room",
 }
 const DRAG_KIND := "catalog_part"
+## The subsections of a category in the order a stage goes up, where
+## that isn't the order of their parts' names; any other comes after.
+const SUBCATEGORY_ORDER := {"stage": ["Decks", "Steps & ramps", "Truss & rigging", "Canopy & scrim"]}
 ## The Stage subsections placed by hand: off in Built for you, with BY_HAND_TIP.
 const BY_HAND := ["Decks", "Steps & ramps"]
 const BY_HAND_TIP := "Choose Deck by deck on the Kit tab to place these by hand."
@@ -138,12 +141,16 @@ func rebuild() -> void:
 		var sec := _section(CATEGORY_NAMES.get(cat, cat.capitalize()), _list, null, cat == "drums")
 		var subs := {}
 		var order: Array[String] = []
+		for sub: String in SUBCATEGORY_ORDER.get(cat, []):
+			subs[sub] = []
+			order.append(sub)
 		for t in by_cat[cat]:
 			var sub: String = t.subcategory
 			if not subs.has(sub):
 				subs[sub] = []
 				order.append(sub)
 			subs[sub].append(t)
+		order = order.filter(func(sub: String) -> bool: return not subs[sub].is_empty())
 		for sub in order:
 			var target := sec
 			if sub != "" and order.size() > 1:

@@ -176,9 +176,9 @@ func setup(main: Control) -> void:
 	status.set_stacked(true)
 	status.parts_list.visible = false  # the Tools tab has it
 	var kit := KitTab.new()
-	var toggles: Array[Button] = [tb.floor_btn, tb.stage_btn, tb.walls_btn, tb.in_btn, tb.cm_btn, tb.drummer_btn, tb.reach_btn]
+	var toggles: Array[Button] = [tb.floor_btn, tb.stage_btn, tb.outdoor_btn, tb.walls_btn, tb.in_btn, tb.cm_btn, tb.drummer_btn, tb.reach_btn]
 	kit.adopt(toggles, status)
-	kit.end_row_after(tb.walls_btn)
+	kit.hold_place_of(tb.walls_btn)
 	kit.build(app.store)
 	kit.add_rug_requested.connect(func() -> void: app.properties.add_rug_requested.emit())
 	var tools := ToolsTab.new()

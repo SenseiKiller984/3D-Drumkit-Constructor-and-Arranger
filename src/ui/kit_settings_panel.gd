@@ -1,22 +1,48 @@
 class_name KitSettingsPanel
 extends VBoxContainer
-## What the properties panel shows with nothing selected: kit name,
-## environment, stage and riser sizes, rug, drummer height and free mode.
+## What the properties panel shows with nothing selected, and for a deck built
+## for you: kit name, the setting and its stage, the riser, rug, drummer
+## height and free mode. The Environment section's rows, in order:
+## - Setting: Floor (Practice room while the walls are on), Stage or Outdoor;
+## - outdoors, Time of day and Crowd reaches;
+## - on a stage, Build, Deck set and Deck top;
+## - in Built for you, the stage's sliders and switches, and outdoors the
+##   Roof canopy;
+## - on a stage, Skirt;
+## - in Deck by deck, a button to start again from the sliders;
+## - the drum riser's rows, then Add rug.
+## Each row shows the doc's value after every change (refresh), so a slider
+## asked past what the stage's rules allow (StageRules.snap_sizes) ends
+## where they put it.
 
 signal add_rug_requested
 
-## [setting path, label, unit, shown when] — "stage" only in stage mode,
-## "riser" only with the riser on.
-const NUMBERS := [
-	["environment.stage.width", "Stage width", "m", "stage"],
-	["environment.stage.depth", "Stage depth", "m", "stage"],
-	["environment.stage.height", "Stage height", "m", "stage"],
-	["environment.riser.width", "Riser width", "m", "riser"],
-	["environment.riser.depth", "Riser depth", "m", "riser"],
-	["environment.riser.height", "Riser height", "m", "riser"],
-	["environment.riser.x", "Riser left/right", "m", "riser"],
-	["environment.riser.z", "Riser front/back", "m", "riser"],
+const RESTART := "Start again from the sliders"
+const TIMES := [["night", "Night"], ["day", "Day"]]
+const BUILDS := [["auto", "Built for you"], ["decks", "Deck by deck"]]
+const DECK_SETS := [["metric", "Metric, 2 × 1 m"], ["imperial", "Imperial, 4 × 8 ft"]]
+## [setting path, label] of the sliders, in metres (shown as ft or m).
+const STAGE_SIZES := [
+	["environment.stage.width", "Stage width"],
+	["environment.stage.depth", "Stage depth"],
+	["environment.stage.height", "Stage height"],
 ]
+const RISER_SIZES := [
+	["environment.riser.width", "Riser width"],
+	["environment.riser.depth", "Riser depth"],
+	["environment.riser.height", "Riser height"],
+	["environment.riser.x", "Riser left/right"],
+	["environment.riser.z", "Riser front/back"],
+]
+## [setting path, label] of the Built for you switches, on any stage.
+const STAGE_SWITCHES := [
+	["environment.stage.stairs", "Stairs"],
+	["environment.stage.ramp", "Loading ramp"],
+	["environment.stage.wings", "PA wings"],
+]
+## The sizes that snap to the deck set's grid: their sliders run over its
+## whole steps, a deck at a time.
+const GRIDDED := ["environment.stage.width", "environment.stage.depth", "environment.riser.width", "environment.riser.depth"]
 
 var store: KitStore
 var fields := {}  # setting path -> ParamField
@@ -26,7 +52,20 @@ var name_edit: LineEdit
 ## The layout depends on these; anything else is a value refresh.
 static func shape_of(doc: Dictionary) -> String:
 	var env: Dictionary = doc["environment"]
-	return "settings|%s|%s|%s|%s|%s" % [doc["units"], doc["free_mode"], env["mode"], env["riser"]["enabled"], RoomGeometry.enabled(env)]
+	return "settings|%s|%s|%s|%s|%s|%s|%s" % [doc["units"], doc["free_mode"], env["mode"], env["stage"]["build"],
+		env["deck_set"], env["riser"]["enabled"], RoomGeometry.enabled(env)]
+
+
+## The range of the setting at `path`, [min, max] in metres: the store's
+## limits, or for a size that snaps to the grid (GRIDDED) the whole steps of
+## `deck_set` inside them (8-64 ft across in imperial).
+static func limits(path: String, deck_set: String) -> Array[float]:
+	var rule: Dictionary = KitStore._SETTINGS[path]
+	var lo: float = rule["min"]
+	var hi: float = rule["max"]
+	if GRIDDED.has(path):
+		return [StageDecks.snap(lo, deck_set, lo, hi), StageDecks.snap(hi, deck_set, lo, hi)]
+	return [lo, hi]
 
 
 func build(p_store: KitStore) -> void:
@@ -49,16 +88,35 @@ func build(p_store: KitStore) -> void:
 	row.add_child(name_edit)
 	add_child(row)
 	_section("Environment")
-	var floor_name := "Practice room" if RoomGeometry.enabled(doc["environment"]) else "Floor"
-	_field(ParamDef.choice("environment.mode", "Setting", [["floor", floor_name], ["stage", "Stage"]], "floor"))
-	for n in NUMBERS:
-		if n[3] == "stage" and doc["environment"]["mode"] == "stage":
-			_number(n)
+	var env: Dictionary = doc["environment"]
+	var floor_name := "Practice room" if RoomGeometry.enabled(env) else "Floor"
+	_field(ParamDef.choice("environment.mode", "Setting", [["floor", floor_name], ["stage", "Stage"], ["outdoor", "Outdoor"]], "floor"))
+	if Setting.is_outdoor(env):
+		_field(ParamDef.choice("environment.outdoor.time", "Time of day", TIMES, "night"))
+		_number("environment.outdoor.crowd", "Crowd reaches")
+	if Setting.has_stage(env):
+		var by_hand: bool = env["stage"]["build"] == "decks"
+		_field(ParamDef.choice("environment.stage.build", "Build", BUILDS, "auto"))
+		_field(ParamDef.choice("environment.deck_set", "Deck set", DECK_SETS, "metric"))
+		_field(ParamDef.choice("environment.stage.top", "Deck top", StageCommon.TOPS, "black"))
+		if not by_hand:
+			for n in STAGE_SIZES:
+				_number(n[0], n[1])
+			for n in STAGE_SWITCHES:
+				_field(ParamDef.boolean(n[0], n[1], false))
+			if Setting.is_outdoor(env):
+				_field(ParamDef.boolean("environment.stage.canopy", "Roof canopy", false))
+		_field(ParamDef.boolean("environment.stage.skirt", "Skirt", false))
+		if by_hand:
+			var again := Button.new()
+			again.text = RESTART
+			again.tooltip_text = "Lay the stage out from the sliders again, in place of your own layout."
+			again.pressed.connect(func() -> void: store.restart_stage())
+			add_child(again)
 	_field(ParamDef.boolean("environment.riser.enabled", "Drum riser", false))
-	if doc["environment"]["riser"]["enabled"]:
-		for n in NUMBERS:
-			if n[3] == "riser":
-				_number(n)
+	if env["riser"]["enabled"]:
+		for n in RISER_SIZES:
+			_number(n[0], n[1])
 	var rug := Button.new()
 	rug.text = "Add rug"
 	rug.tooltip_text = "Put a drum rug under the kit."
@@ -94,17 +152,26 @@ func _set_name(t: String) -> void:
 		name_edit.text = store.doc["name"]
 
 
-func _field(d: ParamDef) -> void:
+func _field(d: ParamDef) -> ParamField:
 	var f := ParamField.create(d, _read(store.doc, d.key), store.doc["units"], false)
 	var path := d.key
 	f.bind_to(store, func(v: Variant) -> void: store.set_setting(path, v))
+	if f.option != null:
+		# Each choice shown whole ("Imperial, 4 × 8 ft"), not cut short.
+		f.option.clip_text = false
+		f.option.fit_to_longest_item = true
 	fields[path] = f
 	add_child(f)
+	return f
 
 
-func _number(n: Array) -> void:
-	var rule: Dictionary = KitStore._SETTINGS[n[0]]
-	_field(ParamDef.number(n[0], n[1], n[2], rule["min"], rule["max"], float(_read(store.doc, n[0]))))
+## A slider for the setting at `path`, in metres (shown as ft or m).
+func _number(path: String, label: String) -> void:
+	var deck_set: String = store.doc["environment"]["deck_set"]
+	var lim := limits(path, deck_set)
+	var f := _field(ParamDef.number(path, label, "m", lim[0], lim[1], float(_read(store.doc, path))))
+	if GRIDDED.has(path):
+		f.set_slider_step(StageDecks.grid(deck_set))
 
 
 func _title(text: String) -> void:

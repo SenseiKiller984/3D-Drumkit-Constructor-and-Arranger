@@ -71,6 +71,7 @@ static func run(main: Node) -> bool:
 	await _world(main)
 	await _room(main)
 	await _outdoor_room(main)
+	await _stage_controls(main)
 	await _tips(main)
 	await _warnings(main)
 	await _measure_and_lists(main)
@@ -1254,6 +1255,86 @@ static func _outdoor_room(main: Node) -> void:
 			break
 	main.right_panel.show_page("edit")
 	main.set_view("front", true)
+	await frames(main, 2)
+	check(KitFile.serialize(store.doc) == doc0, "undone, the kit is as it was")
+
+
+## The stage's controls through the real app: Build on the Kit tab turns the
+## catalog's Decks entries on and off, "Start again from the sliders" lays
+## the stage out again in one undo step, and the toolbar's Outdoor button
+## lights alone, hides Walls and reads on the Kit tab. Undone at the end.
+static func _stage_controls(main: Node) -> void:
+	var store: KitStore = main.store
+	main.catalog.set_query("")
+	main.apply_starter("Rock 5-piece")
+	main.select(PackedStringArray())
+	main.right_panel.show_page("edit")
+	await frames(main, 2)
+	var doc0 := KitFile.serialize(store.doc)
+	store.set_setting("environment.deck_set", "metric")
+	await _click(main, main.toolbar.stage_btn)
+	check(store.doc["environment"]["mode"] == "stage", "Stage pressed")
+	var row := func(path: String) -> ParamField:
+		var p: KitSettingsPanel = main.properties.settings_panel()
+		return p.fields.get(path) if p != null else null
+	var choose := func(path: String, value: String) -> void:
+		var f: ParamField = row.call(path)
+		check(f != null, "the Kit tab has its %s row" % path)
+		if f != null:
+			var i := f.def.option_values().find(value)
+			f.option.select(i)
+			f.option.item_selected.emit(i)
+	var deck: Button = main.catalog.entry_for("stage_deck")
+	check(deck != null and deck.visible, "the catalog's Stage section lists the decks")
+	check(deck != null and deck.disabled and deck.tooltip_text == CatalogPanel.BY_HAND_TIP, "Built for you: the Decks entry is off, saying where to turn it on")
+	choose.call("environment.stage.build", "decks")
+	await frames(main, 2)
+	check(store.doc["environment"]["stage"]["build"] == "decks", "Build chosen Deck by deck on the Kit tab")
+	check(deck != null and not deck.disabled, "Deck by deck: the catalog's Decks entry turns on")
+	choose.call("environment.stage.build", "auto")
+	await frames(main, 2)
+	check(store.doc["environment"]["stage"]["build"] == "auto", "and Built for you again")
+	check(deck != null and deck.disabled and deck.tooltip_text == CatalogPanel.BY_HAND_TIP, "Built for you: off again, with the tooltip")
+	# Deck by deck, a deck taken away; the button lays the sliders' stage again.
+	choose.call("environment.stage.build", "decks")
+	await frames(main, 2)
+	var decks := func() -> Array:
+		return store.doc["items"].filter(func(it: Dictionary) -> bool: return it["type"] == "stage_deck" and it.get("built", "") != "riser") \
+			.map(func(it: Dictionary) -> Dictionary: return it["placement"])
+	var laid: Array = decks.call()
+	var gone := ""
+	for it: Dictionary in store.doc["items"]:
+		if it["type"] == "stage_deck" and not it.has("built"):
+			gone = it["id"]
+			break
+	store.remove(PackedStringArray([gone]))
+	await frames(main, 2)
+	var custom := KitFile.serialize(store.doc)
+	check(gone != "" and decks.call().size() == laid.size() - 1, "a deck of your own taken away")
+	var again: Button = button_reading(main.properties, KitSettingsPanel.RESTART)
+	check(again != null and again.is_visible_in_tree(), "the Kit tab has \"%s\"" % KitSettingsPanel.RESTART)
+	if again != null:
+		again.pressed.emit()
+		await frames(main, 2)
+		check(decks.call() == laid, "the stage is laid from the sliders again (%d decks)" % decks.call().size())
+		store.undo()
+		await frames(main, 2)
+		check(KitFile.serialize(store.doc) == custom, "one undo puts the custom layout back")
+	# Outdoor from the toolbar.
+	await _click(main, main.toolbar.outdoor_btn)
+	check(store.doc["environment"]["mode"] == "outdoor", "the Outdoor button chooses Outdoor")
+	var lit: Array = [main.toolbar.floor_btn, main.toolbar.stage_btn, main.toolbar.outdoor_btn].map(func(b: Button) -> bool: return b.button_pressed)
+	check(lit == [false, false, true], "the Outdoor button is lit alone (%s)" % str(lit))
+	check(not main.toolbar.walls_btn.visible, "Walls is hidden outdoors")
+	var setting: ParamField = row.call("environment.mode")
+	var reads: String = setting.option.get_item_text(setting.option.selected) if setting != null and setting.option.selected >= 0 else ""
+	check(reads == "Outdoor", "the Kit tab's Setting row reads Outdoor ('%s')" % reads)
+	await _click(main, main.toolbar.stage_btn)
+	check(main.toolbar.walls_btn.visible and main.toolbar.stage_btn.button_pressed and not main.toolbar.outdoor_btn.button_pressed, "back on the Stage: Walls shows, Stage alone is lit")
+	for i in 12:
+		if KitFile.serialize(store.doc) == doc0 or not store.undo():
+			break
+	main.select(PackedStringArray())
 	await frames(main, 2)
 	check(KitFile.serialize(store.doc) == doc0, "undone, the kit is as it was")
 

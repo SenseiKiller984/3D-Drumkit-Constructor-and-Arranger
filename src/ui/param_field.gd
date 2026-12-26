@@ -133,6 +133,16 @@ func set_slider_max(v: float) -> void:
 	_syncing = false
 
 
+## Moves a number's slider in steps of `v` (in the stored unit) up from its
+## minimum, such as a deck set's whole decks, without emitting anything; the
+## box still takes any value.
+func set_slider_step(v: float) -> void:
+	_syncing = true
+	slider.step = to_display(v)
+	slider.set_value_no_signal(display_value())
+	_syncing = false
+
+
 ## Applies a value entered in display units (or an option, bool or colour) as
 ## if the user had entered it: clamps, converts once, emits when it changed.
 func set_display_value(v: Variant) -> void:
@@ -297,6 +307,8 @@ func _build_option() -> void:
 func _build_bool() -> void:
 	add_child(label)
 	check = CheckButton.new()
+	if TouchMode.on:
+		check.custom_minimum_size.y = LayoutRules.TOUCH_TARGET
 	add_child(check)
 	check.toggled.connect(func(on: bool) -> void:
 		if not _syncing:
