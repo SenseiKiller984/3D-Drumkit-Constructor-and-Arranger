@@ -131,6 +131,81 @@ func test_snake_leaves_at_the_deck_edge_nearest_the_console() -> void:
 	assert_true(ground.x >= -2.0 - 1e-5 and ground.x <= 4.0 + 1e-5, "on the main block: %s" % ground)
 
 
+## Fix round 0: a riser across the straight way from the stage box to the
+## front edge nearest the console. The snake goes round it on the stage,
+## never under it, nor over it (a floor leg climbs onto what it crosses).
+func test_the_snake_keeps_out_from_under_a_riser() -> void:
+	var s := _metric()
+	s.set_setting("environment.riser.enabled", true)
+	s.set_setting("environment.riser.width", 3.0)
+	s.set_setting("environment.riser.depth", 2.0)
+	s.set_setting("environment.riser.x", -1.5)
+	s.set_setting("environment.riser.z", 0.0)
+	var foh: Dictionary = MicUpGear.console_spot(s.doc, KitWorld.compute(s.doc))[0]
+	var desk := s.add_item("mixing_console", foh)
+	var box := s.add_item("stage_box", KitDoc.floor_placement(-3.6, 2.0, 90.0), {"console": desk})
+	assert_true(desk != "" and box != "", "setup: the console and the stage box")
+	var env: Dictionary = s.doc["environment"]
+	assert_eq(StageSurface.top_at(env, -3.6, 2.0).get("name", ""), "the stage", "setup: the box on the stage, off the riser")
+	var riser := StageSurface.outline(env, ["the riser"])
+	var inner := Rect2(riser.position.x + 0.02, riser.position.z + 0.02, riser.size.x - 0.04, riser.size.z - 0.04)
+	assert_true(_crosses(Vector2(-3.6, 2.0), Vector2(0.0, -3.0), inner), "setup: the riser %s is in the straight way to the front edge" % inner)
+	var pts := _snake(s)
+	var ground := _snake_ground(pts, "round the riser")
+	assert_near(ground.z, -3.0, 1e-5, "down the stage's front edge")
+	for p in pts:
+		assert_false(inner.has_point(Vector2(p.x, p.z)), "no point in the riser's footprint: %s" % p)
+	for i in pts.size() - 1:
+		assert_false(_crosses(Vector2(pts[i].x, pts[i].z), Vector2(pts[i + 1].x, pts[i + 1].z), inner),
+			"no stretch across the riser's footprint: %s to %s" % [pts[i], pts[i + 1]])
+
+
+## Fix round 0: stairs on the front edge just where the snake came down. It
+## comes down the front edge beside them, not onto them.
+func test_the_snake_comes_down_clear_of_the_stairs() -> void:
+	var s := _metric()
+	s.set_setting("environment.stage.build", "decks")
+	var foh: Dictionary = MicUpGear.console_spot(s.doc, KitWorld.compute(s.doc))[0]
+	var desk := s.add_item("mixing_console", foh)
+	var box := s.add_item("stage_box", MicUpGear.box_spot(s.doc, KitWorld.compute(s.doc))[0], {"console": desk})
+	assert_true(desk != "" and box != "", "setup: the console and the stage box")
+	var was := _snake_ground(_snake(s), "setup: with the stairs at the side")
+	assert_near(was.z, -3.0, 1e-5, "setup: down the front edge")
+	var stairs := _first_of(s, "stage_stairs")
+	assert_true(stairs != "", "setup: the stage's stairs")
+	var run := StageStairs.run(0.6)
+	assert_eq(s.set_placement(stairs, KitDoc.floor_placement(was.x, -3.0 - run * 0.5, 0.0)), "", "setup: the stairs moved onto the front edge")
+	var foot := Rect2()
+	for t: Dictionary in s.doc["environment"]["surface"]:
+		if t["id"] == stairs:
+			foot = Rect2(t["x0"], t["z0"], float(t["x1"]) - float(t["x0"]), float(t["z1"]) - float(t["z0"]))
+	assert_true(foot.grow(1e-5).has_point(Vector2(was.x, was.z)), "setup: the stairs %s are where the snake came down" % foot)
+	var ground := _snake_ground(_snake(s), "beside the stairs")
+	assert_near(ground.z, -3.0, 1e-5, "still down the stage's front edge")
+	assert_true(ground.x >= -4.0 - 1e-5 and ground.x <= 4.0 + 1e-5, "on the stage's front edge: %s" % ground)
+	var inside := ground.x > foot.position.x and ground.x < foot.end.x and ground.z > foot.position.y - 1e-5 and ground.z < foot.end.y + 1e-5
+	assert_false(inside, "not onto the stairs %s: %s" % [foot, ground])
+
+
+## Whether the way from `a` to `b` passes through the inside of `r`.
+func _crosses(a: Vector2, b: Vector2, r: Rect2) -> bool:
+	var d := b - a
+	var t0 := 0.0
+	var t1 := 1.0
+	for axis in 2:
+		var lo: float = r.position[axis]
+		var hi: float = r.end[axis]
+		if absf(d[axis]) < 1e-12:
+			if a[axis] <= lo or a[axis] >= hi:
+				return false
+			continue
+		var u := (lo - a[axis]) / d[axis]
+		var v := (hi - a[axis]) / d[axis]
+		t0 = maxf(t0, minf(u, v))
+		t1 = minf(t1, maxf(u, v))
+	return t1 - t0 > 1e-9
+
+
 func test_cables_drop_at_riser_deck_edges() -> void:
 	var s := KitStore.new(StarterKits.build("Rock 5-piece"))
 	s.set_setting("environment.deck_set", "metric")

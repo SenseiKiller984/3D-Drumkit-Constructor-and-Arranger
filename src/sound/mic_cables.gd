@@ -28,6 +28,9 @@ const _STEP := 0.02  # how often the level run tries to drop
 const _PAST_SIDE := 0.02  # the level run gives up this far past the drum's footprint
 const _UNDER := 0.02  # how far below a drum the cable crosses to its mount
 const _NAMES := {"xlr": "XLR mic cable", "snake": "Digital snake (Cat5 / fibre reel)"}
+## The tops of the pieces a stage is climbed by (StageSurface.SOURCES): the
+## snake doesn't come down where they meet the deck's edge.
+static var _WAYS_UP := [StageSurface.SOURCES["stage_stairs"]["name"], StageSurface.SOURCES["loading_ramp"]["name"]]
 
 
 ## One "xlr" run per plugged mic or DI box, then one "snake" run per stage box
@@ -196,7 +199,7 @@ static func _run(kind: String, doc: Dictionary, world: Dictionary, from: String,
 		var deck := StageSurface.top_at(env, here.x, here.y)
 		var level := StageEdges.joined(env["surface"], deck) if not deck.is_empty() else []
 		if not level.is_empty() and not _holds(level, StageSurface.top_at(env, there.x, there.y)):
-			var edge := _nearest_edge(level, there)
+			var edge := _nearest_edge(env, level, there)
 			var way := _deck_way(env, level, here, edge)
 			for i in way.size() - 1:
 				points.append_array(_floor_leg(env, way[i], way[i + 1]))
@@ -451,11 +454,28 @@ static func _holds(tops: Array, top: Dictionary) -> bool:
 	return not top.is_empty() and tops.any(func(t: Dictionary) -> bool: return is_same(t, top) or t == top)
 
 
-## The point of the exposed edges of `tops` (StageEdges) nearest `p`, (x, z).
-static func _nearest_edge(tops: Array, p: Vector2) -> Vector2:
+## The point of the exposed edges of `tops` (StageEdges) nearest `p`, (x, z),
+## off the stretches that stairs or a ramp meet (their footprints, EDGE
+## larger, touch): the snake doesn't come down onto them. Any point of the
+## edges when they meet them all.
+static func _nearest_edge(env: Dictionary, tops: Array, p: Vector2) -> Vector2:
+	var runs := StageEdges.exposed_edges(tops)
+	var ways: Array[Rect2] = []
+	for t: Dictionary in env["surface"]:
+		if _WAYS_UP.has(t["name"]):
+			ways.append(Rect2(t["x0"], t["z0"], float(t["x1"]) - float(t["x0"]), float(t["z1"]) - float(t["z0"])).grow(StageSurface.EDGE))
 	var best := p
 	var best_d := INF
-	for r: Dictionary in StageEdges.exposed_edges(tops):
+	for r: Dictionary in runs:
+		for piece: Array in _off(r["a"], r["b"], ways):
+			var q := Geometry2D.get_closest_point_to_segment(p, piece[0], piece[1])
+			var dd := q.distance_squared_to(p)
+			if dd < best_d:
+				best = q
+				best_d = dd
+	if best_d < INF:
+		return best
+	for r: Dictionary in runs:
 		var q := Geometry2D.get_closest_point_to_segment(p, r["a"], r["b"])
 		var dd := q.distance_squared_to(p)
 		if dd < best_d:
@@ -464,83 +484,212 @@ static func _nearest_edge(tops: Array, p: Vector2) -> Vector2:
 	return best
 
 
+## The stretches [from, to] of the edge run `a`..`b` (along x or z, a first)
+## outside every one of `rects`.
+static func _off(a: Vector2, b: Vector2, rects: Array[Rect2]) -> Array:
+	var axis := 0 if absf(b.x - a.x) >= absf(b.y - a.y) else 1
+	var across := 1 - axis
+	var cut := []  # [lo, hi] along `axis`
+	for r in rects:
+		if a[across] >= r.position[across] and a[across] <= r.end[across] \
+				and r.end[axis] >= a[axis] and r.position[axis] <= b[axis]:
+			cut.append([maxf(r.position[axis], a[axis]), minf(r.end[axis], b[axis])])
+	cut.sort_custom(func(u: Array, v: Array) -> bool: return u[0] < v[0])
+	var out := []
+	var at: float = a[axis]
+	for c: Array in cut:
+		if c[0] > at:
+			out.append([_on_run(a, axis, at), _on_run(a, axis, c[0])])
+		at = maxf(at, c[1])
+	if at < b[axis]:
+		out.append([_on_run(a, axis, at), b])
+	return out
+
+
+## The point of the run through `a` along `axis` at `v` on that axis.
+static func _on_run(a: Vector2, axis: int, v: float) -> Vector2:
+	var q := a
+	q[axis] = v
+	return q
+
+
 ## A way over `level` (StageEdges.joined: tops at one height) from `a` to
 ## `b`, both on it: its corners, from a to b. Straight where that stays on
-## them; else from top to top through the stretches they share (the shortest
-## chain of tops, by their middles), each crossed at its point nearest b,
-## then pulled straight wherever it stays on them.
+## them; else the shortest way between the points where it may turn (_route)
+## that never goes under or over a higher top, pulled straight wherever it
+## stays on them and clear of them. Where higher tops leave no such way (the
+## box's top boxed in by them), the way takes no notice of them.
 static func _deck_way(env: Dictionary, level: Array, a: Vector2, b: Vector2) -> PackedVector2Array:
-	if _stays_on(env, level, a, b):
+	var higher := _higher(env, level)
+	if _stays_on(level, higher, a, b):
 		return PackedVector2Array([a, b])
-	var start := _top_of(level, a)
-	var goal := _top_of(level, b)
-	if start < 0 or goal < 0:
+	var pts := _route(level, higher, a, b, true)
+	if pts.is_empty():
+		pts = _route(level, higher, a, b, false)
+	if pts.is_empty():
 		return PackedVector2Array([a, b])
-	var next := {}  # top -> [[top, lo, hi]]
-	for l: Array in StageEdges.links(level):
-		(next.get_or_add(l[0], []) as Array).append([l[1], l[2], l[3]])
-		(next.get_or_add(l[1], []) as Array).append([l[0], l[2], l[3]])
-	var mids := PackedVector2Array()
-	for t: Dictionary in level:
-		mids.append(Vector2((float(t["x0"]) + float(t["x1"])) * 0.5, (float(t["z0"]) + float(t["z1"])) * 0.5))
-	var dist := {start: 0.0}
-	var came := {}  # top -> [the top before, lo, hi]
-	var done := {}
-	while true:
-		var at := -1
-		for i: int in dist:
-			if not done.has(i) and (at < 0 or dist[i] < dist[at]):
-				at = i
-		if at < 0 or at == goal:
-			break
-		done[at] = true
-		for n: Array in next.get(at, []):
-			var cost: float = dist[at] + mids[at].distance_to(mids[n[0]])
-			if not done.has(n[0]) and cost < dist.get(n[0], INF):
-				dist[n[0]] = cost
-				came[n[0]] = [at, n[1], n[2]]
-	if not dist.has(goal):
-		return PackedVector2Array([a, b])
-	var through := []
-	var i := goal
-	while i != start:
-		var c: Array = came[i]
-		through.push_front(b.clamp(c[1], c[2]))
-		i = c[0]
-	var pts := PackedVector2Array([a])
-	for q: Vector2 in through:
-		pts.append(q)
-	pts.append(b)
 	var out := PackedVector2Array([a])
 	var from := 0
 	while from < pts.size() - 1:
 		var to := pts.size() - 1
-		while to > from + 1 and not _stays_on(env, level, pts[from], pts[to]):
+		while to > from + 1 and not _stays_on(level, higher, pts[from], pts[to]):
 			to -= 1
 		out.append(pts[to])
 		from = to
 	return out
 
 
-## The index of the first of `tops` with `p` on it, or -1.
-static func _top_of(tops: Array, p: Vector2) -> int:
+## The shortest way over `level` from `a` to `b` (A*), from a to b:
+## between the points it may turn at (a, b, and on each stretch two tops of
+## it share, StageEdges.links, the point nearest b and its two ends), each
+## step across one top. With `clear`, no step goes under or over a higher
+## top (_under_higher). Empty when there is none.
+static func _route(level: Array, higher: Array, a: Vector2, b: Vector2, clear: bool) -> PackedVector2Array:
+	if a.is_equal_approx(b):
+		return PackedVector2Array()
+	var points := PackedVector2Array([a, b])
+	var on := [_tops_of(level, a), _tops_of(level, b)]  # the tops each point is on
+	var seen := {}  # a point, to the micrometre -> its index
+	for l: Array in StageEdges.links(level):
+		var lo: Vector2 = l[2]
+		var hi: Vector2 = l[3]
+		for q: Vector2 in [b.clamp(lo, hi), lo, hi]:
+			var key := Vector2i(roundi(q.x * 1e6), roundi(q.y * 1e6))
+			var i: int = seen.get(key, -1)
+			if i < 0:
+				i = points.size()
+				seen[key] = i
+				points.append(q)
+				on.append([])
+			var have: Array = on[i]
+			for t: int in [l[0], l[1]]:
+				if not have.has(t):
+					have.append(t)
+	var by_top := {}
+	for i in points.size():
+		for t: int in on[i]:
+			(by_top.get_or_add(t, []) as Array).append(i)
+	# A step lies on the top it crosses, so only the higher tops over that
+	# top can be in its way.
+	var over := {}
+	if clear:
+		for h: Dictionary in higher:
+			for t: int in by_top:
+				var top: Dictionary = level[t]
+				if float(h["x0"]) < float(top["x1"]) - StageSurface.EDGE and float(h["x1"]) > float(top["x0"]) + StageSurface.EDGE \
+						and float(h["z0"]) < float(top["z1"]) - StageSurface.EDGE and float(h["z1"]) > float(top["z0"]) + StageSurface.EDGE:
+					(over.get_or_add(t, []) as Array).append(h)
+	var dist := {0: 0.0}
+	var came := {}
+	var done := {}
+	# [the way's length so far and on in a straight line to b, a point]: the shortest first.
+	var heap := [[a.distance_to(b), 0]]
+	while not heap.is_empty():
+		var at: int = _pop(heap)[1]
+		if done.has(at):
+			continue
+		if at == 1:
+			break
+		done[at] = true
+		for t: int in on[at]:
+			var check: Array = over.get(t, [])
+			for n: int in by_top[t]:
+				if done.has(n):
+					continue
+				var cost: float = dist[at] + points[at].distance_to(points[n])
+				if cost < dist.get(n, INF) and (check.is_empty() or not _under_higher(check, points[at], points[n])):
+					dist[n] = cost
+					came[n] = at
+					_push(heap, [cost + points[n].distance_to(b), n])
+	if not dist.has(1):
+		return PackedVector2Array()
+	var back := [1]
+	while back[0] != 0:
+		back.push_front(came[back[0]])
+	var out := PackedVector2Array()
+	for i: int in back:
+		out.append(points[i])
+	return out
+
+
+## Puts `entry` ([cost, ...]) into the binary heap `heap`, least cost first.
+static func _push(heap: Array, entry: Array) -> void:
+	heap.append(entry)
+	var i := heap.size() - 1
+	while i > 0:
+		var up := (i - 1) >> 1
+		if heap[up][0] <= entry[0]:
+			break
+		heap[i] = heap[up]
+		i = up
+	heap[i] = entry
+
+
+## Takes the entry of least cost out of the binary heap `heap`.
+static func _pop(heap: Array) -> Array:
+	var first: Array = heap[0]
+	var last: Array = heap.pop_back()
+	if heap.is_empty():
+		return first
+	var i := 0
+	var n := heap.size()
+	while true:
+		var child := 2 * i + 1
+		if child >= n:
+			break
+		if child + 1 < n and heap[child + 1][0] < heap[child][0]:
+			child += 1
+		if heap[child][0] >= last[0]:
+			break
+		heap[i] = heap[child]
+		i = child
+	heap[i] = last
+	return first
+
+
+## The indices of the tops of `tops` with `p` on them.
+static func _tops_of(tops: Array, p: Vector2) -> Array:
+	var out := []
 	for i in tops.size():
 		if StageSurface.contains(tops[i], p.x, p.y):
-			return i
-	return -1
+			out.append(i)
+	return out
+
+
+## The tops pieces stand on of `env` higher than `level`'s (by more than
+## StageEdges.FLUSH): a riser's decks over the stage's.
+static func _higher(env: Dictionary, level: Array) -> Array:
+	var y := float(level[0]["y"])
+	return env["surface"].filter(func(t: Dictionary) -> bool: return t["stand"] and float(t["y"]) > y + StageEdges.FLUSH)
+
+
+## Whether the straight way from `a` to `b` goes under (or over) one of
+## `higher` for more than StageEdges.FLUSH.
+static func _under_higher(higher: Array, a: Vector2, b: Vector2) -> bool:
+	var d := b - a
+	var length := d.length()
+	for t: Dictionary in higher:
+		var span := _clip(a, d, t, -StageSurface.EDGE)
+		if (span.y - span.x) * length > StageEdges.FLUSH:
+			return true
+	return false
 
 
 ## Whether the straight way from `a` to `b` lies on `level` all along (gaps
-## of StageEdges.FLUSH between its tops are no gap) and never under a higher
-## top pieces stand on (a riser's decks on the stage).
-static func _stays_on(env: Dictionary, level: Array, a: Vector2, b: Vector2) -> bool:
+## of StageEdges.FLUSH between its tops are no gap) and never under or over
+## one of `higher` (_higher: a riser's decks on the stage; _under_higher).
+static func _stays_on(level: Array, higher: Array, a: Vector2, b: Vector2) -> bool:
 	var d := b - a
 	var length := d.length()
 	if length < 1e-9:
-		return _top_of(level, a) >= 0
+		return not _tops_of(level, a).is_empty()
 	var gap := StageEdges.FLUSH / length
+	var lo := a.min(b) - Vector2.ONE * StageSurface.EDGE
+	var hi := a.max(b) + Vector2.ONE * StageSurface.EDGE
 	var spans := []
 	for t: Dictionary in level:
+		if float(t["x1"]) < lo.x or float(t["x0"]) > hi.x or float(t["z1"]) < lo.y or float(t["z0"]) > hi.y:
+			continue
 		var span := _clip(a, d, t, StageSurface.EDGE)
 		if span.x <= span.y:
 			spans.append(span)
@@ -552,13 +701,7 @@ static func _stays_on(env: Dictionary, level: Array, a: Vector2, b: Vector2) -> 
 		reached = maxf(reached, span.y)
 	if reached < 1.0 - gap:
 		return false
-	var y := float(level[0]["y"])
-	for t: Dictionary in env["surface"]:
-		if t["stand"] and float(t["y"]) > y + StageEdges.FLUSH:
-			var span := _clip(a, d, t, -StageSurface.EDGE)
-			if (span.y - span.x) * length > StageEdges.FLUSH:
-				return false
-	return true
+	return not _under_higher(higher, a, b)
 
 
 ## The part of the way from `a` along `d` (t from 0 to 1) over top `t`'s
