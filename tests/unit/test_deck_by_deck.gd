@@ -7,6 +7,7 @@ extends TestCase
 const MOVE_ONE := "Choose Deck by deck on the Kit tab to move a single deck."
 const RISER := "The riser is built from its settings on the Kit tab."
 const OVERLAP := "Decks can't overlap."
+const STEPS := "Stairs and ramps can't overlap other stage pieces."
 const BY_HAND_TIP := "Choose Deck by deck on the Kit tab to place these by hand."
 
 
@@ -545,7 +546,10 @@ func test_a_dragged_stage_piece_snaps_in_one_step() -> void:
 	var start: Dictionary = stairs["placement"].duplicate()
 	var was := s.doc.duplicate(true)
 	s.begin_gesture()
-	assert_eq(Interaction.snap_step(s, stairs["id"], start, Vector2(9.0, -0.5), 0.0), "")
+	# On the way, in the 1 m gap between the stage and the wing, stairs up to
+	# the wing's 1 m top would run 1.12 m: through the stage.
+	assert_eq(Interaction.snap_step(s, stairs["id"], start, Vector2(9.0, -0.5), 0.0), STEPS)
+	assert_eq(s.doc, was, "refused on the way")
 	assert_eq(Interaction.snap_step(s, stairs["id"], start, Vector2(11.5, -1.0), 0.0), "")
 	s.end_gesture()
 	var now := KitDoc.find_item(s.doc, stairs["id"])
@@ -1017,3 +1021,77 @@ func test_a_clicked_wing_goes_flush_with_the_stage() -> void:
 	var flush := [absf(r.end.x - stage.position.x), absf(r.position.x - stage.end.x), absf(r.end.y - stage.position.y), absf(r.position.y - stage.end.y)]
 	assert_near(flush.min(), 0.0, 1e-6, "flush against a side (%s)" % r)
 	assert_true(r.grow(1e-3).intersects(stage), "beside the stage, not away from it (%s)" % r)
+
+
+## Asserts the footprint (StageSurface.SOURCES) of stairs or a ramp `id` of
+## `s` lies over no other piece of the stage's structure by more than
+## StageRules.OVERLAP_SLACK each way: their shapes lie inside their
+## footprints, so none goes through it.
+func _steps_clear(s: KitStore, id: String, what: String) -> void:
+	var it := KitDoc.find_item(s.doc, id)
+	var rect_of := func(x: Dictionary) -> Rect2: return (StageSurface.SOURCES[x["type"]]["rect"] as Callable).call(x)
+	var r: Rect2 = rect_of.call(it)
+	for other: Dictionary in s.doc["items"]:
+		if other["id"] == id or not StageRules.STRUCTURE.has(other["type"]) or other["placement"]["kind"] != "floor":
+			continue
+		var o: Rect2 = rect_of.call(other)
+		var across := minf(r.end.x, o.end.x) - maxf(r.position.x, o.position.x)
+		var deep := minf(r.end.y, o.end.y) - maxf(r.position.y, o.position.y)
+		assert_false(across > StageRules.OVERLAP_SLACK and deep > StageRules.OVERLAP_SLACK,
+			"%s: clear of the %s at %s" % [what, other["type"], other["placement"]])
+
+
+## Ctrl+D on the stairs or the ramp: the copy goes edge to edge beside it,
+## as a deck's does, on the first side clear of the stage (the stairs' +X
+## side is the stage itself), with no notice; one undo takes it away.
+func test_copied_stairs_and_ramp_go_beside_them() -> void:
+	var s := _metric()
+	s.set_setting("environment.stage.ramp", true)
+	s.set_setting("environment.stage.build", "decks")
+	var stairs: Dictionary = _of(s, "stage_stairs")[0]
+	var ramp: Dictionary = _of(s, "loading_ramp")[0]
+	_assert_place(stairs["placement"], [-4.0 - StageStairs.run(0.6) * 0.5, 1.5, 90.0], "setup: the stairs at the left edge")
+	_assert_place(ramp["placement"], [2.0, 3.0 + LoadingRamp.run(0.6) * 0.5, 180.0], "setup: the ramp at the back")
+	var cases := [
+		[stairs["id"], [-4.0 - StageStairs.run(0.6) * 1.5, 1.5, 90.0], "the stairs"],
+		[ramp["id"], [2.0 + 1.2, 3.0 + LoadingRamp.run(0.6) * 0.5, 180.0], "the ramp"],
+	]
+	for c: Array in cases:
+		var notices := []
+		var heard := func(t: String) -> void: notices.append(t)
+		s.notice.connect(heard)
+		var was := s.doc.duplicate(true)
+		var copies := s.duplicate_items(PackedStringArray([c[0]]))
+		s.notice.disconnect(heard)
+		assert_eq(copies.size(), 1, "%s: copied" % c[2])
+		assert_eq(notices, [], "%s: with no notice" % c[2])
+		if copies.size() == 1:
+			_assert_place(KitDoc.find_item(s.doc, copies[0])["placement"], c[1], "%s's copy, edge to edge beside it" % c[2])
+			_steps_clear(s, copies[0], "%s's copy" % c[2])
+		assert_true(s.undo())
+		assert_eq(s.doc, was, "%s: one undo takes the copy away" % c[2])
+
+
+## Stairs dragged onto the stage, or into another flight, are refused; a
+## move by keys into the stage stops at its edge; a deck dragged onto the
+## stairs is refused the same.
+func test_stairs_cant_be_dragged_into_a_stage_piece() -> void:
+	var s := _by_hand()
+	var stairs: Dictionary = _of(s, "stage_stairs")[0]
+	var id: String = stairs["id"]
+	var start: Dictionary = stairs["placement"].duplicate()
+	var was := s.doc.duplicate(true)
+	assert_eq(Interaction.snap_step(s, id, start, Vector2(-float(start["x"]), -1.5), 0.0), STEPS, "onto the middle of the stage, out of reach of its edges")
+	assert_eq(s.doc, was, "it stays")
+	# By their real shapes its treads slide under the deck's frame till they
+	# meet its legs, 4 cm in.
+	var went := s.move_floor(PackedStringArray([id]), 1.0, 0.0)
+	assert_true(went.x > 0.04 and went.x <= 0.04 + StageRules.OVERLAP_SLACK + 1e-3, "into the stage, it stops at the deck's legs: %s" % went)
+	assert_eq(s.blocked_by, STEPS)
+	var other := s.add_item("stage_stairs", KitDoc.floor_placement(start["x"], 0.0, 90.0))
+	assert_true(other != "", "setup: another flight along the left edge")
+	_steps_clear(s, other, "setup: the other flight")
+	assert_eq(s.set_placement(other, KitDoc.floor_placement(start["x"], 1.2, 90.0)), STEPS, "into the first flight")
+	var deck := s.add_item("stage_deck", KitDoc.floor_placement(-6.0, 1.5), {"size": "2x1", "height": 0.6})
+	assert_true(deck != "", "setup: a deck clear of the stairs")
+	assert_eq(s.set_placement(deck, KitDoc.floor_placement(-5.0, 1.5)), STEPS, "a deck onto the stairs")

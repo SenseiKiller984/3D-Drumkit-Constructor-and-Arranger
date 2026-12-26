@@ -7,7 +7,8 @@ extends RefCounted
 ## still be edited, as long as no new pair goes through. With the walls on,
 ## the walls stop pieces the same way (RoomFit), and so do the stage's rules
 ## (StageRules.refusal): a piece built for you stays as its settings lay it
-## out, and decks never overlap at one level. Loading, replacing the kit and
+## out, decks never overlap at one level, and stairs and ramps never go
+## through another piece of the stage. Loading, replacing the kit and
 ## undo/redo are never checked. Every kit the store lands has its
 ## surface in step with its decks, and its traps' heights with the surface
 ## (_settle, the last step before an edit lands), so undo and redo bring back
@@ -646,18 +647,18 @@ func duplicate_items(ids: PackedStringArray) -> PackedStringArray:
 ## Why the copies `copied` in `work` (root `root_id`, a copy of `item`) can't
 ## go on, with every check a hand edit gets (_blocked); "" when they can,
 ## moved to where they can. A piece built for you can't be copied anywhere
-## (StageRules.refusal). A deck's, a PA wing's or a dock's copy (STANDING)
-## goes edge to edge beside it, on the first side the store takes
-## (_beside), as they can't overlap; when none, it is refused with the
-## first side's reason. Any other moves to the nearest room (_find_room).
-## `hall` is the hall before the copies went on (_hall_of): it grows round
-## the side or the spot a copy lands at alone.
+## (StageRules.refusal). A deck's, a PA wing's or a dock's copy (STANDING),
+## and a copy of stairs or a ramp (STEPS), goes edge to edge beside it, on
+## the first side the store takes (_beside), as they can't overlap; when
+## none, it is refused with the first side's reason. Any other moves to the
+## nearest room (_find_room). `hall` is the hall before the copies went on
+## (_hall_of): it grows round the side or the spot a copy lands at alone.
 func _copy_refused(work: Dictionary, root_id: String, copied: Dictionary, item: Dictionary, hall: Array) -> String:
 	var refused := StageRules.refusal(doc, work)
-	if refused != "" and refused != StageRules.OVERLAP:
+	if refused != "" and refused != StageRules.OVERLAP and refused != StageRules.STEPS_OVERLAP:
 		return refused  # A piece built for you, wherever its copy goes.
 	var check := {}
-	if _stands(item):
+	if _goes_beside(item):
 		var idx := KitDoc.index_of(work, root_id)
 		var first := ""
 		for spot in _beside(item):
@@ -683,13 +684,15 @@ func _copy_refused(work: Dictionary, root_id: String, copied: Dictionary, item: 
 	return none if _blocked(work, copied, check) != "" else ""
 
 
-## Whether `item` is a deck, a PA wing or a dock on the floor (STANDING).
-static func _stands(item: Dictionary) -> bool:
-	return StageRules.STANDING.has(item["type"]) and item["placement"]["kind"] == "floor"
+## Whether `item`'s copy goes beside it: a deck, a PA wing or a dock
+## (STANDING), stairs or a ramp (STEPS), on the floor.
+static func _goes_beside(item: Dictionary) -> bool:
+	return (StageRules.STANDING.has(item["type"]) or StageRules.STEPS.has(item["type"])) and item["placement"]["kind"] == "floor"
 
 
-## The spots edge to edge beside `item` (_stands), turned as it is: past the
-## +X, -X, +Z and -Z sides of its top (StageSurface.SOURCES, StageDecks.beside).
+## The spots edge to edge beside `item` (_goes_beside), turned as it is:
+## past the +X, -X, +Z and -Z sides of its footprint (StageSurface.SOURCES,
+## StageDecks.beside).
 static func _beside(item: Dictionary) -> Array[Dictionary]:
 	var p: Dictionary = item["placement"]
 	var r: Rect2 = (StageSurface.SOURCES[item["type"]]["rect"] as Callable).call(item)
@@ -704,7 +707,7 @@ func _placement_for_copy(work: Dictionary, item: Dictionary, world: Dictionary) 
 	if RoomPieces.is_room_piece(item):
 		return RoomPieces.copy_placement(work, item)
 	if p["kind"] == "floor":
-		if _stands(item):
+		if _goes_beside(item):
 			return _beside(item)[0]
 		return KitDoc.floor_placement(float(p["x"]) + 0.25, p["z"], p["rot_y"])
 	var parent := KitDoc.find_item(work, p["parent"])
@@ -732,9 +735,10 @@ func _placement_for_copy(work: Dictionary, item: Dictionary, world: Dictionary) 
 	return {}
 
 
-## Mirrors the whole kit, unless that would put pieces through each other
-## (stand legs and pedals are not symmetric). The riser goes with it, and its
-## decks follow it (StageRules.relay); the stage stays where it is.
+## Mirrors the whole kit (KitMirror), unless that would put pieces through
+## each other (stand legs and pedals are not symmetric). The riser goes with
+## it, and its decks follow it (StageRules.relay); the stage, its gear and
+## what is mounted on them stay where they are.
 func mirror_kit() -> void:
 	var work := KitMirror.mirrored(doc)
 	StageRules.relay(work)

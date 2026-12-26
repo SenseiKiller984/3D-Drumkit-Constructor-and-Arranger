@@ -26,7 +26,8 @@ func _init() -> void:
 ## Its bottom chords, for lights' clamps ("bottom_front" toward the
 ## audience, -Z); its top's centre line, where any number of hoists stand
 ## upright; and its bottom's, where one scrim hangs. Each runs its length,
-## so each mirrors onto itself the other way along (KitMirror).
+## so each is its own mirror image the other way along (a mirror of the kit
+## leaves truss where it is: KitMirror).
 func sockets(p: Dictionary) -> Array[Socket]:
 	var h := TrussCommon.length_of(p) * 0.5
 	var trim := float(p["trim"])

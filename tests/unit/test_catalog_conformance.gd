@@ -163,6 +163,8 @@ func _world_points(doc: Dictionary, id: String) -> PackedVector3Array:
 	return out
 
 
+## A stage piece is the setting's, not the kit's: a mirror leaves it, and
+## its every point, where it is.
 func test_mirror_reflects_every_socket_and_strike_point() -> void:
 	for t in PartRegistry.all():
 		var d := _placed_doc(t)
@@ -171,8 +173,9 @@ func test_mirror_reflects_every_socket_and_strike_point() -> void:
 		var before := _world_points(d, "x")
 		var after := _world_points(KitMirror.mirrored(d), "x")
 		assert_eq(before.size(), after.size(), t.id)
+		var stays := Setting.is_stage_type(t.id)
 		for p in before:
-			var want := Vector3(-p.x, p.y, p.z)
+			var want := p if stays else Vector3(-p.x, p.y, p.z)
 			var best := INF
 			for q in after:
 				best = minf(best, q.distance_to(want))

@@ -59,15 +59,5 @@ func build(p: Dictionary) -> Node3D:
 	return root
 
 
-## A 2-way corner is an L, its faces -X and +Z: mirrored across X, its
-## image has them where it is turned 90 - rot_y (its -X face goes where the
-## +Z face's image is, and back). 3-way and 4-way corners are the same
-## either side of their own X.
-func mirror_turn(p: Dictionary, rot_y: float) -> float:
-	if p.get("ways", "2") != "2":
-		return -rot_y
-	return -wrapf(rot_y - 90.0, -180.0, 180.0)
-
-
 func parts_label(p: Dictionary, _display: String) -> String:
 	return "Truss corner, %s-way" % p["ways"]

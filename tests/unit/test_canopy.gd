@@ -582,22 +582,28 @@ func test_parts_rows() -> void:
 			"Scrim wall, %s × %s, %s" % [Units.format_short(6.0, "in"), Units.format_short(4.0, "in"), kind])
 
 
-## The canopy is the same either side of its own X: mirrored, it turns
-## -rot_y, and the scrims on its side walls change sides with it.
+## The canopy and its scrims are the stage's: Mirror leaves them exactly as
+## they are, each scrim hanging where it did on its own wall.
 func test_a_mirrored_canopy_keeps_its_walls() -> void:
 	var s := _outdoor()
 	s.set_setting("environment.stage.build", "decks")
 	var id: String = _canopy(s)["id"]
 	assert_eq(s.set_placement(id, KitDoc.floor_placement(1.0, 0.5, 20.0)), "", "setup: moved and turned by hand")
+	var walls := _walls(s, id)
+	assert_true(walls.size() > 0, "setup: scrims on its walls")
+	var canopy := KitDoc.find_item(s.doc, id).duplicate(true)
 	var before := KitWorld.compute(s.doc)
-	var left: String = _walls(s, id)["left_wall"]["id"]
-	var at: Vector3 = (before["xforms"][left] as Transform3D).origin
-	var m := KitMirror.mirrored(s.doc)
-	StageRules.sync(m)
-	var mp: Dictionary = KitDoc.find_item(m, left)["placement"]
-	assert_eq(mp["socket"], "right_wall", "the left wall's scrim goes to the right wall")
-	var got: Vector3 = (KitWorld.compute(m)["xforms"][left] as Transform3D).origin
-	assert_vec_near(got, Vector3(-at.x, at.y, at.z), 1e-6, "where its mirror image hangs")
+	var stand := s.add_item("snare_stand", KitDoc.floor_placement(1.0, 0.0))
+	assert_true(stand != "", "setup: a stand on the stage")
+	s.mirror_kit()
+	assert_near(float(KitDoc.find_item(s.doc, stand)["placement"]["x"]), -1.0, 1e-9, "the stand mirrors")
+	assert_eq(KitDoc.find_item(s.doc, id), canopy, "the canopy stays as it was")
+	var after := KitWorld.compute(s.doc)
+	for wall: String in walls:
+		var scrim: Dictionary = walls[wall]
+		assert_eq(KitDoc.find_item(s.doc, scrim["id"]), scrim, "the %s's scrim stays on it" % wall)
+		var at: Vector3 = (before["xforms"][scrim["id"]] as Transform3D).origin
+		assert_vec_near((after["xforms"][scrim["id"]] as Transform3D).origin, at, 1e-9, "where it hung")
 
 
 ## Removing the canopy by hand turns its switch off in the same step, so the
@@ -721,8 +727,9 @@ func test_deck_by_deck_stairs_dont_take_a_scrim_down() -> void:
 	s.set_setting("environment.stage.build", "decks")
 	var scrims := _ids(_of(s, "scrim_wall"))
 	assert_eq(scrims.size(), 3, "setup: three scrims")
-	# Stairs centred on the left wall's line, a ramp off the back edge.
-	var stairs := s.add_item("stage_stairs", KitDoc.floor_placement(-4.6, 1.5, 90.0))
+	# Stairs centred on the left wall's line (clear of the stage's own), a
+	# ramp off the back edge.
+	var stairs := s.add_item("stage_stairs", KitDoc.floor_placement(-4.6, -1.5, 90.0))
 	assert_true(stairs != "", "stairs by hand through the left wall")
 	assert_eq(_crossed(s, stairs), ["left_wall"], "setup: the stairs cross the left wall")
 	var ramp := s.add_item("loading_ramp", KitDoc.floor_placement(2.0, 3.0 + LoadingRamp.run(0.6) * 0.5, 180.0))
@@ -733,7 +740,7 @@ func test_deck_by_deck_stairs_dont_take_a_scrim_down() -> void:
 	s.set_setting("environment.stage.width", 10.0)
 	s.set_setting("environment.stage.ramp", true)
 	s.set_setting("environment.riser.enabled", true)
-	assert_eq(s.set_placement(stairs, KitDoc.floor_placement(-4.6, 1.0, 90.0)), "", "the stairs moved along the wall")
+	assert_eq(s.set_placement(stairs, KitDoc.floor_placement(-4.6, -1.0, 90.0)), "", "the stairs moved along the wall")
 	s.update_params(_canopy(s)["id"], {"clear": 7.0})
 	assert_near(float(_canopy(s)["params"]["clear"]), 7.0, 1e-9, "setup: the canopy edited")
 	assert_eq(_crossed(s, stairs), ["left_wall"], "setup: still through the left wall")
@@ -745,8 +752,8 @@ func test_deck_by_deck_stairs_dont_take_a_scrim_down() -> void:
 func test_deck_by_deck_canopy_leaves_the_stairs_wall_open() -> void:
 	var s := _outdoor(false)
 	s.set_setting("environment.stage.build", "decks")
-	var stairs := s.add_item("stage_stairs", KitDoc.floor_placement(-4.6, 1.5, 90.0))
-	assert_true(stairs != "", "setup: stairs by hand where the left wall will be")
+	var stairs := s.add_item("stage_stairs", KitDoc.floor_placement(-4.6, -1.5, 90.0))
+	assert_true(stairs != "", "setup: stairs by hand where the left wall will be, clear of the stage's own")
 	s.set_setting("environment.stage.canopy", true)
 	_assert_size(_canopy(s), [9.2, 7.2, 6.0, 0.0, 0.0, 0.0], "round the decks")
 	assert_eq(_crossed(s, stairs), ["left_wall"], "setup: the stairs cross the left wall")

@@ -19,6 +19,11 @@ const OVERLAP_SLACK := 0.01
 ## The pieces with a top to stand on at their own height: none of them may go
 ## through another at one level (OVERLAP).
 const STANDING := ["stage_deck", "pa_wing", "loading_dock"]
+## The pieces a stage is climbed by: stairs and ramps stand on the ground at
+## a top's edge, and can't go through another piece of the structure
+## (STEPS_OVERLAP).
+const STEPS := ["stage_stairs", "loading_ramp"]
+const STEPS_OVERLAP := "Stairs and ramps can't overlap other stage pieces."
 ## A first visit's stage, [width, depth] in metres: 8 × 6 m, or 24 × 20 ft.
 const FIRST_SIZE := {"metric": [8.0, 6.0], "imperial": [7.3152, 6.096]}
 
@@ -316,6 +321,8 @@ static func _add_built(doc: Dictionary, fresh: Array, specs: Array[Dictionary], 
 ##   each other at one level, their footprints overlapping by more than
 ##   OVERLAP_SLACK each way and their tops less than a deck's frame
 ##   (StageDecks.THICKNESS) apart: OVERLAP;
+## - stairs or a ramp newly through another piece of the structure, or one
+##   newly through them (steps_through): STEPS_OVERLAP;
 ## - a roof canopy new indoors, or a truss piece, tower or hoist newly at
 ##   fault: through the ceiling, the roof or the stage, a tower on the
 ##   stage, a hoist with nothing to hang from (StageRig.refusal).
@@ -342,6 +349,8 @@ static func refusal(before: Dictionary, after: Dictionary) -> String:
 				if _built(after, kind) != _built(laid, kind):
 					return {"stage": MOVE_ONE, "canopy": CANOPY_OWN}.get(kind, RISER_OWN)
 	var overlap := _top_overlap(before, after)
+	if overlap == "":
+		overlap = _steps_overlap(before, after)
 	return overlap if overlap != "" else StageRig.refusal(before, after)
 
 
@@ -374,6 +383,72 @@ static func _top_overlap(before: Dictionary, after: Dictionary) -> String:
 				if a.is_empty() or b.is_empty() or not through(a, b):
 					return OVERLAP
 	return ""
+
+
+## STEPS_OVERLAP when, of the structure's pieces (STRUCTURE) on the floor of
+## `after`, one new or changed since `before` and another, one of them
+## stairs or a ramp (STEPS), are through each other (steps_through), and
+## the two weren't so in `before`; else "".
+static func _steps_overlap(before: Dictionary, after: Dictionary) -> String:
+	var was := {}
+	for it: Dictionary in before["items"]:
+		if STRUCTURE.has(it["type"]) and it["placement"]["kind"] == "floor":
+			was[it["id"]] = it
+	var pieces: Array = []
+	var moved: Array[int] = []
+	var steps := false
+	for it: Dictionary in after["items"]:
+		if not STRUCTURE.has(it["type"]) or it["placement"]["kind"] != "floor":
+			continue
+		steps = steps or STEPS.has(it["type"])
+		if was.get(it["id"], {}) != it:
+			moved.append(pieces.size())
+		pieces.append(it)
+	if not steps:
+		return ""
+	for i in moved:
+		var a: Dictionary = pieces[i]
+		for j in pieces.size():
+			var b: Dictionary = pieces[j]
+			if j == i or not (STEPS.has(a["type"]) or STEPS.has(b["type"])) or not steps_through(a, b):
+				continue
+			var wa: Dictionary = was.get(a["id"], {})
+			var wb: Dictionary = was.get(b["id"], {})
+			if wa.is_empty() or wb.is_empty() or not steps_through(wa, wb):
+				return STEPS_OVERLAP
+	return ""
+
+
+## Whether `a` and `b`, pieces of the structure (STRUCTURE) on the floor, go
+## through each other by their real shapes (Overlap.shapes_of), standing on
+## the ground as KitWorld places them: two shapes sunk into each other by
+## more than OVERLAP_SLACK, so stairs that meet a deck's edge don't count.
+static func steps_through(a: Dictionary, b: Dictionary) -> bool:
+	var ta := PartRegistry.get_type(a["type"])
+	var tb := PartRegistry.get_type(b["type"])
+	if ta == null or tb == null:
+		return false
+	var xa := _on_ground(a)
+	var xb := _on_ground(b)
+	var ba := ModelShapes.bounds_of(ta, a["params"])
+	var bb := ModelShapes.bounds_of(tb, b["params"])
+	if ba.is_empty() or bb.is_empty() or (xa * (ba["center"] as Vector3)).distance_to(xb * (bb["center"] as Vector3)) \
+			> float(ba["radius"]) + float(bb["radius"]):
+		return false
+	var m := OVERLAP_SLACK * 0.5
+	for sa: Dictionary in Overlap.shapes_of(a, ta, xa):
+		for sb: Dictionary in Overlap.shapes_of(b, tb, xb):
+			if (sa["bc"] as Vector3).distance_to(sb["bc"]) <= float(sa["br"]) + float(sb["br"]) \
+					and Overlap.gjk(Overlap.shrunk(sa, m), Overlap.shrunk(sb, m)):
+				return true
+	return false
+
+
+## Where piece `it`, standing on the ground (PartType.on_ground), is in the
+## world: at its floor placement, at y 0 (KitWorld).
+static func _on_ground(it: Dictionary) -> Transform3D:
+	var p: Dictionary = it["placement"]
+	return Transform3D(Basis(Vector3.UP, deg_to_rad(float(p["rot_y"]))), Vector3(float(p["x"]), 0.0, float(p["z"])))
 
 
 ## Whether `a` and `b`, each a deck, a PA wing or the loading dock

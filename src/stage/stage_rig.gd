@@ -16,16 +16,18 @@ const NO_ANCHOR := "Outdoors a chain hoist hangs from the roof canopy's grid."
 const OUTDOORS := "The roof canopy is for the Outdoor setting."
 const ONE_CANOPY := "The kit already has a roof canopy."
 ## The rig: truss pieces, towers and hoists, which sync keeps in step with
-## each other and refusal checks (_fault).
+## each other and refusal checks (_faults).
 const RIG := ["box_truss", "truss_corner", "truss_tower", "chain_hoist"]
 
 
 ## Why `after`, an edit of the kit `before`, can't be made, or "":
 ## - a roof canopy new in a setting not outdoors: OUTDOORS;
-## - the first fault (_fault) of a truss piece, tower or hoist of `after`
+## - the first fault (_faults) of a truss piece, tower or hoist of `after`
 ##   that it didn't have in `before` (a piece new, moved, with a deck
-##   raised under it or a roof lowered over it). One that was already at
-##   fault so (a file made elsewhere) doesn't stop an edit.
+##   raised under it or a roof lowered over it). The faults it already had
+##   (a file made elsewhere, a hall lowered over it) don't stop an edit, but
+##   every other still does: a tower through a lowered ceiling still can't
+##   go onto the stage.
 static func refusal(before: Dictionary, after: Dictionary) -> String:
 	if not Setting.is_outdoor(after["environment"]):
 		var had := {}
@@ -38,19 +40,20 @@ static func refusal(before: Dictionary, after: Dictionary) -> String:
 	var lids := canopies(after)
 	for it: Dictionary in after["items"]:
 		if RIG.has(it["type"]):
-			var fault := _fault(after, it, lids)
-			if fault != "":
-				faults[it["id"]] = fault
+			var found := _faults(after, it, lids)
+			if not found.is_empty():
+				faults[it["id"]] = found
 	if faults.is_empty():
 		return ""
 	var was := {}
 	var lids_before := canopies(before)
 	for it: Dictionary in before["items"]:
 		if faults.has(it["id"]):
-			was[it["id"]] = _fault(before, it, lids_before)
+			was[it["id"]] = _faults(before, it, lids_before)
 	for it: Dictionary in after["items"]:
-		if faults.has(it["id"]) and was.get(it["id"], "") != faults[it["id"]]:
-			return faults[it["id"]]
+		for fault: String in faults.get(it["id"], []):
+			if not (was.get(it["id"], []) as Array).has(fault):
+				return fault
 	return ""
 
 
@@ -78,11 +81,11 @@ static func canopies(doc: Dictionary) -> Array[Dictionary]:
 	return out
 
 
-## What is wrong with `it`, a truss piece, tower or hoist of `doc` (with
-## roof canopies `lids`, canopies), or "":
+## Everything wrong with `it`, a truss piece, tower or hoist of `doc` (with
+## roof canopies `lids`, canopies), in this order; none when nothing is:
 ## - a truss piece whose top is over the lid indoors: CEILING; outdoors over
-##   the lowest canopy its footprint reaches under (by more than a
-##   micrometre): ROOF. A box truss carrying a hoist counts the hoist's body
+##   the lowest canopy its footprint reaches under: ROOF (over, as
+##   _over_lid has it). A box truss carrying a hoist counts the hoist's body
 ##   (ChainHoist.BODY) in its top, so the hoist's chain is never less than
 ##   nothing;
 ## - one whose trim is under a standing top of the surface its footprint
@@ -92,14 +95,17 @@ static func canopies(doc: Dictionary) -> Array[Dictionary]:
 ##   lowest canopy over its spot: ROOF;
 ## - a tower whose base plate reaches over a standing top: TOWER_ON_GROUND;
 ## - outdoors, a hoist with nothing to hang from (hoist_anchor): NO_ANCHOR.
-static func _fault(doc: Dictionary, it: Dictionary, lids: Array[Dictionary]) -> String:
+static func _faults(doc: Dictionary, it: Dictionary, lids: Array[Dictionary]) -> Array[String]:
+	var out: Array[String] = []
 	var env: Dictionary = doc["environment"]
 	var p: Dictionary = it["params"]
 	var outdoor := Setting.is_outdoor(env)
 	if it["type"] == "chain_hoist":
-		return NO_ANCHOR if outdoor and is_nan(_hoist_top(doc, it, lids)) else ""
+		if outdoor and is_nan(_hoist_top(doc, it, lids)):
+			out.append(NO_ANCHOR)
+		return out
 	if it["placement"]["kind"] != "floor":
-		return ""
+		return out
 	var low := 0.0
 	var top := 0.0
 	var pts: PackedVector2Array
@@ -116,14 +122,40 @@ static func _fault(doc: Dictionary, it: Dictionary, lids: Array[Dictionary]) -> 
 		pts = TrussCommon.corners(it, TrussCommon.size_of(it))
 		if outdoor:
 			lid = _lid(lids, func(c: Dictionary) -> bool: return TrussCommon.overlaps(pts, c["pts"], StageSurface.EDGE))
-	if top > lid + StageSurface.EDGE:
-		return ROOF if outdoor else CEILING
+	if _over_lid(top, lid):
+		out.append(ROOF if outdoor else CEILING)
 	for t: Dictionary in env.get("surface", []):
 		if t["stand"] and float(t["y"]) > low + StageSurface.EDGE:
 			var r := Rect2(t["x0"], t["z0"], float(t["x1"]) - float(t["x0"]), float(t["z1"]) - float(t["z0"]))
 			if TrussCommon.reaches_over(pts, r, StageSurface.EDGE):
-				return TOWER_ON_GROUND if it["type"] == "truss_tower" else THROUGH_STAGE
-	return ""
+				out.append(TOWER_ON_GROUND if it["type"] == "truss_tower" else THROUGH_STAGE)
+				break
+	return out
+
+
+## Whether a top at `top` is over a lid at `lid`: by more than a micrometre.
+static func _over_lid(top: float, lid: float) -> bool:
+	return top > lid + StageSurface.EDGE
+
+
+## Whether `it`, a truss piece, tower or hoist of `doc`, goes through the
+## hall's ceiling: indoors (the setting's own room height, whether the walls
+## show or not), its own top over it as _faults has it (_over_lid). A truss
+## piece's own top is its box's, a tower's its height, a hoist's its body's
+## on its truss (ChainHoist.BODY): a truss whose hoist goes through is not
+## through itself. Outdoors, or for a hoist on no truss on the floor, false.
+static func through_ceiling(doc: Dictionary, it: Dictionary) -> bool:
+	var env: Dictionary = doc["environment"]
+	if Setting.is_outdoor(env):
+		return false
+	var top := NAN
+	if it["type"] == "chain_hoist":
+		var spot: Variant = _hoist_spot(doc, it)
+		if spot != null:
+			top = (spot as Vector3).y + ChainHoist.BODY.y
+	elif it["placement"]["kind"] == "floor":
+		top = float(it["params"]["height"]) if it["type"] == "truss_tower" else float(it["params"]["trim"]) + TrussCommon.SIZE
+	return not is_nan(top) and _over_lid(top, float(env["room"]["height"]))
 
 
 ## The lowest clear height of `lids` (canopies) that `over` (Callable(lid)

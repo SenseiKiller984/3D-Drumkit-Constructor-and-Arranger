@@ -102,8 +102,9 @@ static func wall_length(p: Dictionary, socket_id: String) -> float:
 ## The front and back beams' bottom chords toward the stage, for lights'
 ## clamps, between the towers; and its walls along the grid's bottom outer
 ## edges, a scrim's half-thickness out, where one scrim each hangs. The
-## beams and the back wall mirror onto themselves the other way along, the
-## sides onto each other (KitMirror).
+## beams and the back wall are their own mirror images the other way along,
+## the sides each other's (a mirror of the kit leaves the canopy where it
+## is: KitMirror).
 func sockets(p: Dictionary) -> Array[Socket]:
 	var s := TrussCommon.SIZE
 	var w := float(p["width"]) * 0.5

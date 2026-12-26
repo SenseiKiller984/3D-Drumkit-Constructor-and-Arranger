@@ -443,57 +443,6 @@ func test_truss_parts_rows() -> void:
 	assert_eq(PartRegistry.get_type("box_truss").parts_label({"length": "0.5", "trim": 5.0}, "in"), "Box truss, 0.5 m")
 
 
-## A hoist mirrors with its truss: a truss across the centre line mirrors
-## onto itself, so what hangs on it goes to the other end.
-func test_a_mirrored_hoist_stays_where_it_hangs() -> void:
-	var d := KitDoc.new_doc()
-	var truss := _item("box_truss", {"length": "3"})
-	truss["id"] = "truss"
-	truss["placement"] = KitDoc.floor_placement(1.0, -2.0, 20.0)
-	d["items"].append(truss)
-	d["items"].append({"id": "hoist", "type": "chain_hoist", "params": PartRegistry.get_type("chain_hoist").defaults(),
-		"placement": KitDoc.mount_placement("truss", "top_pick", 0.3, 15.0), "locked": false})
-	var at: Vector3 = (KitWorld.compute(d)["xforms"]["hoist"] as Transform3D).origin
-	var m := KitMirror.mirrored(d)
-	assert_near(float(KitDoc.find_item(m, "hoist")["placement"]["along"]), 0.7, 1e-9, "the other way along")
-	var got: Vector3 = (KitWorld.compute(m)["xforms"]["hoist"] as Transform3D).origin
-	assert_vec_near(got, Vector3(-at.x, at.y, at.z), 1e-6, "where its mirror image hangs")
-
-
-## A corner and the truss on each of its open faces, mirrored: every joint
-## still meets. A 2-way corner is an L, not the same either side of its own
-## X, so it turns 90 - rot_y; 3-way and 4-way corners are, and turn -rot_y.
-func test_a_mirrored_corner_still_joins_its_truss() -> void:
-	for ways: String in ["2", "3", "4"]:
-		for rot: float in [0.0, 30.0, -120.0]:
-			var d := KitDoc.new_doc()
-			var corner := _item("truss_corner", {"ways": ways})
-			corner["id"] = "corner"
-			corner["placement"] = KitDoc.floor_placement(0.5, -2.0, rot)
-			d["items"].append(corner)
-			var ids: Array[String] = []
-			for f in TrussCommon.faces(corner):
-				var out: Vector2 = f["out"]
-				var at: Vector2 = (f["at"] as Vector2) + out * 0.5
-				var truss := _item("box_truss", {"length": "1"})
-				truss["id"] = "truss%d" % ids.size()
-				truss["placement"] = KitDoc.floor_placement(at.x, at.y, TrussCommon.heading(out))
-				d["items"].append(truss)
-				ids.append(truss["id"])
-			var what := "%s-way at %s°" % [ways, rot]
-			for id in ids:
-				assert_true(TrussCommon.meets(TrussCommon.faces(KitDoc.find_item(d, id)), TrussCommon.faces(corner)), "setup: %s, %s on it" % [what, id])
-			var m := KitMirror.mirrored(d)
-			var mc := KitDoc.find_item(m, "corner")
-			var want := 90.0 - rot if ways == "2" else -rot
-			assert_near(wrapf(float(mc["placement"]["rot_y"]) - want, -180.0, 180.0), 0.0, 1e-9, "%s turns to %s°" % [what, want])
-			for id in ids:
-				assert_true(TrussCommon.meets(TrussCommon.faces(KitDoc.find_item(m, id)), TrussCommon.faces(mc)), "%s, mirrored: %s still meets it" % [what, id])
-			assert_eq(TrussCommon.free_faces(m, "").size(), ids.size(), "%s, mirrored: only the trusses' far ends are free" % what)
-			var back := KitDoc.find_item(KitMirror.mirrored(m), "corner")
-			assert_near(wrapf(float(back["placement"]["rot_y"]) - rot, -180.0, 180.0), 0.0, 1e-9, "%s mirrored twice turns back" % what)
-
-
 ## A tower is as tall as its height: indoors it can't go through the
 ## ceiling either (the hall's height, walls on or off).
 func test_a_tower_cant_go_through_the_ceiling() -> void:
@@ -515,3 +464,30 @@ func test_a_tower_cant_go_through_the_ceiling() -> void:
 	assert_true(float(_params(s, tower)["height"]) <= 6.0 + 1e-6, "it stops at the ceiling: %s" % _params(s, tower)["height"])
 	var out := _metric("outdoor")
 	assert_eq(out.try_add([{"type": "truss_tower", "params": {"height": 10.0}, "placement": KitDoc.floor_placement(6.0, -8.0)}])["reason"], "", "outdoors there's no ceiling")
+
+
+## Every fault of a truss piece or tower counts (StageRig): one already
+## through a lowered ceiling still can't take a new fault. A tower through
+## it can't be dragged onto the stage, and a move by keys stops with its base
+## plate off it; truss through it can't be moved into a deck. On the ground,
+## with only the fault they had, they still move.
+func test_a_rig_piece_through_the_ceiling_refuses_a_new_fault() -> void:
+	var s := _metric()
+	var tower := _add(s, "truss_tower", 6.0, 0.0, {"height": 6.0})
+	s.set_setting("environment.room.height", 5.0)
+	assert_near(float(s.doc["environment"]["room"]["height"]), 5.0, 1e-9, "setup: the hall lowered under the tower")
+	assert_eq(s.set_placement(tower, KitDoc.floor_placement(0.0, 0.0)), ON_GROUND, "dragged onto the stage")
+	_assert_place(KitDoc.find_item(s.doc, tower)["placement"], [6.0, 0.0, 0.0], "it stays")
+	s.move_floor(PackedStringArray([tower]), -6.0, 0.0)
+	assert_eq(s.blocked_by, ON_GROUND, "moved toward the stage")
+	var x := float(KitDoc.find_item(s.doc, tower)["placement"]["x"])
+	assert_true(x >= 4.4 - 1e-6 and x < 4.42, "it stops with its base plate at the stage's edge: %s" % x)
+	assert_eq(s.set_placement(tower, KitDoc.floor_placement(6.5, -1.0)), "", "on the ground it still moves")
+	var d := _metric()
+	d.set_setting("environment.stage.build", "decks")
+	var truss := _add(d, "box_truss", 0.0, -5.0, {"trim": 1.8, "length": "1"})
+	_add(d, "stage_deck", 0.0, -6.5, {"size": "2x1", "height": 2.0})
+	d.set_setting("environment.room.height", 2.0)
+	assert_near(float(d.doc["environment"]["room"]["height"]), 2.0, 1e-9, "setup: a 2 m hall over the truss's 2.09 m top")
+	assert_eq(d.set_placement(truss, KitDoc.floor_placement(0.0, -6.5)), THROUGH_STAGE, "moved into a 2 m deck")
+	assert_eq(d.set_placement(truss, KitDoc.floor_placement(0.5, -5.0)), "", "moved on the ground")

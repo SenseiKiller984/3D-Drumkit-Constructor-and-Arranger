@@ -1,10 +1,11 @@
 class_name KitWarnings
 ## Every planning warning for a kit: reach, overlaps, values beyond real
 ## hardware (free mode), cables too short for their run, pieces that don't
-## fit in the room, mics plugged in where there is no room for them and mics
-## where the sticks come down or a cymbal swings. Warnings never block
-## anything; they are shown in the status bar, the properties panel and as a
-## tint on the pieces.
+## fit in the room, mics plugged in where there is no room for them, mics
+## where the sticks come down or a cymbal swings, and on a stage pieces on
+## two levels or half off it and truss through the ceiling (StageChecks).
+## Warnings never block anything; they are shown in the status bar, the
+## properties panel and as a tint on the pieces.
 
 
 static func compute(doc: Dictionary, world: Dictionary) -> Array[Dictionary]:
@@ -14,6 +15,7 @@ static func compute(doc: Dictionary, world: Dictionary) -> Array[Dictionary]:
 	out.append_array(ranges(doc))
 	out.append_array(cables(doc, world))
 	out.append_array(RoomFit.warnings(doc, world))
+	out.append_array(StageChecks.check(doc, world))
 	out.append_array(Patch.warnings(doc))
 	out.append_array(MicChecks.check(doc, world))
 	return out

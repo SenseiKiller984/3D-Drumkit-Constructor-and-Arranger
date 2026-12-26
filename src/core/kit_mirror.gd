@@ -2,21 +2,29 @@ class_name KitMirror
 ## Mirrors a kit across the throne's centre line (left-handed ↔ right-handed).
 
 
+## `doc` mirrored: each of the kit's pieces and the riser's x across the
+## first throne's centre line (x 0 with none on the floor). The setting's
+## pieces stay exactly where they are (Setting.setting_pieces): the room's,
+## the stage's (its decks, stairs, ramps, dock, PA wings, truss, towers,
+## hoists, canopy and scrims) and whatever is mounted on one of them. A deck
+## built for the riser is the stage's too: the riser lays its decks out
+## again at its new x (StageRules.relay), and what stands on them follows
+## the surface under it (KitWorld).
 static func mirrored(doc: Dictionary) -> Dictionary:
 	var d: Dictionary = doc.duplicate(true)
 	var c := 0.0
 	var throne := KitDoc.first_throne(doc)
 	if not throne.is_empty() and throne["placement"]["kind"] == "floor":
 		c = float(throne["placement"]["x"])
+	var stays := Setting.setting_pieces(doc)
 	for it in d["items"]:
-		var p: Dictionary = it["placement"]
-		# Room pieces belong to the room, which isn't mirrored.
-		if RoomPieces.is_room_piece(it):
+		if stays.has(it["id"]):
 			continue
+		var p: Dictionary = it["placement"]
 		var t := PartRegistry.get_type(it["type"])
 		if p["kind"] == "floor":
 			p["x"] = 2.0 * c - float(p["x"])
-			p["rot_y"] = t.mirror_turn(it["params"], float(p["rot_y"])) if t != null else -float(p["rot_y"])
+			p["rot_y"] = -float(p["rot_y"])
 		else:
 			p["spin"] = -float(p["spin"])
 			var parent := KitDoc.find_item(doc, p["parent"])
@@ -27,10 +35,6 @@ static func mirrored(doc: Dictionary) -> Dictionary:
 					p["socket"] = s.mirror_id
 				if s != null and s.kind == Socket.HOOP:
 					p["along"] = fposmod(1.0 - float(p["along"]), 1.0)  # round the other way
-				elif s != null and s.is_tube() and s.mirror_id == s.id:
-					# A tube or line that mirrors onto itself runs across the
-					# centre line (a truss's chords): the other way along it.
-					p["along"] = 1.0 - float(p["along"])
 		if t != null:
 			it["params"] = mirror_params(t.params, it["params"])
 	var riser: Dictionary = d["environment"]["riser"]
