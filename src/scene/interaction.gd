@@ -30,7 +30,8 @@ const BLOCK_TOAST_M := 0.05
 const BLOCK_TOAST_DEG := 5.0
 
 var selection := PackedStringArray()
-## The selected pieces laid out for you, as built_of had them when selected.
+## The selected pieces laid out for you, as built_of had them at the last
+## select or change (kept).
 var _built_selected := {}
 var store: KitStore
 var kit_view: KitView
@@ -297,9 +298,17 @@ func select(ids: PackedStringArray) -> void:
 	selection_changed.emit(ids)
 
 
-## The selection as it stands in the kit now, after an edit (kept_after).
-func kept() -> PackedStringArray:
-	return kept_after(store.doc, selection, _built_selected)
+## The selection as it stands in the kit after a change with `reason`
+## (KitStore.changed): kept_after, which then notes afresh which of those
+## pieces are built for you, since an undo can build a selected deck for you
+## again. A kit loaded (opened, new, a starter) starts with nothing selected.
+func kept(reason: String) -> PackedStringArray:
+	if reason == "load":
+		_built_selected = {}
+		return PackedStringArray()
+	var out := kept_after(store.doc, selection, _built_selected)
+	_built_selected = built_of(store.doc, out)
+	return out
 
 
 func toggle(id: String) -> void:

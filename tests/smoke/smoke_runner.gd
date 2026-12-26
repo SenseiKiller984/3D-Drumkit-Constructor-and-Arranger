@@ -1334,6 +1334,53 @@ static func _stage_controls(main: Node) -> void:
 	for i in 12:
 		if KitFile.serialize(store.doc) == doc0 or not store.undo():
 			break
+	check(KitFile.serialize(store.doc) == doc0, "undone, the kit is as it was before the stage")
+	# On a first stage, a deck clicked Deck by deck that an undo builds for
+	# you again: its page is the stage's settings, and it outlives a slider
+	# that takes the deck away (the selection goes to a deck still there). A
+	# kit opened starts with nothing selected.
+	store.set_setting("environment.deck_set", "metric")
+	await _click(main, main.toolbar.stage_btn)
+	choose.call("environment.stage.build", "decks")
+	await frames(main, 2)
+	var own := ""
+	for it: Dictionary in store.doc["items"]:
+		if it["type"] == "stage_deck" and not it.has("built"):
+			own = it["id"]
+	main.select(PackedStringArray([own]))
+	await frames(main, 2)
+	check(own != "" and main.properties.field("size") != null, "Deck by deck, a deck of your own on its own page")
+	store.undo()
+	await frames(main, 2)
+	var page: KitSettingsPanel = main.properties.settings_panel()
+	check(store.doc["environment"]["stage"]["build"] == "auto" and main.selection == PackedStringArray([own]) and page != null, "an undo builds it for you again, still selected: the stage's settings")
+	var width: ParamField = row.call("environment.stage.width")
+	check(width != null, "with the Stage width slider")
+	if width != null:
+		width.edit_started.emit()
+		width.set_display_value(width.to_display(width.value - 2.0))
+		await frames(main, 2)
+		check(KitDoc.index_of(store.doc, own) < 0, "a stage 2 m narrower takes the deck away")
+		var kept_up: bool = main.properties.settings_panel() == page and is_instance_valid(width) and width.is_inside_tree()
+		check(main.selection.size() == 1 and kept_up, "the page and its slider stay up, on a deck still there (%s)" % main.selection)
+		if is_instance_valid(width):
+			width.edit_finished.emit()
+		await frames(main, 1)
+	var path := "user://smoke_stage.drumkit.json"
+	var built_deck := ""
+	for it: Dictionary in store.doc["items"]:
+		if it["type"] == "stage_deck" and it.get("built", "") == "stage":
+			built_deck = it["id"]
+	main.select(PackedStringArray([built_deck]))
+	await frames(main, 1)
+	check(built_deck != "" and main.selection.size() == 1, "a built deck selected before Open")
+	check(main.file_actions.save_path(path) == "", "saved " + path)
+	check(main.file_actions.open_path(path) == "", "reopened " + path)
+	await frames(main, 2)
+	check(main.selection.is_empty(), "a kit opened starts with nothing selected (%s)" % main.selection)
+	for i in 20:
+		if KitFile.serialize(store.doc) == doc0 or not store.undo():
+			break
 	main.select(PackedStringArray())
 	await frames(main, 2)
 	check(KitFile.serialize(store.doc) == doc0, "undone, the kit is as it was")

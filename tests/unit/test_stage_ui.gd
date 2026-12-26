@@ -450,56 +450,116 @@ func test_on_touch_a_built_deck_opens_the_stage_settings() -> void:
 	_free()
 
 
+## Main's wiring of the selection, for a panel: Interaction owns it, the
+## panel shows it, and every change keeps what it can of it (Interaction.kept),
+## then refreshes the panel. Returns the Interaction; _unwire undoes it.
+func _wire(s: KitStore, p: PropertiesPanel) -> Interaction:
+	var inter := Interaction.new()
+	inter.store = s
+	inter.selection_changed.connect(p.show_selection)
+	var follow := func(reason: String) -> void:
+		var kept := inter.kept(reason)
+		if kept != inter.selection:
+			inter.select(kept)
+		p.refresh()
+	inter.set_meta("follow", follow)
+	s.changed.connect(follow)
+	return inter
+
+
+func _unwire(s: KitStore, inter: Interaction) -> void:
+	s.changed.disconnect(inter.get_meta("follow"))
+	inter.free()
+
+
+func _stage_decks(s: KitStore) -> Array:
+	return s.doc["items"].filter(func(it: Dictionary) -> bool: return it.get("built", "") == "stage" and it["type"] == "stage_deck")
+
+
 ## The stage's settings page outlives a stage slider that takes decks away,
 ## the selected one among them: the selection moves to a deck still there
-## (as main keeps it: Interaction.kept), so the same page, and the
-## slider on it, stay up. On the desktop and on touch.
+## (Interaction.kept), so the same page, and the slider on it, stay up. On
+## the desktop and on touch; with the deck clicked while Built for you, and
+## with one clicked Deck by deck that an undo then builds for you again (also
+## after a redo). No redo builds a selected deck for you: the way to Built
+## for you lays new decks.
 func test_the_stage_page_outlives_a_slider_that_takes_its_deck() -> void:
 	for touch in [false, true]:
+		for path in ["clicked", "undo", "redo, then undo"]:
+			var s := _store("stage")
+			var last: String = _stage_decks(s)[-1]["id"]
+			if path != "clicked":
+				s.set_setting("environment.stage.build", "decks")
+			if path == "redo, then undo":
+				s.undo()
+				s.redo()
+			var p := PropertiesPanel.new()
+			p.kit_when_empty = not touch
+			_keep(p)
+			p.bind(s)
+			var inter := _wire(s, p)
+			var at := "touch %s, %s:" % [touch, path]
+			inter.select(PackedStringArray([last]))
+			if path != "clicked":
+				assert_true(p.field("size") != null, "%s setup: the deck is your own, on its own page" % at)
+				s.undo()
+				assert_eq(s.doc["environment"]["stage"]["build"], "auto", "%s setup: built for you again" % at)
+				assert_eq(p.selection, PackedStringArray([last]), "%s setup: the deck still selected" % at)
+			var decks := _stage_decks(s)
+			var page := p.settings_panel()
+			assert_eq(s.doc["environment"]["stage"]["width"], 8.0, "%s setup: an 8 m stage" % at)
+			assert_true(decks[-1]["id"] == last and page != null, "%s setup: the last deck selected, its page the stage's settings" % at)
+			if page == null:
+				_unwire(s, inter)
+				_free()
+				continue
+			var w: ParamField = page.fields["environment.stage.width"]
+			w.edit_started.emit()
+			w.set_display_value(w.to_display(6.0))
+			var left := _stage_decks(s)
+			assert_true(left.size() < decks.size() and KitDoc.index_of(s.doc, last) < 0, "%s setup: 8 → 6 m takes the last deck away (%d → %d)" % [at, decks.size(), left.size()])
+			assert_eq(p.selection.size(), 1, "%s still one piece selected" % at)
+			var now := KitDoc.find_item(s.doc, p.selection[0]) if p.selection.size() == 1 else {}
+			assert_true(now.get("type", "") == "stage_deck" and now.get("built", "") == "stage", "%s a deck that is still there" % at)
+			assert_true(p.settings_panel() == page, "%s the same page stays up" % at)
+			assert_true(page.fields.get("environment.stage.width") == w and w.is_inside_tree(), "%s and the slider on it" % at)
+			assert_eq(w.value, 6.0, "%s reading the new width" % at)
+			w.set_display_value(w.to_display(4.0))
+			assert_true(p.settings_panel() == page, "%s a second step keeps it too" % at)
+			w.edit_finished.emit()
+			s.undo()
+			assert_eq(s.doc["environment"]["stage"]["width"], 8.0, "%s one undo takes the drag back" % at)
+			assert_true(p.settings_panel() == page and KitDoc.index_of(s.doc, p.selection[0]) >= 0, "%s the page still up, on a deck that is there" % at)
+			_unwire(s, inter)
+			_free()
+
+
+## A kit opened from a file starts with nothing selected, as a new kit does:
+## a built deck selected before doesn't hand its selection to one in the
+## kit opened, whether that kit is another or the same one saved.
+func test_after_open_nothing_is_selected() -> void:
+	var path := OS.get_user_data_dir().path_join("test_stage_ui_open.drumkit.json")
+	for same in [false, true]:
 		var s := _store("stage")
+		var other := _store("outdoor")
 		var p := PropertiesPanel.new()
-		p.kit_when_empty = not touch
 		_keep(p)
 		p.bind(s)
-		var decks: Array = s.doc["items"].filter(func(it: Dictionary) -> bool: return it.get("built", "") == "stage" and it["type"] == "stage_deck")
-		var last: String = decks[-1]["id"]
-		# Main's wiring: Interaction owns the selection, the panel shows it,
-		# and every change keeps what it can of it, then refreshes the panel.
-		var inter := Interaction.new()
-		inter.store = s
-		inter.selection_changed.connect(p.show_selection)
-		var follow := func(_r: String) -> void:
-			var kept := inter.kept()
-			if kept != inter.selection:
-				inter.select(kept)
-			p.refresh()
-		s.changed.connect(follow)
-		inter.select(PackedStringArray([last]))
-		var page := p.settings_panel()
-		assert_eq(s.doc["environment"]["stage"]["width"], 8.0, "setup: an 8 m stage")
-		assert_true(page != null, "setup: the last deck's page is the stage's settings")
-		if page == null:
-			continue
-		var w: ParamField = page.fields["environment.stage.width"]
-		w.edit_started.emit()
-		w.set_display_value(w.to_display(6.0))
-		var left: Array = s.doc["items"].filter(func(it: Dictionary) -> bool: return it.get("built", "") == "stage" and it["type"] == "stage_deck")
-		assert_true(left.size() < decks.size() and KitDoc.index_of(s.doc, last) < 0, "setup: 8 → 6 m takes the last deck away (%d → %d)" % [decks.size(), left.size()])
-		assert_eq(p.selection.size(), 1, "touch %s: still one piece selected" % touch)
-		var now := KitDoc.find_item(s.doc, p.selection[0]) if p.selection.size() == 1 else {}
-		assert_true(now.get("type", "") == "stage_deck" and now.get("built", "") == "stage", "touch %s: a deck that is still there" % touch)
-		assert_true(p.settings_panel() == page, "touch %s: the same page stays up" % touch)
-		assert_true(page.fields.get("environment.stage.width") == w and w.is_inside_tree(), "touch %s: and the slider on it" % touch)
-		assert_eq(w.value, 6.0, "touch %s: reading the new width" % touch)
-		w.set_display_value(w.to_display(4.0))
-		assert_true(p.settings_panel() == page, "touch %s: a second step keeps it too" % touch)
-		w.edit_finished.emit()
-		s.undo()
-		assert_eq(s.doc["environment"]["stage"]["width"], 8.0, "touch %s: one undo takes the drag back" % touch)
-		assert_true(p.settings_panel() == page and KitDoc.index_of(s.doc, p.selection[0]) >= 0, "touch %s: the page still up, on a deck that is there" % touch)
-		s.changed.disconnect(follow)
-		inter.free()
+		var inter := _wire(s, p)
+		var files := FileActions.new()
+		files.bind(s)
+		assert_eq(KitFile.save(path, s.doc if same else other.doc), OK, "setup: saved")
+		inter.select(PackedStringArray([_stage_decks(s)[-1]["id"]]))
+		assert_true(p.settings_panel() != null, "setup: a built deck selected")
+		assert_eq(files.open_path(path), "", "setup: opened")
+		assert_eq(inter.selection, PackedStringArray(), "the %s kit opened: nothing selected" % ("same" if same else "other"))
+		assert_true(p.settings_panel() != null and not _labels(p).has(NOTE), "the panel back to the Kit settings")
+		files.new_kit()
+		assert_eq(inter.selection, PackedStringArray(), "a new kit: nothing selected")
+		files.free()
+		_unwire(s, inter)
 		_free()
+	DirAccess.remove_absolute(path)
 
 
 ## A selected piece that an edit leaves in the kit stays selected; one gone

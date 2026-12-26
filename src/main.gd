@@ -593,8 +593,9 @@ func _on_store_changed(reason: String) -> void:
 	reflection_rig.fit(kit_view.items_box())
 	reflection_rig.request_refresh()
 	# A deck a stage slider took away hands the selection to one left
-	# (Interaction.kept_after), so the stage's settings page stays up.
-	var kept := interaction.kept()
+	# (Interaction.kept_after), so the stage's settings page stays up; a
+	# kit loaded starts with nothing selected.
+	var kept := interaction.kept(reason)
 	if kept != selection:
 		select(kept)
 	toolbar.refresh()
