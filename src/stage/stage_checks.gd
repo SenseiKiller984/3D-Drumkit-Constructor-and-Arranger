@@ -10,11 +10,16 @@ const LEVEL_SLACK := 0.02
 ## How far a piece's corners are sampled toward its centre: its legs stand
 ## inside the rectangle round its shapes.
 const CORNER_IN := 0.1
+## The warning for the riser's decks not wholly on a top (riser_off), and
+## the square metres of a deck that may hang past one without it.
+const RISER_OFF := "The drum riser is half off the stage."
+const AREA_SLACK := 1e-4
 
 
 ## On a stage (Setting.has_stage), a "level" warning for each floor piece
 ## that isn't the stage's, the room's or in the background (the rug) and
-## whose legs aren't on one level; on the indoor Stage, a "rig" warning for
+## whose legs aren't on one level, and one (RISER_OFF) for the riser's decks
+## not wholly on a top (riser_off); on the indoor Stage, a "rig" warning for
 ## each truss piece, tower and hoist through the hall's ceiling
 ## (StageRig.through_ceiling). Each is {"kind", "ids": [the piece], "message"}.
 ## A piece stands at the height of what is under its placement point
@@ -69,7 +74,47 @@ static func levels(doc: Dictionary, world: Dictionary) -> Array[Dictionary]:
 				message = "%s is half off %s." % [subject(t), top["name"]]
 		if message != "":
 			out.append({"kind": "level", "ids": PackedStringArray([it["id"]]), "message": message})
+	var off := riser_off(env)
+	if not off.is_empty():
+		out.append({"kind": "level", "ids": off, "message": RISER_OFF})
 	return out
+
+
+## The riser's decks of `env`'s surface (its "the riser" tops) that aren't
+## wholly on a top: standing above the ground (their base), with less of
+## their rectangle over the standing tops at their base (within
+## LEVEL_SLACK) than all of it, by more than AREA_SLACK. Their ids, in
+## surface order.
+static func riser_off(env: Dictionary) -> PackedStringArray:
+	var out := PackedStringArray()
+	var surface: Array = env.get("surface", [])
+	var risers: Array = []
+	var reach := Rect2()
+	for top: Dictionary in surface:
+		if top["name"] == "the riser" and float(top.get("base", 0.0)) > StageSurface.EDGE:
+			var r := _rect(top)
+			reach = r if risers.is_empty() else reach.merge(r)
+			risers.append(top)
+	if risers.is_empty():
+		return out
+	# Only a top that reaches under the riser can hold it up.
+	var near: Array = surface.filter(func(t: Dictionary) -> bool:
+		return t["stand"] and t["name"] != "the riser" and _rect(t).intersects(reach))
+	for top: Dictionary in risers:
+		var r := _rect(top)
+		var base := float(top["base"])
+		var held := 0.0
+		for t: Dictionary in near:
+			if absf(float(t["y"]) - base) <= LEVEL_SLACK:
+				held += r.intersection(_rect(t)).get_area()
+		if held < r.get_area() - AREA_SLACK:
+			out.append(top["id"])
+	return out
+
+
+## The rectangle (x, z) of top `top`.
+static func _rect(top: Dictionary) -> Rect2:
+	return Rect2(float(top["x0"]), float(top["z0"]), float(top["x1"]) - float(top["x0"]), float(top["z1"]) - float(top["z0"]))
 
 
 ## A warning's key, its kind and the ids it names ("level:a,b"): how Mic up

@@ -308,3 +308,64 @@ func test_a_lowered_ceiling_warns_about_the_rig() -> void:
 	var high := out.add_item("truss_tower", KitDoc.floor_placement(6.0, -8.0), {"height": 10.0})
 	assert_true(high != "", "setup: a 10 m tower outdoors")
 	assert_eq(_checks(out, "rig"), [], "outdoors there's no ceiling")
+
+
+## The riser's decks of `s`'s kit past the edge of what stands under them:
+## any of their corners over less than their base.
+func _riser_off(s: KitStore) -> int:
+	var env: Dictionary = s.doc["environment"]
+	var n := 0
+	for it: Dictionary in s.doc["items"]:
+		if it.get("built", "") == "riser":
+			var r := StageDecks.footprint_of(it).grow(-0.01)
+			var base := float(it["params"]["base"])
+			for c in [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]:
+				if StageSurface.under(env["surface"], c.x, c.y, float(it["params"]["height"])) < base - 1e-6:
+					n += 1
+					break
+	return n
+
+
+## Built for you keeps the whole riser on the stage: its left/right and
+## front/back stop where its decks reach the stage's edge, and the Kit tab's
+## rows read where they stopped. On a 6 m stage a 3 x 3 m riser asked 2.5 m
+## right stops at 1.5 m, and one asked 5 m forward at the front edge; a
+## narrower stage brings it in with it. A riser that can't fit, and one
+## Deck by deck hung past a deck's edge, warn "The drum riser is half off
+## the stage."
+func test_the_riser_stays_on_the_stage() -> void:
+	const HALF_OFF := "The drum riser is half off the stage."
+	var s := _rock()
+	s.set_setting("environment.stage.width", 6.0)
+	s.set_setting("environment.riser.enabled", true)
+	s.set_setting("environment.riser.width", 3.0)
+	s.set_setting("environment.riser.depth", 3.0)
+	var panel := KitSettingsPanel.new()
+	panel.build(s)
+	s.set_setting("environment.riser.x", 2.5)
+	s.set_setting("environment.riser.z", -5.0)
+	panel.refresh()
+	var riser: Dictionary = s.doc["environment"]["riser"]
+	assert_eq([riser["x"], riser["z"]], [1.5, -1.5], "stopped at the stage's right and front edges")
+	assert_eq([panel.fields["environment.riser.x"].value, panel.fields["environment.riser.z"].value], [1.5, -1.5], "the rows read where it stopped")
+	assert_eq(_riser_off(s), 0, "no riser deck past the stage's edge")
+	assert_eq(_checks(s, "level").filter(func(w: Dictionary) -> bool: return w["message"] == HALF_OFF), [], "nothing to warn")
+	s.set_setting("environment.stage.width", 4.0)
+	assert_eq(s.doc["environment"]["riser"]["x"], 0.5, "a narrower stage brings it in")
+	assert_eq(_riser_off(s), 0)
+	s.set_setting("environment.stage.width", 2.0)
+	assert_eq(s.doc["environment"]["riser"]["x"], 0.0, "a riser wider than the stage stands in its middle")
+	var half: Array = _checks(s, "level").filter(func(w: Dictionary) -> bool: return w["message"] == HALF_OFF)
+	assert_eq(half.size(), 1, "and warns once: %s" % [half])
+	if half.size() == 1:
+		assert_eq((half[0]["ids"] as PackedStringArray).size(), _riser_off(s), "naming its decks past the edge")
+	# Deck by deck the riser goes where it is set, and warns past an edge.
+	var d := _rock()
+	d.set_setting("environment.stage.build", "decks")
+	d.set_setting("environment.riser.enabled", true)
+	d.set_setting("environment.riser.x", 3.8)
+	assert_eq(d.doc["environment"]["riser"]["x"], 3.8, "Deck by deck: not stopped")
+	assert_true(_riser_off(d) > 0, "setup: riser decks past the stage's edge")
+	var msgs := _checks(d, "level").map(func(w: Dictionary) -> String: return w["message"])
+	assert_has(msgs, HALF_OFF, "warned")
+	panel.free()

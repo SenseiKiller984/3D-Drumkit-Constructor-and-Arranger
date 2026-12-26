@@ -89,7 +89,9 @@ func test_deck_legs_reach_what_is_under_them() -> void:
 		assert_eq([it["params"]["height"], it["params"]["base"]], [1.0, 0.6], "a riser deck stands on the stage")
 	for it in _decks(s):
 		assert_eq(it["params"]["base"], 0.0, "a stage deck on the ground")
-	# A riser over the stage's right edge: the decks past it reach the ground.
+	# A riser over the stage's right edge (Deck by deck: Built for you keeps
+	# it on the stage): the decks past it reach the ground.
+	s.set_setting("environment.stage.build", "decks")
 	s.set_setting("environment.riser.x", 4.0)
 	var bases := []
 	for it in _decks(s, "riser"):

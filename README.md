@@ -477,8 +477,10 @@ it is built of decks (carpet topped) on top of the stage: set its width and
 depth (1–4 m, on the grid), its height (0.1–0.8 m) and where it stands
 (**Riser left/right** and **Riser front/back**). It always stands on what is
 under its middle, so raising, moving or taking away a deck there carries it
-up or down. Its decks follow its settings, Deck by deck too: change the
-riser on the kit's settings, not deck by deck.
+up or down. Built for you keeps the whole riser on the stage: left/right and
+front/back stop where its decks reach the stage's edge, and the rows show
+where they stopped. Its decks follow its settings, Deck by deck too: change
+the riser on the kit's settings, not deck by deck.
 
 ### Stairs, ramp, dock and wings
 
@@ -558,6 +560,9 @@ These join the other warnings, which never block anything:
   onto another, such as half on the riser.
 - "The floor tom is half off the stage.": some of its legs are over the
   edge.
+- "The drum riser is half off the stage.": some of its decks hang past the
+  edge of what is under them (a riser wider than the stage, or one moved
+  past a deck's edge Deck by deck).
 - "The chain hoist goes through the ceiling.": in a hall whose ceiling was
   lowered onto the rig.
 

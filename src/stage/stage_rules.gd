@@ -65,7 +65,8 @@ static func clean(raw: Variant, mode: String, deck_set: String) -> Dictionary:
 ## (switch_build); the stage's and the riser's width and depth snap to the
 ## deck grid (a stage slider with the walls on stays inside the hall, as the
 ## hall's limit has it; a new deck set rounds them up to its grid, inside
-## the hall too, so the kit stays on them); then, on a stage, a change to
+## the hall too, so the kit stays on them); Built for you keeps the riser
+## on the stage (keep_riser_on); then, on a stage, a change to
 ## the setting, the deck set, the stage or the riser lays the Built for you
 ## pieces out again (relay; the canopy switch also puts the canopy up Deck
 ## by deck). Last the surface follows (sync), so what reads it next (a
@@ -76,6 +77,7 @@ static func after_setting(doc: Dictionary, path: String, before: Variant = null)
 		switch_build(doc)
 	var new_set: bool = path == "environment.deck_set" and before != env["deck_set"]
 	snap_sizes(doc, path.begins_with("environment.stage.") or new_set, new_set)
+	keep_riser_on(doc)
 	if Setting.has_stage(doc["environment"]) and (path in ["environment.mode", "environment.deck_set"]
 			or path.begins_with("environment.stage.") or path.begins_with("environment.riser.")):
 		relay(doc, path == "environment.stage.canopy")
@@ -145,6 +147,24 @@ static func snap_sizes(doc: Dictionary, in_hall: bool = false, up: bool = false)
 			# Only what moved: a size on the grid keeps its exact value.
 			if absf(v - float(d[side])) > 1e-9:
 				d[side] = v
+
+
+## In Built for you on a stage, with the riser on: its left/right and
+## front/back (environment.riser.x, z) kept where its whole rectangle stands
+## on the stage's decks, the width × depth rectangle StageLayout lays them
+## out in round the origin. A riser wider or deeper than the stage stands
+## in its middle that way (and warns: StageChecks.levels).
+static func keep_riser_on(doc: Dictionary) -> void:
+	var env: Dictionary = doc["environment"]
+	var riser: Dictionary = env["riser"]
+	if not Setting.has_stage(env) or env["stage"]["build"] == "decks" or not riser["enabled"]:
+		return
+	for c in [["x", "width"], ["z", "depth"]]:
+		var room := maxf(0.0, (float(env["stage"][c[1]]) - float(riser[c[1]])) * 0.5)
+		var v := clampf(float(riser[c[0]]), -room, room)
+		# Only what moved: a spot on the stage keeps its exact value.
+		if absf(v - float(riser[c[0]])) > 1e-9:
+			riser[c[0]] = v
 
 
 ## Whether the hall's walls stopped the stage's `side` ("width" or "depth")
