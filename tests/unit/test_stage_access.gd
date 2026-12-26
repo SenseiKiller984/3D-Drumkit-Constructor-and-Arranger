@@ -269,12 +269,12 @@ func test_wings_and_dock_are_stood_on_but_stairs_are_not() -> void:
 	assert_true(wing != "" and dock != "", "setup: a wing and a dock")
 	var on_wing := s.add_item("snare_stand", KitDoc.floor_placement(-3.0, 6.5))
 	var on_dock := s.add_item("snare_stand", KitDoc.floor_placement(3.0, 7.0))
-	var off := s.add_item("snare_stand", KitDoc.floor_placement(stairs["placement"]["x"], stairs["placement"]["z"] + 0.3))
-	assert_true(on_wing != "" and on_dock != "" and off != "", "setup: three snare stands")
+	assert_true(on_wing != "" and on_dock != "", "setup: two snare stands")
 	assert_near(_y(s.doc, on_wing), 1.0, 1e-6, "the snare stands on the wing")
 	assert_near(_y(s.doc, on_dock), 1.2, 1e-6, "and on the dock")
 	assert_eq(StageSurface.top_at(s.doc["environment"], 3.0, 7.0).get("name"), "the loading dock")
-	assert_near(_y(s.doc, off), 0.0, 1e-6, "but on the ground at the stairs")
+	# Nor does it stand in the stairs: they are solid to the kit.
+	assert_eq(s.add_item("snare_stand", KitDoc.floor_placement(stairs["placement"]["x"], stairs["placement"]["z"] + 0.3)), "", "no snare stand in the stairs")
 
 
 func test_access_pieces_are_true_to_scale() -> void:

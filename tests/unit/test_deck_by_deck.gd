@@ -366,6 +366,68 @@ func test_deck_set_change_keeps_a_custom_layout() -> void:
 	assert_eq(_decks(s, "riser").map(func(it: Dictionary) -> String: return it["params"]["size"]), ["2x1", "1x1", "1x1"])
 
 
+## Stairs and a loading ramp are solid to the kit: a box over their
+## footprint, from the ground up to their top (their handrails left out).
+## Built for you, a kit piece can't be added into them or dragged into
+## them; Deck by deck, they can't be dragged or added onto a kit piece
+## either, as other overlaps are refused. Stage pieces are left to the
+## stage's own rules (a truss tower beside the stairs is no overlap).
+func test_stairs_and_a_ramp_are_solid_to_the_kit() -> void:
+	var s := _metric()
+	s.set_setting("environment.stage.ramp", true)
+	var notices := []
+	s.notice.connect(func(t: String) -> void: notices.append(t))
+	for type_id in ["stage_stairs", "loading_ramp"]:
+		var p: Dictionary = _of(s, type_id, "stage")[0]["placement"]
+		notices.clear()
+		assert_eq(s.add_item("floor_tom", KitDoc.floor_placement(float(p["x"]), float(p["z"]))), "", "no floor tom in the %s" % type_id)
+		var said: String = notices[0] if notices.size() == 1 else ""
+		assert_true(said.begins_with("Floor tom") and said.contains("would go through %s" % PartRegistry.get_type(type_id).name), "%s: says why: %s" % [type_id, notices])
+	var at: Dictionary = _of(s, "stage_stairs", "stage")[0]["placement"]
+	var tom := s.add_item("floor_tom", KitDoc.floor_placement(float(at["x"]) - 1.2, float(at["z"])))
+	assert_true(tom != "", "setup: a floor tom on the ground clear of the stairs")
+	var got := s.move_floor(PackedStringArray([tom]), 1.2, 0.0)
+	assert_true(got.x < 0.9, "it stops short of the stairs: %s" % got)
+	assert_true(s.blocked_by.contains("would go through Stage stairs"), "and says why: %s" % s.blocked_by)
+	# Deck by deck: the stairs can't be dragged or set down on a floor tom.
+	var d := _by_hand()
+	var stairs: String = _of(d, "stage_stairs")[0]["id"]
+	var by: Dictionary = KitDoc.find_item(d.doc, stairs)["placement"]
+	var on_ground := d.add_item("floor_tom", KitDoc.floor_placement(float(by["x"]), float(by["z"]) - 3.0))
+	assert_true(on_ground != "", "setup: a floor tom on the ground in the stairs' way")
+	got = d.move_floor(PackedStringArray([stairs]), 0.0, -3.0)
+	assert_true(got.y > -2.6 and got.y < -1.5, "the stairs stop short of it: %s" % got)
+	assert_true(d.blocked_by.begins_with("Stage stairs") and d.blocked_by.contains("would go through Floor tom"), "and say why: %s" % d.blocked_by)
+	var away := d.add_item("floor_tom", KitDoc.floor_placement(-7.0, 0.0))
+	assert_true(away != "", "setup: a floor tom further off")
+	assert_eq(d.add_item("loading_ramp", KitDoc.floor_placement(-7.0, 0.0)), "", "no ramp set down on it")
+	assert_eq(d.set_placement(stairs, KitDoc.floor_placement(-7.0, 0.0, 90.0)).contains("would go through Floor tom"), true, "nor the stairs put there")
+	# A ramp made higher, so longer, stops where it meets it.
+	var ramp := d.add_item("loading_ramp", KitDoc.floor_placement(-7.0, 2.0))
+	assert_true(ramp != "", "setup: a ramp just behind it")
+	d.update_params(ramp, {"height": 1.0})
+	var high := float(KitDoc.find_item(d.doc, ramp)["params"]["height"])
+	assert_true(high > 0.6 and high < 1.0, "a 1 m ramp would reach the floor tom: it stops short, at %.3f m" % high)
+	assert_eq(Overlap.check(d.doc, KitWorld.compute(d.doc)), [], "nothing through anything")
+	var now: Dictionary = KitDoc.find_item(d.doc, stairs)["placement"]
+	assert_true(d.add_item("truss_tower", KitDoc.floor_placement(float(now["x"]) - 0.12, float(now["z"]))) != "", "a stage piece in the stairs is the stage's business")
+
+
+## Overlap checks stairs and a ramp as one box: their width × run, from the
+## ground up to their top, with no handrails, turned as they are.
+func test_stairs_overlap_as_a_box() -> void:
+	var s := _metric()
+	var stairs: Dictionary = _of(s, "stage_stairs", "stage")[0]
+	var xf := KitWorld.compute(s.doc)["xforms"][stairs["id"]] as Transform3D
+	for rails in [true, false]:
+		stairs["params"]["handrails"] = rails
+		var box: Dictionary = Overlap.steps_shape(stairs, xf)
+		assert_eq(box["type"], "box")
+		assert_vec_near(box["center"], Vector3(-4.28, 0.3, 1.5), 1e-6, "rails %s: the run's middle, half its height up" % rails)
+		var reach := Overlap.box_of(box)
+		assert_vec_near(reach.size, Vector3(0.56, 0.6, 1.0), 1e-6, "rails %s: run across X (turned 90), width along Z, the deck's height" % rails)
+
+
 ## Built for you's stairs, ramp and PA wings say what they are when an edit
 ## of them is refused: built from the stage settings, freed by Deck by deck.
 ## The deck copy is for decks alone.

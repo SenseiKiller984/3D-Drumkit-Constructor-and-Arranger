@@ -1044,7 +1044,8 @@ func _blocked(after: Dictionary, moved: Dictionary, check: Dictionary) -> String
 ## what one edit's repeated checks can share; a "base" in it is the kit to
 ## compare with in place of the current one. Pieces in the background (the
 ## stage's structure, the rug) go through nothing (Overlap skips them), so
-## an edit of those alone, with no walls, needs no look.
+## an edit of those alone, with no walls, needs no look; but stairs and a
+## ramp are solid to the kit (Overlap.steps_shape).
 func _new_overlap(after: Dictionary, moved: Dictionary, check: Dictionary) -> String:
 	if not check.has("only"):
 		var only := {}
@@ -1057,7 +1058,7 @@ func _new_overlap(after: Dictionary, moved: Dictionary, check: Dictionary) -> St
 					only[c] = true
 		for id in only:
 			var t := PartRegistry.get_type(KitDoc.find_item(after, id).get("type", ""))
-			shaped = shaped or (t != null and not t.background)
+			shaped = shaped or (t != null and (not t.background or StageRules.STEPS.has(t.id)))
 		check["only"] = only
 		check["shaped"] = shaped
 	var only: Dictionary = check["only"]

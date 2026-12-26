@@ -475,3 +475,45 @@ func test_the_stairs_keep_clear_of_the_ramp() -> void:
 		var want := [-0.75, 1.5 + run * 0.5, 180.0] if size[0] == 3.0 else [-0.5, -float(size[1]) * 0.5 - run * 0.5, 0.0]
 		for i in 3:
 			assert_near(float([p["x"], p["z"], p["rot_y"]][i]), float(want[i]), 1e-6, "%s: the stairs at %s, want %s" % [what, [p["x"], p["z"], p["rot_y"]], want])
+
+
+## Built for you lays its stairs where they are clear of the kit: with a
+## floor tom on the ground where they would go against the left edge, they
+## go to the back edge, the next of their spots. With every spot taken they
+## stay against the left edge, the slider still works, and the overlap
+## warning says so.
+func test_built_stairs_go_where_the_kit_leaves_room() -> void:
+	var s := KitStore.new()
+	s.set_setting("environment.deck_set", "metric")
+	# The spots of an 8 × 6 m stage's stairs (0.56 m of run to 0.6 m high).
+	var spots := [Vector2(-4.28, 1.5), Vector2(-2.0, 3.28), Vector2(4.28, 1.5), Vector2(-2.0, -3.28)]
+	var toms: Array = []
+	for at: Vector2 in spots.slice(0, 1):
+		toms.append(s.add_item("floor_tom", KitDoc.floor_placement(at.x, at.y)))
+	s.set_setting("environment.mode", "stage")
+	var stairs: Array = s.doc["items"].filter(func(it: Dictionary) -> bool: return it["type"] == "stage_stairs")
+	assert_eq(stairs.size(), 1, "setup: the stairs")
+	var p: Dictionary = stairs[0]["placement"]
+	assert_vec_near(Vector3(p["x"], p["z"], p["rot_y"]), Vector3(-2.0, 3.28, 180.0), 1e-6, "on the back edge, clear of the floor tom")
+	assert_eq(Overlap.check(s.doc, KitWorld.compute(s.doc)), [], "nothing through anything")
+	# The floor tom gone, a slider step lays them out against the left edge again.
+	s.remove(PackedStringArray(toms))
+	s.set_setting("environment.stage.height", 0.6)
+	s.set_setting("environment.stage.width", 9.0)
+	s.set_setting("environment.stage.width", 8.0)
+	p = s.doc["items"].filter(func(it: Dictionary) -> bool: return it["type"] == "stage_stairs")[0]["placement"]
+	assert_vec_near(Vector3(p["x"], p["z"], p["rot_y"]), Vector3(-4.28, 1.5, 90.0), 1e-6, "back against the left edge")
+	# Every spot taken.
+	var f := KitStore.new()
+	f.set_setting("environment.deck_set", "metric")
+	for at: Vector2 in spots:
+		assert_true(f.add_item("floor_tom", KitDoc.floor_placement(at.x, at.y)) != "", "setup: a floor tom at %s" % at)
+	f.set_setting("environment.mode", "stage")
+	f.set_setting("environment.stage.width", 9.0)
+	f.set_setting("environment.stage.width", 8.0)
+	assert_eq(f.doc["environment"]["stage"]["width"], 8.0, "the slider still works")
+	var st: Dictionary = f.doc["items"].filter(func(it: Dictionary) -> bool: return it["type"] == "stage_stairs")[0]
+	p = st["placement"]
+	assert_vec_near(Vector3(p["x"], p["z"], p["rot_y"]), Vector3(-4.28, 1.5, 90.0), 1e-6, "against the left edge")
+	var warned := Overlap.check(f.doc, KitWorld.compute(f.doc)).filter(func(w: Dictionary) -> bool: return (w["ids"] as PackedStringArray).has(st["id"]))
+	assert_eq(warned.size(), 1, "the overlap warning says so: %s" % [warned])

@@ -56,8 +56,9 @@ static func _deck(size_id: String, cell: int, cells: int, across: int, z: float,
 ## stage's height with the stage's top, standing on the ground, then the
 ## pieces its switches turn on, in this order (with W, D the stage's width
 ## and depth, -Z the audience and stage left -X):
-## - the stairs: where _stairs_at puts them, never through the ramp or a
-##   PA wing;
+## - the stairs: at the first of their spots (stairs_spots), never through
+##   the ramp or a PA wing (StageRules.relay then moves them to the first
+##   one clear of the kit, if that isn't);
 ## - the loading ramp: on the back edge, centred W / 4 right of centre,
 ##   facing in;
 ## - two PA wings, WING on a side at the stage's height with its top,
@@ -74,15 +75,9 @@ static func stage_specs(env: Dictionary) -> Array[Dictionary]:
 	var params := {"height": h, "top": stage["top"], "base": 0.0}
 	for g in grid(w, d, env["deck_set"]):
 		out.append(_spec(g, 0.0, 0.0, params, "stage"))
-	var ramp_at := KitDoc.floor_placement(w * 0.25, d * 0.5 + LoadingRamp.run(h) * 0.5, 180.0)
+	var ramp_at := _ramp_at(w, d, h)
 	if stage["stairs"]:
-		var blocks: Array[Rect2] = []
-		if stage["wings"]:
-			for side in [-1.0, 1.0]:
-				blocks.append(Rect2(side * (w * 0.5 + WING * 0.5) - WING * 0.5, -d * 0.5, WING, WING))
-		if stage["ramp"]:
-			blocks.append(StageSurface.SOURCES["loading_ramp"]["rect"].call({"placement": ramp_at, "params": _defaults("loading_ramp", h)}))
-		out.append({"type": "stage_stairs", "params": {"height": h}, "placement": _stairs_at(w, d, h, blocks), "built": "stage"})
+		out.append({"type": "stage_stairs", "params": {"height": h}, "placement": stairs_spots(env)[0], "built": "stage"})
 	if stage["ramp"]:
 		out.append({"type": "loading_ramp", "params": {"height": h}, "placement": ramp_at, "built": "stage"})
 	if stage["wings"]:
@@ -92,17 +87,41 @@ static func stage_specs(env: Dictionary) -> Array[Dictionary]:
 	return out
 
 
-## Where Built for you puts its stairs up to a stage `w` × `d` and `h` high,
-## facing in, clear of `blocks` (the footprints of the PA wings and the
-## ramp, when they are on), the first of:
+## Where the loading ramp goes up to a stage `w` × `d` and `h` high: on the
+## back edge, centred W / 4 right of centre, facing in.
+static func _ramp_at(w: float, d: float, h: float) -> Dictionary:
+	return KitDoc.floor_placement(w * 0.25, d * 0.5 + LoadingRamp.run(h) * 0.5, 180.0)
+
+
+## The spots Built for you can put its stairs at on `env`'s stage (Setting.
+## has_stage), facing in, clear of the PA wings and the ramp when they are
+## on (_stairs_at), in the order it tries them; the first is where it lays
+## them out.
+static func stairs_spots(env: Dictionary) -> Array[Dictionary]:
+	var stage: Dictionary = env["stage"]
+	var w := float(stage["width"])
+	var d := float(stage["depth"])
+	var h := float(stage["height"])
+	var blocks: Array[Rect2] = []
+	if stage["wings"]:
+		for side in [-1.0, 1.0]:
+			blocks.append(Rect2(side * (w * 0.5 + WING * 0.5) - WING * 0.5, -d * 0.5, WING, WING))
+	if stage["ramp"]:
+		blocks.append(StageSurface.SOURCES["loading_ramp"]["rect"].call({"placement": _ramp_at(w, d, h), "params": _defaults("loading_ramp", h)}))
+	return _stairs_at(w, d, h, blocks)
+
+
+## The spots for stairs up to a stage `w` × `d` and `h` high, facing in,
+## clear of `blocks` (the footprints of the PA wings and the ramp, when they
+## are on), in this order:
 ## - against the left edge, centred D / 4 back;
 ## - on the back edge, centred W / 4 left of centre;
 ## - on the back edge, slid along it the least way to clear the ramp, the
 ##   whole flight still on the edge;
 ## - against the right edge, centred D / 4 back;
-## - on the front edge, centred W / 4 left of centre, which nothing Built for
-##   you lays out is ever in the way of.
-static func _stairs_at(w: float, d: float, h: float, blocks: Array[Rect2]) -> Dictionary:
+## - last, always, on the front edge, centred W / 4 left of centre, which
+##   nothing Built for you lays out is ever in the way of.
+static func _stairs_at(w: float, d: float, h: float, blocks: Array[Rect2]) -> Array[Dictionary]:
 	var p := _defaults("stage_stairs", h)
 	var run := StageStairs.run(h)
 	var across := float(p["width"])
@@ -120,11 +139,13 @@ static func _stairs_at(w: float, d: float, h: float, blocks: Array[Rect2]) -> Di
 		if x - across * 0.5 >= -w * 0.5 - StageSurface.EDGE and x + across * 0.5 <= w * 0.5 + StageSurface.EDGE:
 			spots.append(back.call(x))
 	spots.append(KitDoc.floor_placement(w * 0.5 + run * 0.5, d * 0.25, -90.0))
+	var out: Array[Dictionary] = []
 	for at: Dictionary in spots:
 		var r: Rect2 = StageSurface.SOURCES["stage_stairs"]["rect"].call({"placement": at, "params": p})
 		if not blocks.any(func(b: Rect2) -> bool: return _clash(r, b)):
-			return at
-	return KitDoc.floor_placement(-w * 0.25, -d * 0.5 - run * 0.5, 0.0)
+			out.append(at)
+	out.append(KitDoc.floor_placement(-w * 0.25, -d * 0.5 - run * 0.5, 0.0))
+	return out
 
 
 ## Whether footprints `a` and `b` overlap by more than a micrometre each way.

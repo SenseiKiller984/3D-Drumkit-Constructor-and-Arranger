@@ -11,9 +11,12 @@ class_name Overlap
 ## to is an overlap). A Sound piece is the exception: it also never overlaps
 ## anything it is mounted on further down the chain (a mic on a rim clip sits
 ## over its drum's rim by design). Background pieces (the rug) never overlap
-## anything. A piece with an overlap inset (PartType.overlap_inset: truss,
-## towers, hoists) is checked with its shapes taken in that much all round,
-## so truss pieces meeting face to face don't count.
+## anything, but for stairs and a loading ramp (StageRules.STEPS): solid to
+## the kit, each one box (steps_shape), checked against every piece that
+## isn't the stage's (PartType category "stage"). A piece with an overlap
+## inset (PartType.overlap_inset: truss, towers, hoists) is checked with its
+## shapes taken in that much all round, so truss pieces meeting face to face
+## don't count.
 
 const SLACK := 0.001
 const GJK_STEPS := 64
@@ -68,11 +71,61 @@ static func pairs(doc: Dictionary, world: Dictionary, only: Dictionary = {}, par
 				continue
 			if (a["carriers"] as Dictionary).has(b["id"]) or (b["carriers"] as Dictionary).has(a["id"]):
 				continue
+			if (a.has("steps") or b.has("steps")) and not _steps_meet(a, b):
+				continue
 			if (a["center"] as Vector3).distance_to(b["center"]) > float(a["radius"]) + float(b["radius"]):
 				continue
 			if _items_overlap(_near(_world_shapes(a), b), _near(_world_shapes(b), a)):
 				out.append([a, b])
 	return out
+
+
+## Whether stairs or a ramp `it` (StageRules.STEPS) on the ground at its own
+## placement is clear of the pieces of `doc` (at `world`'s transforms) it is
+## checked against: those that aren't the stage's (pairs).
+static func steps_clear(doc: Dictionary, world: Dictionary, it: Dictionary) -> bool:
+	var p: Dictionary = it["placement"]
+	var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(float(p["rot_y"]))), Vector3(float(p["x"]), 0.0, float(p["z"])))
+	var e := _steps_entry(it, PartRegistry.get_type(it["type"]), xf)
+	for other in _entries(doc, world, parents_of(doc)):
+		if other["id"] == it["id"] or not _steps_meet(e, other):
+			continue
+		if (e["center"] as Vector3).distance_to(other["center"]) > float(e["radius"]) + float(other["radius"]):
+			continue
+		if _items_overlap(_near(e["shapes"], other), _near(_world_shapes(other), e)):
+			return false
+	return true
+
+
+## The one shape stairs or a ramp `it` (StageRules.STEPS) at `xf` is checked
+## by: a box over its footprint (its width × its run) from the ground up to
+## its top (its height), its handrails and side rails left out, in world
+## space with its bounds (as _world_shapes has them).
+static func steps_shape(it: Dictionary, xf: Transform3D) -> Dictionary:
+	var h := float(it["params"]["height"])
+	var half := Vector3(float(it["params"]["width"]) * 0.5, h * 0.5, StageRules.steps_run(it["type"], it["params"]) * 0.5)
+	var w := to_world({"type": "box", "center": Vector3(0.0, h * 0.5, 0.0), "half": half, "axes": [Vector3.RIGHT, Vector3.UP, Vector3.BACK]}, xf)
+	var bd := bounds(w)
+	w["bc"] = bd["center"]
+	w["br"] = bd["radius"]
+	w["box"] = box_of(w)
+	return w
+
+
+## Stairs or a ramp's entry (steps_shape at `xf`): marked "steps".
+static func _steps_entry(it: Dictionary, t: PartType, xf: Transform3D) -> Dictionary:
+	var shape := steps_shape(it, xf)
+	return {
+		"id": it["id"], "item": it, "type": t, "xform": xf, "center": shape["bc"], "radius": shape["br"],
+		"parent": "", "carriers": {}, "shapes": [shape], "steps": true,
+	}
+
+
+## Whether entries `a` and `b`, one of them stairs or a ramp, are checked
+## against each other: the other is no stairs, ramp or other stage piece.
+static func _steps_meet(a: Dictionary, b: Dictionary) -> bool:
+	var other: Dictionary = b if a.has("steps") else a
+	return not other.has("steps") and (other["type"] as PartType).category != "stage"
 
 
 ## "a|b" keys (ids sorted) of the overlapping pairs.
@@ -101,7 +154,11 @@ static func _entries(doc: Dictionary, world: Dictionary, parents: Dictionary) ->
 	var xforms: Dictionary = world["xforms"]
 	for it in doc["items"]:
 		var t := PartRegistry.get_type(it["type"])
-		if t == null or t.background or not xforms.has(it["id"]):
+		if t == null or not xforms.has(it["id"]):
+			continue
+		if t.background:
+			if StageRules.STEPS.has(t.id):
+				out.append(_steps_entry(it, t, xforms[it["id"]]))
 			continue
 		var local := ModelShapes.bounds_of(t, it["params"])
 		if local.is_empty():

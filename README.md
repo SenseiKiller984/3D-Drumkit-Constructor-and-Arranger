@@ -488,7 +488,8 @@ not deck by deck.
 
 - **Stairs** climb from the ground to a deck's edge, with as many steps as
   the height needs. Built for you puts them against the left edge, a
-  quarter of the depth back, or the next clear place round the stage.
+  quarter of the depth back, or the next place round the stage clear of
+  the ramp, the wings and the kit.
 - **Loading ramp:** a ramp up to the back edge for gear.
 - **Loading dock** (from the catalog): a raised platform at the edge, with a
   plate that bridges to a truck.
@@ -498,7 +499,9 @@ not deck by deck.
 Placed by hand, stairs, a ramp and the dock go to the nearest free edge
 (within 50 cm) facing in, and stairs and a ramp take that deck's height; a
 wing's side goes flush with an edge. Stairs and ramps can't overlap other
-stage pieces.
+stage pieces, and the kit can't go through them: a drum or a stand can't
+be put or dragged into their footprint, from the ground up to the deck they
+climb to (their handrails left out), nor they onto the kit.
 
 ### Truss, towers, hoists, the canopy and scrims
 

@@ -26,6 +26,10 @@ const STANDING := ["stage_deck", "pa_wing", "loading_dock"]
 ## a top's edge (their local +Z end), and can't go through another piece of
 ## the structure (STEPS_OVERLAP, steps_clash).
 const STEPS := ["stage_stairs", "loading_ramp"]
+## Metres round Built for you's stairs within which a kit piece standing on
+## the floor can reach into them (_clear_stairs): a boom arm and what is on
+## it, a mic on its stand.
+const KIT_REACH := 2.5
 const STEPS_OVERLAP := "Stairs and ramps can't overlap other stage pieces."
 ## The notice when the hall's walls stop a stage width or depth slider
 ## (stopped_by_walls).
@@ -270,7 +274,8 @@ static func start_again(doc: Dictionary) -> void:
 
 ## Lays the Built for you pieces out again from the settings: with build
 ## "auto" the stage's, the riser's and the roof canopy's ("built" "stage",
-## "riser" and "canopy"), with "decks" the riser's alone. The riser stands
+## "riser" and "canopy"), with "decks" the riser's alone. The stairs go to
+## the first of their spots clear of the kit (_clear_stairs). The riser stands
 ## on the highest top under its centre of the stage pieces it doesn't build
 ## (StageSurface.under): the stage just laid out, or the decks laid by hand.
 ## The canopy goes up outdoors with its switch on (StageLayout.canopy), over
@@ -318,6 +323,7 @@ static func relay(doc: Dictionary, place := false) -> void:
 	var fresh: Array = []
 	if kinds.has("stage"):
 		_add_built(doc, fresh, StageLayout.stage_specs(env), old)
+		_clear_stairs(env, kept, fresh)
 	var riser: Dictionary = env["riser"]
 	if Setting.has_stage(env) and riser["enabled"]:
 		var base := _ground_under(kept + fresh, float(riser["x"]), float(riser["z"]))
@@ -343,6 +349,42 @@ static func relay(doc: Dictionary, place := false) -> void:
 			for d in KitDoc.descendants_of(doc, id):
 				gone[d] = true
 	doc["items"] = items if gone.is_empty() else items.filter(func(it: Dictionary) -> bool: return not gone.has(it["id"]))
+
+
+## Built for you's stairs among `fresh`, the stage just laid out round
+## `kept`, the rest of the kit, moved to the first of their spots
+## (StageLayout.stairs_spots) clear of the kit's pieces (Overlap.
+## steps_clear: those that aren't the stage's), as they stand on that
+## stage. With none clear they stay at the first, and the overlap warning
+## says so. Only a kit piece on the floor within KIT_REACH of the first
+## spot can be in its way: with none, the kit isn't worked out.
+static func _clear_stairs(env: Dictionary, kept: Array, fresh: Array) -> void:
+	var stairs: Dictionary = {}
+	for it: Dictionary in fresh:
+		if it["type"] == "stage_stairs":
+			stairs = it
+	if stairs.is_empty():
+		return
+	var first: Rect2 = StageSurface.SOURCES["stage_stairs"]["rect"].call(stairs).grow(KIT_REACH)
+	var near := false
+	for it: Dictionary in kept:
+		var p: Dictionary = it["placement"]
+		var t := PartRegistry.get_type(it["type"])
+		if p["kind"] == "floor" and t != null and t.category != "stage" and first.has_point(Vector2(float(p["x"]), float(p["z"]))):
+			near = true
+			break
+	if not near:
+		return
+	var items: Array = kept + fresh
+	var laid := {"environment": env.duplicate(), "items": items}
+	laid["environment"]["surface"] = StageSurface.tops({"environment": env, "items": items})
+	var world := KitWorld.compute(laid)
+	var at: Dictionary = stairs["placement"]
+	for spot: Dictionary in StageLayout.stairs_spots(env):
+		stairs["placement"] = spot
+		if Overlap.steps_clear(laid, world, stairs):
+			return
+	stairs["placement"] = at
 
 
 ## The height the riser stands on at (x, z) among `items` (on a stage): the
