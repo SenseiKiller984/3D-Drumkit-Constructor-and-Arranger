@@ -403,8 +403,8 @@ static func _top_overlap(pieces: Dictionary) -> String:
 ## _structure), one new or changed and another, one of them stairs or a
 ## ramp (STEPS), clash (steps_clash), and the two didn't before it; else "".
 ## Only the pairs with stairs or a ramp in them are looked at, so a group of
-## decks moved together costs little, and a flight's footprint is worked out
-## once for all the tops it might be over.
+## decks moved together costs little, and a flight's plan (_plan_of) is
+## worked out once for all the tops it might be over.
 static func _steps_overlap(pieces: Dictionary) -> String:
 	var all: Array = pieces["pieces"]
 	var steps: Array = all.filter(func(it: Dictionary) -> bool: return STEPS.has(it["type"]))
@@ -413,12 +413,12 @@ static func _steps_overlap(pieces: Dictionary) -> String:
 	var was: Dictionary = pieces["was"]
 	for a: Dictionary in pieces["moved"]:
 		var climbs := STEPS.has(a["type"])
-		var r := _rect_of(a) if climbs else Rect2()
+		var plan := _plan_of(a) if climbs else PackedVector2Array()
 		for b: Dictionary in (all if climbs else steps):
 			if is_same(a, b):
 				continue
 			var clash := steps_through(a, b) if climbs and STEPS.has(b["type"]) \
-				else (_over_top(a, r, b) if climbs else _over_top(b, _rect_of(b), a))
+				else (_over_top(a, plan, b) if climbs else _over_top(b, _plan_of(b), a))
 			if not clash:
 				continue
 			var wa: Dictionary = was.get(a["id"], {})
@@ -432,11 +432,13 @@ static func _steps_overlap(pieces: Dictionary) -> String:
 ## least one of them stairs or a ramp (STEPS), clash:
 ## - two of STEPS: through each other by their real shapes (steps_through);
 ## - stairs or a ramp and a deck, a PA wing or the dock (STANDING) whose top
-##   is higher than the stairs' or ramp's own base: their footprints
-##   (StageSurface.SOURCES) overlapping by more than OVERLAP_SLACK each way
-##   (_over). So they stop at a top's edge, never under its frame, and the
-##   top they stand on is no clash. Stairs and ramps stand on the ground
-##   (PartType.on_ground, KitWorld): their base is 0.
+##   is higher than the stairs' or ramp's own base: the flight's true plan,
+##   its width × run at its own rotation (_plan_of), and the top's rectangle
+##   (StageSurface.SOURCES) overlapping by more than OVERLAP_SLACK along
+##   every axis that could part them (_plan_over). So they stop at a top's
+##   edge at any turn, never under its frame, and the top they stand on is
+##   no clash. Stairs and ramps stand on the ground (PartType.on_ground,
+##   KitWorld): their base is 0.
 static func steps_clash(a: Dictionary, b: Dictionary) -> bool:
 	var a_steps := STEPS.has(a["type"])
 	var b_steps := STEPS.has(b["type"])
@@ -445,17 +447,52 @@ static func steps_clash(a: Dictionary, b: Dictionary) -> bool:
 	if a_steps == b_steps:
 		return false
 	var climb: Dictionary = a if a_steps else b
-	return _over_top(climb, _rect_of(climb), b if a_steps else a)
+	return _over_top(climb, _plan_of(climb), b if a_steps else a)
 
 
-## Whether stairs or a ramp `climb`, its footprint `r`, is over the top of
-## `top`, a deck, a PA wing or the dock (steps_clash): a top higher than its
-## base, the two footprints overlapping by more than OVERLAP_SLACK each way.
-static func _over_top(climb: Dictionary, r: Rect2, top: Dictionary) -> bool:
+## Whether stairs or a ramp `climb`, its plan `plan` (_plan_of), is over the
+## top of `top`, a deck, a PA wing or the dock (steps_clash): a top higher
+## than its base, the plan and the top's rectangle overlapping by more than
+## OVERLAP_SLACK (_plan_over).
+static func _over_top(climb: Dictionary, plan: PackedVector2Array, top: Dictionary) -> bool:
 	var src: Dictionary = StageSurface.SOURCES[top["type"]]
-	if not src["stand"] or float((src["y"] as Callable).call(top)) <= _base_of(climb) + StageSurface.EDGE:
+	if not src["stand"] or not _plan_over(plan, (src["rect"] as Callable).call(top)):
 		return false
-	return _over(r, (src["rect"] as Callable).call(top))
+	return float((src["y"] as Callable).call(top)) > _base_of(climb) + StageSurface.EDGE
+
+
+## The plan of stairs or a ramp `it` (STEPS) on the floor, at its true
+## rotation, not rounded to a quarter turn as its StageSurface footprint
+## is: [its centre, half its width along its own X, half its run along its
+## own +Z (its facing, toward its top end)], each on (X, Z).
+static func _plan_of(it: Dictionary) -> PackedVector2Array:
+	var p: Dictionary = it["placement"]
+	var a := deg_to_rad(float(p["rot_y"]))
+	var half_w := float(it["params"]["width"]) * 0.5
+	var half_run := steps_run(it["type"], it["params"]) * 0.5
+	return PackedVector2Array([Vector2(float(p["x"]), float(p["z"])), Vector2(cos(a), -sin(a)) * half_w, Vector2(sin(a), cos(a)) * half_run])
+
+
+## Whether the turned rectangle `plan` (_plan_of) and the rectangle `r`, both
+## on (X, Z), overlap by more than OVERLAP_SLACK along each axis that could
+## part them (a separating-axis test): X and Z, then the plan's own two. At
+## a quarter turn, the same as _over with the plan's own rectangle.
+static func _plan_over(plan: PackedVector2Array, r: Rect2) -> bool:
+	var c := plan[0]
+	var reach := Vector2(absf(plan[1].x) + absf(plan[2].x), absf(plan[1].y) + absf(plan[2].y))
+	if not _over(Rect2(c - reach, reach * 2.0), r):
+		return false
+	var mid := r.get_center()
+	var half := r.size * 0.5
+	for i in [1, 2]:
+		var own := plan[i].length()
+		var n := plan[i] / own
+		var its := half.x * absf(n.x) + half.y * absf(n.y)
+		var at := c.dot(n)
+		var to := mid.dot(n)
+		if minf(at + own, to + its) - maxf(at - own, to - its) <= OVERLAP_SLACK:
+			return false
+	return true
 
 
 ## Metres up the stairs or ramp `it` stands: on the ground (PartType.on_ground).

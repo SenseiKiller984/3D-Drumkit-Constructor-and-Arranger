@@ -1152,6 +1152,96 @@ func test_stairs_and_ramp_grow_away_from_the_deck() -> void:
 	assert_eq(KitDoc.find_item(s.doc, lone)["placement"], at, "off every edge: where they were")
 
 
+## Metres from the centre of stairs `w` wide with a run of `run`, turned
+## `degrees`, to the farthest of their true footprint along X.
+func _half_x(degrees: float, w: float, run: float) -> float:
+	var a := deg_to_rad(degrees)
+	return w * 0.5 * absf(cos(a)) + run * 0.5 * absf(sin(a))
+
+
+## Stairs turned off a quarter turn are judged by their true footprint (the
+## flight's width × run at its own rotation), not by the quarter turn's
+## rectangle. At the stage's left edge, turned to 50° by the Rotation field
+## they would cut 0.26 m into the deck there, so the turn is refused; turned
+## with others, the turn stops short. At each of 50°, 60°, 70°, 80°, 100°,
+## 110° and 120°, placed clear of the edge, a move 0.15 m into the deck is
+## refused with the notice, and keyed toward it they stop at its edge.
+func test_turned_stairs_cant_cut_into_a_deck() -> void:
+	var s := _by_hand()
+	var id: String = _of(s, "stage_stairs")[0]["id"]
+	var start: Dictionary = KitDoc.find_item(s.doc, id)["placement"].duplicate()
+	var run := StageStairs.run(0.6)
+	var cut := func() -> float:
+		var p: Dictionary = KitDoc.find_item(s.doc, id)["placement"]
+		return float(p["x"]) + _half_x(float(p["rot_y"]), 1.0, run) + 4.0
+	var was := s.doc.duplicate(true)
+	assert_eq(s.set_placement(id, KitDoc.floor_placement(start["x"], start["z"], 50.0)), STEPS, "turned to 50° where they stand, by the Rotation field")
+	assert_eq(s.doc, was, "they stay")
+	var turned := s.rotate_floor(PackedStringArray([id]), -40.0, Vector2(start["x"], start["z"]))
+	assert_true(absf(turned) < 5.0, "turned toward 50° with others, they stop short: %s°" % turned)
+	assert_eq(s.blocked_by, STEPS)
+	assert_true(cut.call() <= StageRules.OVERLAP_SLACK + 1e-3, "and stop at the edge: %s m in" % cut.call())
+	for a: float in [50.0, 60.0, 70.0, 80.0, 100.0, 110.0, 120.0]:
+		var hx := _half_x(a, 1.0, run)
+		assert_eq(s.set_placement(id, KitDoc.floor_placement(-4.0 - hx - 0.02, 1.5, a)), "", "%s°: setup: 2 cm clear of the edge" % a)
+		var before := s.doc.duplicate(true)
+		assert_eq(s.set_placement(id, KitDoc.floor_placement(-4.0 - hx + 0.15, 1.5, a)), STEPS, "%s°: 0.15 m into the deck" % a)
+		assert_eq(s.doc, before, "%s°: they stay" % a)
+		var went := s.move_floor(PackedStringArray([id]), 0.3, 0.0)
+		assert_true(went.x >= 0.02 and went.x <= 0.02 + StageRules.OVERLAP_SLACK + 1e-3, "%s°: keyed in, they stop at the edge: %s" % [a, went])
+
+
+## Stairs at 45° just clear of the stage are allowed: facing its front-left
+## corner with their top end 2 cm off it, where the quarter turn's
+## rectangle would reach 7 cm into the deck there; and 5 mm off its left
+## edge.
+func test_stairs_at_45_degrees_just_clear_of_a_deck_are_allowed() -> void:
+	var s := _by_hand()
+	var id: String = _of(s, "stage_stairs")[0]["id"]
+	var run := StageStairs.run(0.6)
+	var c := Vector2(-4.0, -3.0) - Vector2(1.0, 1.0).normalized() * (run * 0.5 + 0.02)
+	assert_eq(s.set_placement(id, KitDoc.floor_placement(c.x, c.y, 45.0)), "", "facing the front-left corner, 2 cm off it")
+	_assert_place(KitDoc.find_item(s.doc, id)["placement"], [c.x, c.y, 45.0], "there")
+	var x := -4.0 - _half_x(45.0, 1.0, run) - 0.005
+	assert_eq(s.set_placement(id, KitDoc.floor_placement(x, 1.5, 45.0)), "", "5 mm off the left edge")
+	_assert_place(KitDoc.find_item(s.doc, id)["placement"], [x, 1.5, 45.0], "there")
+
+
+## With stairs turned 60° placed 5 mm clear of the stage's left edge, the
+## deck they face still goes to every height with no notice, as with stairs
+## at a quarter turn; and a deck put down where they stand, 0.15 m into
+## their true footprint (past where the quarter turn's rectangle reaches),
+## is refused with the notice, as one put onto stairs at a quarter turn is.
+func test_a_deck_cant_be_put_onto_turned_stairs() -> void:
+	var s := _by_hand()
+	var id: String = _of(s, "stage_stairs")[0]["id"]
+	var start: Dictionary = KitDoc.find_item(s.doc, id)["placement"].duplicate()
+	var run := StageStairs.run(0.6)
+	var hx := _half_x(60.0, 1.0, run)
+	assert_eq(s.set_placement(id, KitDoc.floor_placement(-4.0 - hx - 0.005, 1.5, 60.0)), "", "setup: turned 60°, 5 mm off the left edge")
+	var edge := _deck_at(s, -3.99, 1.5)
+	assert_false(edge.is_empty(), "setup: the deck they face")
+	var notices: Array[String] = []
+	var heard := func(m: String) -> void: notices.append(m)
+	s.notice.connect(heard)
+	for h: float in [0.4, 0.2, 0.5, 1.2, 2.0, 0.6]:
+		s.update_params(edge["id"], {"height": h})
+		assert_near(float(KitDoc.find_item(s.doc, edge["id"])["params"]["height"]), h, 1e-9, "the deck goes to %s m" % h)
+	assert_eq(notices, [], "nothing stops it")
+	s.notice.disconnect(heard)
+	# A 2 × 1 m deck from the left, its right side 0.15 m past the stairs' far
+	# corner.
+	var deck := s.add_item("stage_deck", KitDoc.floor_placement(-8.0, 1.5), {"size": "2x1", "height": 0.6})
+	assert_true(deck != "", "setup: a deck clear of the stairs")
+	var far := -4.0 - 0.005 - hx * 2.0
+	var was := s.doc.duplicate(true)
+	assert_eq(s.set_placement(deck, KitDoc.floor_placement(far + 0.15 - 1.0, 1.5)), STEPS, "a deck put 0.15 m onto them")
+	assert_eq(s.doc, was, "it stays")
+	# The same at a quarter turn, the stairs back against the edge.
+	assert_eq(s.set_placement(id, start), "", "setup: the stairs back at 90°")
+	assert_eq(s.set_placement(deck, KitDoc.floor_placement(float(start["x"]) - run * 0.5 + 0.15 - 1.0, 1.5)), STEPS, "at 90°, a deck put 0.15 m onto them")
+
+
 ## How long `step` takes, in ms at the reference speed: the best of up to 7
 ## (at least 3), as test_mic_cables' drag-step budget measures it.
 func _best(step: Callable) -> Array:
