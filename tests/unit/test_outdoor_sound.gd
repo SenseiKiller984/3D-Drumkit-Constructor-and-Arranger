@@ -323,7 +323,7 @@ func test_tip_swaps_a_solid_back_wall_for_a_drape() -> void:
 	var b := _bounce(r, "The solid back wall adds ")
 	assert_eq(tip["kind"], "outdoor_back_wall")
 	assert_true((tip["text"] as String).begins_with("The solid back wall adds "), tip["text"])
-	assert_eq(tip["text"], "The solid back wall adds %.1f dB at your ears. A drape there would soak most of it up." % b.get("db", -1.0))
+	assert_eq(tip["text"], "The solid back wall adds %.1f dB at your ears. A drape or a mesh scrim there would soak most of it up." % b.get("db", -1.0))
 	assert_eq([tip["spot"], tip["add"]], [{}, {}], "nothing to show or add")
 	assert_eq(tip["changes"], [{"id": back, "params": {"kind": "drape"}}], "the fix swaps the scrim for a drape")
 	assert_eq(s.check_changes(tip["changes"]), "", "the store takes it")
@@ -345,6 +345,20 @@ func test_tip_swaps_a_solid_back_wall_for_a_drape() -> void:
 	far.update_params(walls[0]["id"], {"kind": "solid"})
 	var rf := _result(far)
 	assert_eq(rf["tips"], [], "a solid back wall 0.6 m behind the stage, the kit in its middle: %s" % [rf["bounces"]])
+
+
+## The tip names both walls that soak the bounce up, as the design's tip
+## does ("a drape or a mesh back wall"): mesh lets more through than a
+## drape. Its Fix still hangs a drape.
+func test_back_wall_tip_names_a_drape_or_a_mesh_scrim() -> void:
+	var setup := _close_wall("solid")
+	var tips: Array = _result(setup[0])["tips"]
+	assert_eq(tips.size(), 1, "setup: one tip")
+	if tips.is_empty():
+		return
+	var text: String = tips[0]["text"]
+	assert_true(text.ends_with(" dB at your ears. A drape or a mesh scrim there would soak most of it up."), text)
+	assert_eq(tips[0]["changes"], [{"id": setup[2], "params": {"kind": "drape"}}], "the Fix hangs a drape")
 
 
 ## The back wall's plane is the scrim's own, wherever its canopy stands: a

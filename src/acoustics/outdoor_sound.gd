@@ -97,7 +97,7 @@ static func analyze(doc: Dictionary, world: Dictionary) -> Dictionary:
 		bounces.append({"text": "%s adds %s dB at your ears." % [what, much], "db": adds})
 		if s["kind"] == "solid" and adds >= TIP_DB:
 			tips.append({"kind": "outdoor_back_wall",
-				"text": "The solid back wall adds %.1f dB at your ears. A drape there would soak most of it up." % adds,
+				"text": "The solid back wall adds %.1f dB at your ears. A drape or a mesh scrim there would soak most of it up." % adds,
 				"spot": {}, "add": {}, "changes": [{"id": s["id"], "params": {"kind": "drape"}}]})
 	if bounces.is_empty():
 		bounces.append({"text": OPEN_AIR, "db": 0.0})

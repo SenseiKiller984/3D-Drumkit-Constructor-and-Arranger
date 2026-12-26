@@ -520,8 +520,8 @@ and in the front, middle and back of the crowd, whether you need mics, and
 what the stage bounces back at your ears: the canopy's roof and its back
 wall, each with how many dB it adds, or "Open air: nothing bounces back."
 A solid back wall that adds 1 dB or more, about when your back is half a
-metre from it, gets a tip, and its **Fix** hangs a drape there instead,
-which soaks up most of it. The note under the results says what these are:
+metre from it, gets a tip: a drape or a mesh scrim there would soak most of
+it up, and its **Fix** hangs a drape there instead. The note under the results says what these are:
 estimates from standard formulas, not a measurement.
 
 ### Stage warnings
